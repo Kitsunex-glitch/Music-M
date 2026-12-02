@@ -116,6 +116,8 @@ namespace VK_UI3.Views
             ShellState.ShellChanged += ShellState_ShellChanged;
             ApplyShellState();
 
+
+
             //OpenMyPage(SectionType.MyListAudio);
 
             this.Loaded += MainView_Loaded;
@@ -997,6 +999,21 @@ namespace VK_UI3.Views
                 IsForceNewTab());
         }
 
+        /// <summary>
+        /// Открывает мини-приложение VK (vk.ru/appXXXX) в WebView2 с мостом VkBridge.
+        /// </summary>
+        public static void OpenMiniApp(string appId, string webviewUrl, string header = null, string glyph = null)
+        {
+            if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(webviewUrl))
+                return;
+
+            CloseNowPlayingPanel();
+
+            OpenInTab(
+                TabContentFactory.MiniApp(appId, webviewUrl, header, glyph),
+                IsForceNewTab());
+        }
+
         public static void OpenSection(string sectionID, SectionType sectionType = SectionType.None)
         {
             OpenSection(sectionID, sectionType, null, null);
@@ -1083,7 +1100,48 @@ namespace VK_UI3.Views
 
         private void NavWiv_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
+            // Тестовый пункт мини-приложения (только DEBUG).
+            if (args.InvokedItemContainer is NavigationViewItem nvi &&
+                nvi.Tag as string == "miniapp-test")
+            {
+                _ = OpenTestMiniAppAsync();
+                return;
+            }
+
             navigateInvoke();
+        }
+
+        /// <summary>
+        /// Открывает тестовое мини-приложение VK (https://vk.ru/games/app3144697).
+        /// Используется пунктом меню в DEBUG-сборке.
+        /// </summary>
+        private async System.Threading.Tasks.Task OpenTestMiniAppAsync()
+        {
+            const string appId = "app7058363";
+            const string url = "https://vk.ru/app37058363";
+
+            string webviewUrl = null;
+            string viewUrl = null;
+            string rawJson = null;
+            string error = null;
+
+            try
+            {
+                var response = await VKs.VK.vkService.GetMiniApp(appId, url);
+                webviewUrl = response?.Object?.WebviewUrl;
+                viewUrl = response?.EmbeddedUri?.ViewUrl;
+                rawJson = Newtonsoft.Json.JsonConvert.SerializeObject(response);
+            }
+            catch (System.Exception ex)
+            {
+                error = $"{ex.GetType().Name}: {ex.Message}";
+            }
+
+            var target = !string.IsNullOrEmpty(webviewUrl)
+                ? webviewUrl
+                : (!string.IsNullOrEmpty(viewUrl) ? viewUrl : url);
+
+            OpenMiniApp(appId, target, "Мини-приложение (тест)");
         }
 
         bool lyrClosed = true;
@@ -1363,6 +1421,69 @@ namespace VK_UI3.Views
         {
             hideSearch();
             OpenInTab(TabContentFactory.Settings(), IsForceNewTab());
+        }
+
+        /// <summary>
+        /// Открывает «Параметры» во вкладке активной оболочки (главное окно или окно плеера).
+        /// Используется левым меню полноэкранного плеера.
+        /// </summary>
+        public static void OpenSettings()
+        {
+            CloseNowPlayingPanel();
+            OpenInTab(TabContentFactory.Settings(), IsForceNewTab());
+        }
+
+        /// <summary>Описание раздела VK для повторения в другом меню (окно плеера).</summary>
+        public sealed class VkSectionMenuItem
+        {
+            public string SectionId { get; init; }
+            public string Title { get; init; }
+            public string Glyph { get; init; }
+        }
+
+        /// <summary>
+        /// Разделы, полученные от VK: они добавляются в NavWiv асинхронно (после ответа API),
+        /// поэтому меню окна плеера забирает их отсюда, а не из своей разметки.
+        /// </summary>
+        public List<VkSectionMenuItem> GetVkSectionMenuItems()
+        {
+            var result = new List<VkSectionMenuItem>();
+
+            try
+            {
+                if (NavWiv == null)
+                    return result;
+
+                foreach (var item in NavWiv.MenuItems)
+                {
+                    // Динамические разделы VK — это NavMenuController (AnimatedNavMenuController).
+                    if (item is not NavMenuController navMenu || navMenu.navSettings == null)
+                        continue;
+
+                    var settings = navMenu.navSettings;
+                    var sectionId = settings.section?.Id;
+                    var title = settings.MyMusicItem;
+
+                    if (string.IsNullOrWhiteSpace(title))
+                        title = navMenu.Content?.ToString();
+
+                    if (string.IsNullOrWhiteSpace(title))
+                        continue;
+
+                    result.Add(new VkSectionMenuItem
+                    {
+                        SectionId = sectionId ?? title,
+                        Title = title,
+                        Glyph = settings.Icon,
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[MainView] GetVkSectionMenuItems failed: {ex.Message}");
+            }
+
+            return result;
         }
 
         /// <summary>Открывает «Что слушают» отдельной вкладкой (или активирует её).</summary>
