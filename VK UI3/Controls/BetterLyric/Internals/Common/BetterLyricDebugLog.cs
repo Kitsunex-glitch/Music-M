@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -43,12 +44,17 @@ public enum BetterLyricLogCategory
 /// сводятся к проверке булевого поля, поэтому оверхед нулевой.
 /// </para>
 /// <para>
-/// Включить можно тремя способами:
+/// Включить можно двумя способами:
 /// <list type="bullet">
 ///   <item>из XAML: <c>IsDebugLoggingEnabled="True"</c> у <c>BetterLyric</c>;</item>
 ///   <item>из кода: <c>BetterLyricDebugLog.Enabled = true;</c></item>
-///   <item>глобально при старте приложения — см. <c>BetterLyricDebugLog</c> в Debug-сборке.</item>
 /// </list>
+/// </para>
+/// <para>
+/// ВАЖНО: запись выполняется в фоновом потоке через очередь. <c>Debug.WriteLine</c>
+/// синхронно блокирует вызывающий поток, а логгер вызывается из кадрового цикла
+/// <c>CompositionTarget.Rendering</c> (UI-поток, ~60 раз/с). Раньше это давало
+/// регулярные «подвисания» интерфейса при открытом тексте песни в DEBUG-сборке.
 /// </para>
 /// </summary>
 public static class BetterLyricDebugLog
@@ -56,17 +62,11 @@ public static class BetterLyricDebugLog
     /// <summary>
     /// Глобальный переключатель. Проверяется в горячем пути, поэтому держим его как volatile-поле.
     /// <para>
-    /// В DEBUG-сборке включён по умолчанию: все важные события (смена строки, клики,
-    /// прокрутка, раскладка) сразу видны в Output → Debug. В Release — выключен,
-    /// включается через <c>IsDebugLoggingEnabled</c> у контрола.
+    /// Выключен по умолчанию в ЛЮБОЙ конфигурации: диагностика включается явно
+    /// (свойство <c>IsDebugLoggingEnabled</c> или <see cref="Enabled"/>).
     /// </para>
     /// </summary>
-    private static volatile bool _enabled =
-#if DEBUG
-        true;
-#else
-        false;
-#endif
+    private static volatile bool _enabled = false;
 
     /// <summary>Активные категории сообщений.</summary>
     private static volatile int _categories = (int)BetterLyricLogCategory.All;
@@ -95,6 +95,7 @@ public static class BetterLyricDebugLog
             else
             {
                 Write(BetterLyricLogCategory.Lifecycle, "=== Debug logging DISABLED ===");
+                Flush();
             }
         }
     }
@@ -116,7 +117,7 @@ public static class BetterLyricDebugLog
     /// <summary>Номер текущего кадра отрисовки (увеличивается в <see cref="NextFrame"/>).</summary>
     public static long Frame => Interlocked.Read(ref _frameCounter);
 
-    /// <summary>Увеличивает счётчик кадров. Вызывается из OnUpdate/OnDraw.</summary>
+    /// <summary>Увеличивает счётчик кадров. Вызывается из кадрового цикла.</summary>
     public static void NextFrame() => Interlocked.Increment(ref _frameCounter);
 
     /// <summary>Сбрасывает счётчик кадров и метки троттлинга.</summary>
@@ -138,7 +139,7 @@ public static class BetterLyricDebugLog
     public static void Write(BetterLyricLogCategory category, string message)
     {
         if (!IsEnabled(category)) return;
-        Debug.WriteLine(Format(category, message));
+        Enqueue(Format(category, message));
     }
 
     /// <summary>
@@ -148,29 +149,116 @@ public static class BetterLyricDebugLog
     public static bool WriteThrottled(BetterLyricLogCategory category, string message)
     {
         if (!IsEnabled(category)) return false;
+        if (!PassThrottle(category)) return false;
 
-        int index = CategoryIndex(category);
-        long now = Environment.TickCount64;
-
-        if (index >= 0)
-        {
-            long last = Interlocked.Read(ref LastWriteTicks[index]);
-            if (now - last < _frameThrottleMs) return false;
-            Interlocked.Exchange(ref LastWriteTicks[index], now);
-        }
-
-        Debug.WriteLine(Format(category, message));
+        Enqueue(Format(category, message));
         return true;
     }
 
     /// <summary>
-    /// Записать сообщение, игнорируя троттлинг, но только при включённой категории.
-    /// Используется для «важных» событий: пустой кадр, ошибка, смена трека.
+    /// Записать «важное» сообщение (пустой кадр, ошибка, смена трека).
+    /// <para>
+    /// Раньше писал без ограничений — но вызывается и из кадрового цикла, поэтому
+    /// теперь тоже проходит троттлинг: очередь не должна расти на 60 строк/с.
+    /// </para>
     /// </summary>
     public static void WriteAlways(BetterLyricLogCategory category, string message)
     {
         if (!IsEnabled(category)) return;
-        Debug.WriteLine(Format(category, message));
+        if (!PassThrottle(category)) return;
+
+        Enqueue(Format(category, message));
+    }
+
+    /// <summary>
+    /// Дожидается записи всех накопленных сообщений. Вызывать при завершении
+    /// приложения и при выключении логирования.
+    /// </summary>
+    public static void Flush()
+    {
+        while (_queue.TryDequeue(out var line))
+        {
+            Interlocked.Decrement(ref _queueCount);
+            try { Debug.WriteLine(line); } catch { /* канал диагностики может быть закрыт */ }
+        }
+    }
+
+    #region Асинхронная запись
+
+    // Ограничение очереди: при всплеске сообщения отбрасываются, а не блокируют UI.
+    private const int MaxQueueLength = 2000;
+
+    private static readonly ConcurrentQueue<string> _queue = new();
+    private static readonly AutoResetEvent _hasItems = new(false);
+    private static readonly object _writerLock = new();
+
+    private static int _queueCount;
+    private static volatile bool _writerRunning;
+    private static Thread? _writerThread;
+
+    private static void Enqueue(string line)
+    {
+        if (Interlocked.Increment(ref _queueCount) > MaxQueueLength)
+        {
+            // Переполнение — сообщение отбрасываем (диагностика не важнее отзывчивости UI).
+            Interlocked.Decrement(ref _queueCount);
+            return;
+        }
+
+        _queue.Enqueue(line);
+        EnsureWriterStarted();
+        _hasItems.Set();
+    }
+
+    private static void EnsureWriterStarted()
+    {
+        if (_writerRunning) return;
+
+        lock (_writerLock)
+        {
+            if (_writerRunning) return;
+
+            _writerRunning = true;
+            _writerThread = new Thread(WriterLoop)
+            {
+                IsBackground = true,
+                Name = "BetterLyricDebugLog",
+                // Ниже обычного: диагностика не должна конкурировать с UI-потоком.
+                Priority = ThreadPriority.BelowNormal,
+            };
+            _writerThread.Start();
+        }
+    }
+
+    private static void WriterLoop()
+    {
+        while (_writerRunning)
+        {
+            // Таймаут — чтобы поток не занимал CPU, когда сообщений нет.
+            _hasItems.WaitOne(200);
+
+            while (_queue.TryDequeue(out var line))
+            {
+                Interlocked.Decrement(ref _queueCount);
+                try { Debug.WriteLine(line); } catch { /* канал диагностики может быть закрыт */ }
+            }
+        }
+    }
+
+    #endregion
+
+    /// <summary>Проходит ли сообщение категории троттлинг (обновляет метку времени).</summary>
+    private static bool PassThrottle(BetterLyricLogCategory category)
+    {
+        int index = CategoryIndex(category);
+        if (index < 0) return true;
+
+        long now = Environment.TickCount64;
+        long last = Interlocked.Read(ref LastWriteTicks[index]);
+        if (now - last < _frameThrottleMs) return false;
+
+        Interlocked.Exchange(ref LastWriteTicks[index], now);
+        return true;
     }
 
     private static int CategoryIndex(BetterLyricLogCategory category)

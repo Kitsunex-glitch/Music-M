@@ -735,13 +735,21 @@ public partial class BetterLyric : Control
         _isCanvasDeviceReady = false;
 
         // Null-safe: OnUnloaded может прийти повторно или после неудачного OnApplyTemplate.
-        if (canvas != null)
+        var canvasToRelease = canvas;
+        if (canvasToRelease != null)
         {
-            canvas.Draw -= OnDraw;
-            canvas.CreateResources -= OnCreateResources;
+            canvasToRelease.Draw -= OnDraw;
+            canvasToRelease.CreateResources -= OnCreateResources;
 
-            canvas.RemoveFromVisualTree();
             canvas = null;
+
+            // ВАЖНО: RemoveFromVisualTree() уничтожает CanvasDevice. Если вызвать его
+            // синхронно прямо в Unloaded, Win2D может ещё выполнять отрисовку текущего
+            // кадра — и освобождение COM-объекта (финализатор IObjectReference) падает
+            // с access violation в Microsoft.Graphics.Canvas.dll.
+            // Откладываем освобождение на следующий проход диспетчера: к этому моменту
+            // кадр гарантированно завершён, а подписки на Draw/CreateResources уже сняты.
+            ReleaseCanvasDeferred(canvasToRelease);
         }
 
         if (_scrollViewer != null)
@@ -782,6 +790,51 @@ public partial class BetterLyric : Control
 
         _scrollWheelDebounceTimer.Dispose();
         _layoutDebouncer.Dispose();
+    }
+
+    /// <summary>
+    /// Освобождает <see cref="CanvasControl"/> на следующем проходе диспетчера,
+    /// когда текущий кадр отрисовки гарантированно завершён.
+    /// <para>
+    /// Синхронный <c>RemoveFromVisualTree()</c> в <c>Unloaded</c> давал гонку с
+    /// отрисовкой: Win2D ещё держал ссылки на device, и его освобождение падало
+    /// с нарушением доступа в <c>Microsoft.Graphics.Canvas.dll</c>.
+    /// </para>
+    /// </summary>
+    private void ReleaseCanvasDeferred(CanvasControl canvasToRelease)
+    {
+        var dispatcher = DispatcherQueue;
+        if (dispatcher == null)
+        {
+            SafeRemoveFromVisualTree(canvasToRelease);
+            return;
+        }
+
+        if (!dispatcher.TryEnqueue(() => SafeRemoveFromVisualTree(canvasToRelease)))
+        {
+            // Диспетчер уже остановлен (закрытие окна) — пробуем синхронно.
+            SafeRemoveFromVisualTree(canvasToRelease);
+        }
+    }
+
+    /// <summary>Снимает канвас с дерева, не роняя приложение, если device уже уничтожен.</summary>
+    private static void SafeRemoveFromVisualTree(CanvasControl canvasToRelease)
+    {
+        if (canvasToRelease == null)
+            return;
+
+        try
+        {
+            canvasToRelease.RemoveFromVisualTree();
+        }
+        catch (Exception ex)
+        {
+            // Device мог быть потерян между Unloaded и отложенным вызовом —
+            // это не ошибка сценария, просто ресурс уже неактуален.
+            BetterLyricDebugLog.Write(
+                BetterLyricLogCategory.Lifecycle,
+                $"RemoveFromVisualTree отложенно не удался: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
@@ -1706,11 +1759,62 @@ public partial class BetterLyric : Control
     /// <summary>
     /// Признак смены цветовой палитры «сейчас играет» — заставляет аниматор
     /// заново разложить цвета/прозрачности для видимых строк.
+    /// <para>
+    /// Внутри батча (<see cref="BeginPaletteBatch"/>) флаг не выставляется сразу:
+    /// за время анимации палитры цвета меняются десятки раз подряд, и каждый такой
+    /// вызов приводил к полному пересчёту цветов всех видимых строк в кадровом цикле.
+    /// </para>
     /// </summary>
     internal void NotifyNowPlayingPaletteChanged()
     {
+        if (_paletteBatchDepth > 0)
+        {
+            // Отложенный пересчёт: один раз по завершении батча.
+            _paletteBatchPending = true;
+            return;
+        }
+
         _isNowPlayingPaletteChanged = true;
         BetterLyricDebugLog.Write(BetterLyricLogCategory.Anim, "Палитра «сейчас играет» изменена — пересчёт цветов строк");
+    }
+
+    // Глубина вложенности пачки изменений палитры (анимация цвета обложки).
+    private int _paletteBatchDepth;
+
+    // Внутри пачки были изменения цветов — нужен пересчёт по её завершении.
+    private bool _paletteBatchPending;
+
+    /// <summary>
+    /// Начинает пачку изменений цветов палитры. До парного вызова <see cref="EndPaletteBatch"/>
+    /// строки не пересчитываются — цвета применяются одним пересчётом в конце.
+    /// </summary>
+    internal void BeginPaletteBatch()
+    {
+        _paletteBatchDepth++;
+    }
+
+    /// <summary>
+    /// Завершает пачку изменений цветов палитры. На выходе из внешней пачки,
+    /// если цвета менялись, строки пересчитываются один раз.
+    /// </summary>
+    internal void EndPaletteBatch()
+    {
+        if (_paletteBatchDepth <= 0)
+        {
+            _paletteBatchDepth = 0;
+            return;
+        }
+
+        _paletteBatchDepth--;
+        if (_paletteBatchDepth > 0)
+            return;
+
+        if (!_paletteBatchPending)
+            return;
+
+        _paletteBatchPending = false;
+        _isNowPlayingPaletteChanged = true;
+        BetterLyricDebugLog.Write(BetterLyricLogCategory.Anim, "Палитра «сейчас играет» изменена (батч) — пересчёт цветов строк");
     }
 
     /// <summary>

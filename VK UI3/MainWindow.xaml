@@ -20,7 +20,7 @@
     Title="Music M"
     mc:Ignorable="d">
     <Grid>
-        <devCommunity:ConfettiCannon x:Name="ConfettiCanon" />
+
         <snow:SnowFlakeEffect
             x:Name="snow"
             AutoStart="False"
@@ -298,7 +298,7 @@
             </Grid>
 
             <Grid Grid.Row="1">
-
+                <devCommunity:ConfettiCannon x:Name="ConfettiCanon" />
                 <login:ExtendFrame x:Name="ContentFrame" Navigated="ContentFrame_Navigated">
                     <Frame.ContentTransitions>
                         <TransitionCollection>
