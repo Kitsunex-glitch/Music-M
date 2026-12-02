@@ -1,11 +1,14 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using System;
+using System.Collections.Generic;
 using VK_UI3.Converters;
 using VK_UI3.Helpers.Animations;
 using VK_UI3.Services;
 using VK_UI3.Services.Player;
+using VK_UI3.Services.Theme;
 using VK_UI3.VKs;
 
 namespace VK_UI3.Views.FullScreen
@@ -68,6 +71,115 @@ namespace VK_UI3.Views.FullScreen
 
         /// <summary>Выход из полноэкранного режима.</summary>
         public event EventHandler CloseRequested;
+
+        #region Palette
+
+        private uint _paletteGeneration;
+
+        // Кисти панели, которые перекрашиваются палитрой обложки.
+        private SolidColorBrush _panelBackgroundBrush;
+        private SolidColorBrush _panelBorderBrush;
+        private SolidColorBrush _foregroundBrush;
+        private SolidColorBrush _secondaryForegroundBrush;
+        private SolidColorBrush _accentBrush;
+        // Иконки, у которых Foreground задаётся явно (чтобы не зависеть от темы кнопок).
+        private readonly List<FontIcon> _themedIcons = new();
+
+        /// <summary>
+        /// Плавно перекрашивает панель управления под обложку: фон панели, разделитель,
+        /// подписи времени, иконки транспорта и акцент слайдера прогресса.
+        /// </summary>
+        public void ApplyPalette(CoverPalette palette)
+        {
+            if (palette == null || ControlsPanel == null)
+                return;
+
+            var generation = ++_paletteGeneration;
+            var duration = TimeSpan.FromMilliseconds(420);
+
+            _panelBackgroundBrush = EnsureBrush(ControlsPanelBackgroundBrushKey, ref _panelBackgroundBrush, palette.PaneBackground);
+            _panelBorderBrush = EnsureBrush(ControlsPanelBorderBrushKey, ref _panelBorderBrush, palette.Divider);
+            _foregroundBrush = EnsureBrush(ControlsForegroundBrushKey, ref _foregroundBrush, palette.PrimaryText);
+            _secondaryForegroundBrush = EnsureBrush(ControlsSecondaryForegroundBrushKey, ref _secondaryForegroundBrush, palette.SecondaryText);
+            _accentBrush = EnsureBrush(ControlsAccentBrushKey, ref _accentBrush, palette.Accent);
+
+            Animate(_panelBackgroundBrush, palette.PaneBackground, duration, generation);
+            Animate(_panelBorderBrush, palette.Divider, duration, generation);
+            Animate(_foregroundBrush, palette.PrimaryText, duration, generation);
+            Animate(_secondaryForegroundBrush, palette.SecondaryText, duration, generation);
+            Animate(_accentBrush, palette.Accent, duration, generation);
+
+            // Иконки транспорта и действий красим явно — иначе они останутся
+            // в цвете темы приложения и будут плохо читаться на цветном фоне.
+            ApplyIconBrush(PrimaryIcons, _foregroundBrush);
+            ApplyIconBrush(SecondaryIcons, _secondaryForegroundBrush);
+        }
+
+        /// <summary>Иконки транспорта (повтор, предыдущий, плей, следующий, громкость).</summary>
+        private IEnumerable<FontIcon> PrimaryIcons
+        {
+            get
+            {
+                if (RepeatIcon != null) yield return RepeatIcon;
+                if (PlayPauseIcon != null) yield return PlayPauseIcon;
+                if (MuteIcon != null) yield return MuteIcon;
+                foreach (var icon in _themedIcons)
+                    yield return icon;
+            }
+        }
+
+        /// <summary>Иконки второстепенных действий (эквалайзер, статус, меню, закрыть).</summary>
+        private IEnumerable<FontIcon> SecondaryIcons
+        {
+            get
+            {
+                if (StatusIcon != null) yield return StatusIcon;
+            }
+        }
+
+        private void ApplyIconBrush(IEnumerable<FontIcon> icons, SolidColorBrush brush)
+        {
+            if (brush == null)
+                return;
+
+            foreach (var icon in icons)
+            {
+                if (icon != null)
+                    icon.Foreground = brush;
+            }
+        }
+
+        private SolidColorBrush EnsureBrush(string resourceKey, ref SolidColorBrush brush, Windows.UI.Color initial)
+        {
+            if (brush != null)
+                return brush;
+
+            // Берём кисть из ресурсов панели — тогда анимация цвета обновляет
+            // все элементы, которые на неё ссылаются (StaticResource на кисть общий).
+            if (ControlsPanel.Resources.TryGetValue(resourceKey, out var value) && value is SolidColorBrush existing)
+            {
+                brush = existing;
+                return brush;
+            }
+
+            brush = new SolidColorBrush(initial);
+            ControlsPanel.Resources[resourceKey] = brush;
+            return brush;
+        }
+
+        private void Animate(SolidColorBrush brush, Windows.UI.Color color, TimeSpan duration, uint generation)
+        {
+            _ = CoverPaletteService.AnimateColorAsync(brush, color, duration, generation,
+                g => g == _paletteGeneration);
+        }
+
+        private const string ControlsPanelBackgroundBrushKey = "ControlsPanelBackgroundBrush";
+        private const string ControlsPanelBorderBrushKey = "ControlsPanelBorderBrush";
+        private const string ControlsForegroundBrushKey = "ControlsForegroundBrush";
+        private const string ControlsSecondaryForegroundBrushKey = "ControlsSecondaryForegroundBrush";
+        private const string ControlsAccentBrushKey = "ControlsAccentBrush";
+
+        #endregion
 
         /// <summary>Подключает ViewModel и подписывается на изменения свойств.</summary>
         public void Initialize(FullScreenPlayerViewModel viewModel)

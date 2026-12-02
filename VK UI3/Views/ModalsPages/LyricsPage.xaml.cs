@@ -155,6 +155,8 @@ namespace VK_UI3.Views.ModalsPages
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             // Настройки отображения применяем всегда — они влияют только на вид.
+            // В полноэкранном режиме цвета из настроек не применяются (ими владеет палитра),
+            // см. LoadSettingsToControls → paletteOwnsColors.
             ApplySavedSettings(force: true);
 
             // Синхронизацию НЕ запускаем автоматически: страница может быть загружена
@@ -320,11 +322,19 @@ namespace VK_UI3.Views.ModalsPages
         public bool IsActive => _isActive;
 
         /// <summary>
+        /// Страница показывается внутри полноэкранного плеера (цвета текста подстраиваются
+        /// под обложку трека). Нужно, чтобы палитра не применялась в панели MainView.
+        /// </summary>
+        public bool IsFullScreenMode { get; private set; }
+
+        /// <summary>
         /// Переключает страницу в режим показа внутри полноэкранного плеера:
         /// скрывает тулбар/настройки, убирает фон и уменьшает внутренние отступы.
         /// </summary>
         public void SetFullScreenMode(bool isFullScreen)
         {
+            IsFullScreenMode = isFullScreen;
+
             if (ToolbarPanel != null)
                 ToolbarPanel.Visibility = isFullScreen ? Visibility.Collapsed : Visibility.Visible;
 
@@ -363,6 +373,9 @@ namespace VK_UI3.Views.ModalsPages
                 this.ClearValue(OpacityProperty);
                 this.ClearValue(VisibilityProperty);
 
+                // Цвета текста снова берутся из настроек (без палитры обложки).
+                RestoreLyricsColorsFromSettings();
+
                 // В обычном режиме фон канваса снова прозрачный (фон даёт MainView).
                 LyricsView.CanvasBackgroundColor = Windows.UI.Color.FromArgb(0, 0, 0, 0);
 
@@ -375,6 +388,155 @@ namespace VK_UI3.Views.ModalsPages
                 this.Background = Application.Current.Resources["AcrylicInAppFillColorBaseBrush"]
                     as Microsoft.UI.Xaml.Media.Brush;
             }
+        }
+
+        /// <summary>
+        /// Красит текст песни под обложку текущего трека (только в полноэкранном режиме).
+        /// <para>
+        /// Основной текст — цвет с максимальным контрастом к затемнённой обложке,
+        /// обводка и свечение — акцентный цвет обложки. Если пользователь отключил
+        /// автоподбор (настройка <c>lyrics.autoColorFromCover</c> = 0), ничего не меняется.
+        /// </para>
+        /// </summary>
+        public void ApplyCoverPalette(VK_UI3.Services.Theme.CoverPalette palette)
+        {
+            if (palette == null || !IsFullScreenMode)
+                return;
+
+            try
+            {
+                if (!IsAutoColorFromCoverEnabled())
+                    return;
+
+                LyricsView.LyricsTextColor = palette.PrimaryText;
+                LyricsView.LyricsStrokeColor = palette.AccentLight;
+                LyricsView.LyricsGlowColor = palette.Accent;
+
+                // Сва́тчи в настройках показывают фактические цвета текста.
+                SetSwatch(TextColorSwatch, palette.PrimaryText);
+                SetSwatch(StrokeColorSwatch, palette.AccentLight);
+                SetSwatch(GlowColorSwatch, palette.Accent);
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.Write(BetterLyricLogCategory.Anim,
+                    $"Палитра обложки для текста не применена: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// То же, что <see cref="ApplyCoverPalette"/>, но цвета меняются плавно —
+        /// текст не «переключается» мгновенно при смене трека.
+        /// </summary>
+        public async void ApplyCoverPaletteAnimated(VK_UI3.Services.Theme.CoverPalette palette, bool animate)
+        {
+            if (palette == null || !IsFullScreenMode || !IsAutoColorFromCoverEnabled())
+                return;
+
+            if (!animate)
+            {
+                ApplyCoverPalette(palette);
+                return;
+            }
+
+            // Палитра уже такая же — не перезапускаем анимацию (иначе цвета «дрожат»
+            // и пересчёт строк идёт бесконечно).
+            if (_animatedPaletteKey == palette.GetHashCode())
+                return;
+
+            _animatedPaletteKey = palette.GetHashCode();
+
+            var generation = ++_paletteGeneration;
+
+            try
+            {
+                var textFrom = LyricsView.LyricsTextColor;
+                var strokeFrom = LyricsView.LyricsStrokeColor;
+                var glowFrom = LyricsView.LyricsGlowColor;
+
+                // Батч: цвета меняются десятки раз за анимацию, но строки текста
+                // пересчитываются один раз — по завершении пачки. Иначе каждый шаг
+                // анимации заставлял BetterLyric полностью пересчитывать цвета
+                // всех видимых строк в кадровом цикле (подвисания UI).
+                LyricsView.BeginPaletteBatch();
+
+                // 10 шагов по 33 мс ≈ 330 мс — визуально та же плавность, что 26×16 мс,
+                // но втрое меньше проходов по кадровому циклу.
+                const int steps = 10;
+                for (var i = 1; i <= steps; i++)
+                {
+                    // Новая палитра отменила эту анимацию.
+                    if (generation != _paletteGeneration || !IsFullScreenMode)
+                        return;
+
+                    var progress = (double)i / steps;
+                    LyricsView.LyricsTextColor = VK_UI3.Services.Theme.CoverPaletteFactory.Mix(textFrom, palette.PrimaryText, progress);
+                    LyricsView.LyricsStrokeColor = VK_UI3.Services.Theme.CoverPaletteFactory.Mix(strokeFrom, palette.AccentLight, progress);
+                    LyricsView.LyricsGlowColor = VK_UI3.Services.Theme.CoverPaletteFactory.Mix(glowFrom, palette.Accent, progress);
+
+                    if (i < steps)
+                        await Task.Delay(33);
+                }
+
+                SetSwatch(TextColorSwatch, palette.PrimaryText);
+                SetSwatch(StrokeColorSwatch, palette.AccentLight);
+                SetSwatch(GlowColorSwatch, palette.Accent);
+
+                BetterLyricDebugLog.WriteThrottled(BetterLyricLogCategory.Anim,
+                    $"Палитра обложки применена к тексту: LyricsView.LyricsTextColor={LyricsView.LyricsTextColor}, " +
+                    $"LyricsStrokeColor={LyricsView.LyricsStrokeColor}, LyricsGlowColor={LyricsView.LyricsGlowColor}, " +
+                    $"playedFill={LyricsView.PlayedCurrentLineFillColor}, unplayedFill={LyricsView.UnplayedCurrentLineFillColor}");
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.Write(BetterLyricLogCategory.Anim,
+                    $"Плавная палитра текста не применена: {ex.Message}");
+            }
+            finally
+            {
+                // Парный выход из батча: даже при отмене анимации (return внутри try)
+                // пересчёт строк выполнится один раз с актуальными цветами.
+                LyricsView.EndPaletteBatch();
+            }
+        }
+
+        // Поколение анимации палитры: новая палитра отменяет предыдущую анимацию.
+        private uint _paletteGeneration;
+        // Хэш последней анимированной палитры — повторный вызов не перезапускает анимацию.
+        private int _animatedPaletteKey;
+
+        /// <summary>Возвращает цвета текста из настроек (выход из полноэкранного режима).</summary>
+        public void RestoreLyricsColorsFromSettings()
+        {
+            try
+            {
+                var textColor = ApplyColor("textColor", LyricSettingsDefaults.TextColor,
+                    x => LyricsView.LyricsTextColor = x);
+                SetSwatch(TextColorSwatch, textColor);
+
+                var strokeColor = ApplyColor("strokeColor", LyricSettingsDefaults.StrokeColor,
+                    x => LyricsView.LyricsStrokeColor = x);
+                SetSwatch(StrokeColorSwatch, strokeColor);
+
+                var glowColor = ApplyColor("glowColor", LyricSettingsDefaults.GlowColor,
+                    x => LyricsView.LyricsGlowColor = x);
+                SetSwatch(GlowColorSwatch, glowColor);
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.Write(BetterLyricLogCategory.Anim,
+                    $"Цвета текста не восстановлены из настроек: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Автоподбор цветов по обложке включён (по умолчанию — да).
+        /// Настройка хранится строкой в таблице настроек.
+        /// </summary>
+        private static bool IsAutoColorFromCoverEnabled()
+        {
+            var setting = DB.SettingsTable.GetSetting(SettingsPrefix + "autoColorFromCover", "1");
+            return setting?.settingValue != "0";
         }
 
         /// <summary>Названия источников текста (индекс = <c>GeniusToggle.SelectedIndex</c>).</summary>
@@ -1404,6 +1566,26 @@ namespace VK_UI3.Views.ModalsPages
             return result == ContentDialogResult.Primary ? picker.Color : null;
         }
 
+        /// <summary>
+        /// Переключатель «Цвета по обложке трека». В полноэкранном режиме сразу
+        /// применяет палитру или возвращает цвета из настроек.
+        /// </summary>
+        private void AutoColorFromCoverToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized || AutoColorFromCoverToggle == null)
+                return;
+
+            SaveSetting("autoColorFromCover", AutoColorFromCoverToggle.IsOn ? "1" : "0");
+
+            if (!IsFullScreenMode)
+                return;
+
+            if (AutoColorFromCoverToggle.IsOn)
+                ApplyCoverPaletteAnimated(VK_UI3.Services.CoverPaletteService.Current, animate: true);
+            else
+                RestoreLyricsColorsFromSettings();
+        }
+
         private async void TextColorButton_Click(object sender, RoutedEventArgs e)
         {
             var picked = await PickColorAsync(LyricsView.LyricsTextColor);
@@ -1737,17 +1919,26 @@ namespace VK_UI3.Views.ModalsPages
                 x => v.LyricsLineInnerSpacingFactor = x);
 
             // ---- Цвета ----
+            // Автоподбор по обложке: значение только отображается здесь, цвета ниже не трогает.
+            if (AutoColorFromCoverToggle != null)
+                AutoColorFromCoverToggle.IsOn = IsAutoColorFromCoverEnabled();
+
+            // В полноэкранном плеере при включённом автоподборе цвета принадлежат палитре
+            // обложки: настройки их НЕ перезаписывают (иначе палитра и настройки
+            // перекрашивают текст по кругу). Сва́тчи показывают фактические цвета.
+            var paletteOwnsColors = IsFullScreenMode && IsAutoColorFromCoverEnabled();
+
             var textColor = ApplyColor("textColor", LyricSettingsDefaults.TextColor,
-                x => v.LyricsTextColor = x);
-            SetSwatch(TextColorSwatch, textColor);
+                x => { if (!paletteOwnsColors) v.LyricsTextColor = x; });
+            SetSwatch(TextColorSwatch, paletteOwnsColors ? v.LyricsTextColor : textColor);
 
             var strokeColor = ApplyColor("strokeColor", LyricSettingsDefaults.StrokeColor,
-                x => v.LyricsStrokeColor = x);
-            SetSwatch(StrokeColorSwatch, strokeColor);
+                x => { if (!paletteOwnsColors) v.LyricsStrokeColor = x; });
+            SetSwatch(StrokeColorSwatch, paletteOwnsColors ? v.LyricsStrokeColor : strokeColor);
 
             var glowColor = ApplyColor("glowColor", LyricSettingsDefaults.GlowColor,
-                x => v.LyricsGlowColor = x);
-            SetSwatch(GlowColorSwatch, glowColor);
+                x => { if (!paletteOwnsColors) v.LyricsGlowColor = x; });
+            SetSwatch(GlowColorSwatch, paletteOwnsColors ? v.LyricsGlowColor : glowColor);
 
             // ---- Шрифт ----
             var savedFontFamily = DB.SettingsTable.GetSetting(SettingsPrefix + "fontFamily", null)?.settingValue;
@@ -2516,7 +2707,7 @@ namespace VK_UI3.Views.ModalsPages
         private static readonly string[] SettingsKeys =
         {
             "alignment", "orientation", "autowrap", "topOffset", "overallSpacing", "innerSpacing",
-            "textColor", "strokeColor", "glowColor", "fontFamily",
+            "textColor", "strokeColor", "glowColor", "autoColorFromCover", "fontFamily",
             "fontWeight", "fontSize", "translatedFontSize", "dynamicFontSize", "strokeWidth", "rtl",
             "playedOpacity", "unplayedOpacity", "translatedOpacity",
             "wordByWord", "blur", "fadeOut", "outOfSight",

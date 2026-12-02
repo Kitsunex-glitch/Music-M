@@ -330,6 +330,37 @@
 
                                 <Expander Header="Цвета" Style="{StaticResource OptionGroupStyle}">
                                     <StackPanel Style="{StaticResource OptionPanelStyle}">
+                                        <!--
+                                            Автоподбор цветов по обложке: в полноэкранном плеере
+                                            текст красится под текущий трек (фон/акцент/контраст).
+                                            Выключение возвращает цвета из настроек ниже.
+                                        -->
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Spacing="2">
+                                                <TextBlock
+                                                    FontFamily="{ThemeResource VKSansRegular}"
+                                                    Text="Цвета по обложке трека" />
+                                                <TextBlock
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    FontSize="12"
+                                                    Text="В полноэкранном режиме текст подстраивается под обложку"
+                                                    TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ToggleSwitch
+                                                x:Name="AutoColorFromCoverToggle"
+                                                Grid.Column="1"
+                                                MinWidth="0"
+                                                AutomationProperties.Name="Автоподбор цветов текста по обложке"
+                                                IsOn="True"
+                                                OffContent=""
+                                                OnContent=""
+                                                Toggled="AutoColorFromCoverToggle_Toggled" />
+                                        </Grid>
+
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />

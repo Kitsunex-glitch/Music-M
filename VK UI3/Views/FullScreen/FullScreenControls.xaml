@@ -19,14 +19,24 @@
     <UserControl.Resources>
         <converters:SecondsToTimeConverter x:Key="SecondsToTimeConverter" />
         <converters:LongToDoubleConverter x:Key="LongToDoubleConverter" />
+
+        <!--
+            Кисти панели управления: перекрашиваются палитрой обложки
+            (FullScreenControls.ApplyPalette). Объявлены до использования,
+            иначе XAML не находит ключ при разборе атрибутов.
+        -->
+        <SolidColorBrush x:Key="ControlsPanelBackgroundBrush" Color="#D2141416" />
+        <SolidColorBrush x:Key="ControlsPanelBorderBrush" Color="#28FFFFFF" />
+        <SolidColorBrush x:Key="ControlsForegroundBrush" Color="#FFFFFFFF" />
+        <SolidColorBrush x:Key="ControlsSecondaryForegroundBrush" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="ControlsAccentBrush" Color="#FF3C82FF" />
     </UserControl.Resources>
 
     <Grid
         x:Name="ControlsPanel"
         Padding="32,14,32,18"
-        Background="{ThemeResource AcrylicInAppFillColorBaseBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-        BorderThickness="0,1,0,0"
+		Background="{StaticResource CustomAcrylicInAppBrush}"
+ 
         CornerRadius="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -52,6 +62,7 @@
                 Margin="16,4,0,4"
                 VerticalAlignment="Center"
                 AutomationProperties.Name="Текущее время воспроизведения"
+                Foreground="{StaticResource ControlsSecondaryForegroundBrush}"
                 Text="00:00" />
 
             <Slider
@@ -70,13 +81,20 @@
                 PointerExited="PositionSlider_PointerExited"
                 StepFrequency="1"
                 ThumbToolTipValueConverter="{StaticResource SecondsToTimeConverter}"
-                ValueChanged="PositionSlider_ValueChanged" />
+                ValueChanged="PositionSlider_ValueChanged">
+                <!--  Полоса прогресса красится акцентным цветом обложки  -->
+                <Slider.Resources>
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="{Binding Color, Source={StaticResource ControlsAccentBrush}}" />
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="{Binding Color, Source={StaticResource ControlsAccentBrush}}" />
+                </Slider.Resources>
+            </Slider>
 
             <TextBlock
                 x:Name="DurationText"
                 Grid.Column="2"
                 Margin="0,4,16,4"
                 VerticalAlignment="Center"
+                Foreground="{StaticResource ControlsSecondaryForegroundBrush}"
                 Text="00:00" />
         </Grid>
 
