@@ -1014,6 +1014,29 @@ namespace VK_UI3.Views
                 IsForceNewTab());
         }
 
+        /// <summary>
+        /// Открывает произвольный сайт во встроенном браузере (WebView2) без VK Bridge.
+        /// Используется тестовым разделом «Мини-приложения (тест)» в настройках.
+        /// </summary>
+        public static void OpenWebApp(string url, string header = null, string glyph = null)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return;
+
+            CloseNowPlayingPanel();
+
+            var title = header;
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                try { title = new Uri(url).Host; }
+                catch { title = "Веб-приложение"; }
+            }
+
+            OpenInTab(
+                TabContentFactory.WebApp(url, title, glyph),
+                IsForceNewTab());
+        }
+
         public static void OpenSection(string sectionID, SectionType sectionType = SectionType.None)
         {
             OpenSection(sectionID, sectionType, null, null);
@@ -1100,48 +1123,40 @@ namespace VK_UI3.Views
 
         private void NavWiv_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
-            // Тестовый пункт мини-приложения (только DEBUG).
-            if (args.InvokedItemContainer is NavigationViewItem nvi &&
-                nvi.Tag as string == "miniapp-test")
-            {
-                _ = OpenTestMiniAppAsync();
-                return;
-            }
-
             navigateInvoke();
         }
 
         /// <summary>
-        /// Открывает тестовое мини-приложение VK (https://vk.ru/games/app3144697).
-        /// Используется пунктом меню в DEBUG-сборке.
+        /// Открывает мини-приложение VK по ссылке: пытается получить подписанный
+        /// webview_url через <see cref="MusicX.Core.Services.VkService.GetMiniApp"/>, а если
+        /// его нет — открывает переданный адрес (мост поднимется сам).
+        /// Используется тестовыми инструментами в настройках.
         /// </summary>
-        private async System.Threading.Tasks.Task OpenTestMiniAppAsync()
+        public static async System.Threading.Tasks.Task OpenMiniAppByUrlAsync(
+            string appId, string url, string header, string glyph)
         {
-            const string appId = "app7058363";
-            const string url = "https://vk.ru/app37058363";
+            if (string.IsNullOrWhiteSpace(url))
+                return;
 
             string webviewUrl = null;
             string viewUrl = null;
-            string rawJson = null;
-            string error = null;
 
             try
             {
                 var response = await VKs.VK.vkService.GetMiniApp(appId, url);
                 webviewUrl = response?.Object?.WebviewUrl;
                 viewUrl = response?.EmbeddedUri?.ViewUrl;
-                rawJson = Newtonsoft.Json.JsonConvert.SerializeObject(response);
             }
             catch (System.Exception ex)
             {
-                error = $"{ex.GetType().Name}: {ex.Message}";
+                Debug.WriteLine($"[MainView] GetMiniApp {appId} ({url}) failed: {ex.GetType().Name}: {ex.Message}");
             }
 
             var target = !string.IsNullOrEmpty(webviewUrl)
                 ? webviewUrl
                 : (!string.IsNullOrEmpty(viewUrl) ? viewUrl : url);
 
-            OpenMiniApp(appId, target, "Мини-приложение (тест)");
+            OpenMiniApp(appId, target, header, glyph);
         }
 
         bool lyrClosed = true;

@@ -87,11 +87,21 @@ public class VkBridgeService(IVkApiInvoke vkApi, Logger log, VkService vkService
     private string _storagePath = "";
     private readonly object _storageLock = new();
 
+    /// <summary>
+    /// Настоящий appId неизвестен (например, vk.ru/music2026 — веб-приложение внутри vk.ru).
+    /// Мост работает, но не подставляет чужой api_id: API-методы и получение токена
+    /// возвращают ошибку вместо тихого использования чужого приложения.
+    /// </summary>
+    private bool _appIdUnknown;
+
     internal void Load(string appId, string url)
     {
-        _currentAppId = appId;
+        _appIdUnknown = string.IsNullOrWhiteSpace(appId);
+
+        // Пустой appId не должен ломать storage-путь и разбор "app<digits>".
+        _currentAppId = _appIdUnknown ? "app0" : appId;
         _currentUrl = url;
-        _storagePath = Path.Join(StaticService.UserDataFolder.FullName, $"{appId}.json");
+        _storagePath = Path.Join(StaticService.UserDataFolder.FullName, $"{_currentAppId}.json");
         _accessToken ??= TryGetQueryParam(url, "access_token");
     }
 
@@ -122,7 +132,8 @@ public class VkBridgeService(IVkApiInvoke vkApi, Logger log, VkService vkService
         DispatchEvent(nameof(VKWebAppGetConfig), new
         {
             App = "vkclient",
-            AppId = _currentAppId,
+            // При неизвестном appId не сообщаем странице чужой идентификатор.
+            AppId = _appIdUnknown ? string.Empty : _currentAppId,
             AppVersion = version,
             ClientVersion = version,
             Appearance = isDark ? "dark" : "light",
@@ -151,6 +162,22 @@ public class VkBridgeService(IVkApiInvoke vkApi, Logger log, VkService vkService
             var parameters = rootObj.TryGetPropertyValue("params", out var paramsNode) && paramsNode is JsonObject innerParams
                 ? innerParams
                 : rootObj;
+
+            // Без известного appId API-методы от имени чужого приложения не вызываем.
+            if (_appIdUnknown)
+            {
+                BridgeLog($"VKWebAppCallAPIMethod {method}: appId неизвестен — запрос отклонён");
+                DispatchEvent(nameof(VKWebAppCallAPIMethod), new
+                {
+                    ErrorType = "api_error",
+                    ErrorData = new
+                    {
+                        error_code = 5,
+                        error_msg = "appId неизвестен — API-метод недоступен"
+                    }
+                });
+                return;
+            }
 
             var form = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var version = "5.131";
@@ -263,9 +290,11 @@ public class VkBridgeService(IVkApiInvoke vkApi, Logger log, VkService vkService
 
             BridgeLog($"VKWebAppGetAuthToken appId={appId} scope={scope} embedded={(!string.IsNullOrEmpty(embeddedToken) ? "yes" : "no")}");
 
-            var token = !string.IsNullOrEmpty(embeddedToken)
-                ? embeddedToken
-                : await vkService.GetMiniAppTokenAsync(_currentAppId, _currentUrl, scope);
+            // Токен без известного appId получить нельзя: GetMiniAppTokenAsync использует
+            // _currentAppId как api_id, а подставлять чужое приложение нельзя.
+            string token = embeddedToken;
+            if (string.IsNullOrEmpty(token) && !_appIdUnknown)
+                token = await vkService.GetMiniAppTokenAsync(_currentAppId, _currentUrl, scope);
 
             if (string.IsNullOrEmpty(token))
             {
@@ -340,6 +369,11 @@ public class VkBridgeService(IVkApiInvoke vkApi, Logger log, VkService vkService
 
         try
         {
+            // Неизвестный appId: запрашивать launch params для app0/чужого приложения бессмысленно —
+            // сразу отдаём локальный fallback с данными пользователя.
+            if (_appIdUnknown)
+                throw new InvalidOperationException("appId неизвестен");
+
             var response = await vkService.GetMiniAppLaunchParams(appId);
 
             BridgeLog($"VKWebAppGetLaunchParams appId={appId} ok sign={(!string.IsNullOrEmpty(response?.Sign) ? "yes" : "no")}");

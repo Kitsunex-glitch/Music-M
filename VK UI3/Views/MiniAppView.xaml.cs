@@ -1,20 +1,21 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
-using Microsoft.Web.WebView2.Core;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Web.Http;
-using MvvmHelpers;
-using MusicX.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Microsoft.Web.WebView2.Core;
+using MusicX.Services;
+using MvvmHelpers;
+using VK_UI3.Helpers;
+using Windows.Web.Http;
 
 namespace VK_UI3.Views
 {
@@ -34,10 +35,15 @@ namespace VK_UI3.Views
             : $"→ {Result}";
     }
 
-    public class MiniAppViewModel(string appId, string url) : ObservableObject
+    public class MiniAppViewModel(string appId, string url, bool usesVkBridge = true) : ObservableObject
     {
         public string AppId { get; } = appId;
         public string Url { get; } = url;
+
+        /// <summary>
+        /// Встраивать мост VK Bridge. Для обычных сайтов (тестовый раздел настроек) — false.
+        /// </summary>
+        public bool UsesVkBridge { get; } = usesVkBridge;
 
         public System.Collections.ObjectModel.ObservableCollection<BridgeCallEntry> BridgeCalls { get; } = new();
 
@@ -55,8 +61,8 @@ namespace VK_UI3.Views
             set => SetProperty(ref _isLoading, value);
         }
 
-        private string? _errorMessage;
-        public string? ErrorMessage
+        private string _errorMessage;
+        public string ErrorMessage
         {
             get => _errorMessage;
             set => SetProperty(ref _errorMessage, value);
@@ -74,11 +80,15 @@ namespace VK_UI3.Views
     {
         private MiniAppViewModel ViewModel { get; set; }
         private bool _initialized;
+        private bool _isLoaded;
+        private bool _loading;
+        private bool _viewClosed;
         private VkBridgeService _bridgeService;
         private Action<string> _eventForwardHandler;
-        private string? _lastBridgeUrl;
+        private string _lastBridgeUrl;
         private bool _isLegacyGame;
         private bool _retriedNavigation;
+        private bool _recoveredProfile;
 
         private readonly object _callsLock = new();
         private DateTime _lastScrollAt = DateTime.MinValue;
@@ -87,19 +97,77 @@ namespace VK_UI3.Views
         // когда панель закрыта (это главный источник задержек ответов моста).
         private bool _inspectorVisible;
 
+        /// <summary>
+        /// Папка пользовательских данных WebView2 для мини-приложений.
+        /// Вынесена в свойство, чтобы её можно было сбросить при ошибке создания
+        /// окружения: битый/заблокированный профиль даёт пустой белый WebView.
+        /// </summary>
+        private string _userDataFolder;
+
         public MiniAppView(MiniAppViewModel viewModel)
         {
             DataContext = ViewModel = viewModel;
             InitializeComponent();
-            Loaded += MiniAppView_Loaded;
-            Unloaded += MiniAppView_Unloaded;
+            HookViewLifecycle();
         }
 
         public MiniAppView()
         {
             InitializeComponent();
+            HookViewLifecycle();
+        }
+
+        private void HookViewLifecycle()
+        {
             Loaded += MiniAppView_Loaded;
             Unloaded += MiniAppView_Unloaded;
+            // WebView2 может быть закрыт извне (смена Content, закрытие вкладки).
+            WebView.CoreWebView2Initialized += WebView_CoreWebView2Initialized;
+        }
+
+        /// <summary>
+        /// CoreWebView2 создан — подписываемся на его закрытие, чтобы не трогать
+        /// освобождённый объект из отложенных async-продолжений.
+        /// </summary>
+        private void WebView_CoreWebView2Initialized(WebView2 sender, CoreWebView2InitializedEventArgs args)
+        {
+            try
+            {
+                sender.CoreWebView2.ProcessFailed -= CoreWebView2_ProcessFailed;
+                sender.CoreWebView2.ProcessFailed += CoreWebView2_ProcessFailed;
+            }
+            catch { }
+        }
+
+        private void CoreWebView2_ProcessFailed(CoreWebView2 sender, CoreWebView2ProcessFailedEventArgs args)
+        {
+            if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                // Браузерный процесс WebView2 умер — этот экземпляр больше не рабочий.
+                _viewClosed = true;
+            }
+        }
+
+        /// <summary>Экземпляр WebView2 ещё можно использовать.</summary>
+        private bool IsWebViewUsable()
+        {
+            if (_viewClosed)
+                return false;
+
+            try
+            {
+                _ = WebView.CoreWebView2;
+                return true;
+            }
+            catch (ObjectDisposedException)
+            {
+                _viewClosed = true;
+                return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -121,53 +189,166 @@ namespace VK_UI3.Views
 
         private void MiniAppView_Loaded(object sender, RoutedEventArgs e)
         {
-            if (_initialized) return;
+            _isLoaded = true;
             if (ViewModel == null) return;
 
-            _initialized = true;
             BindCallsList();
             UpdateUnhandledCounter();
+
+            // Первая загрузка — полная инициализация (окружение + скрипты + навигация).
+            // Повторная загрузка после переключения вкладки просто ничего не делает:
+            // WebView2 и сессия мини-приложения остаются живыми.
+            if (_initialized)
+                return;
+
             LoadAsync().SafeFireAndForget();
         }
 
+        /// <summary>
+        /// Полная инициализация: общее окружение WebView2, настройки, внедряемые скрипты,
+        /// подписка моста и первая навигация. Выполняется один раз на экземпляр страницы.
+        /// </summary>
         private async Task LoadAsync()
         {
+            if (_loading)
+                return;
+
+            _loading = true;
+
             try
             {
-                var userDataFolder = VK_UI3.Helpers.AppDataPaths.GetFolder("WebView2");
+                if (!_isLoaded || ViewModel == null)
+                    return;
 
-                var environment = await CoreWebView2Environment.CreateWithOptionsAsync(
-                    null,
-                    userDataFolder,
-                    new CoreWebView2EnvironmentOptions());
+                _userDataFolder = AppDataPaths.GetFolder("WebView2");
+                System.Diagnostics.Debug.WriteLine($"[MiniAppView] WebView2 user data folder: {_userDataFolder}");
+
+                // Окружение общее для всех мини-приложений: повторное создание окружения
+                // на ту же папку профиля бросает winrt::hresult_error из CreateWithOptionsAsync
+                // (и EnsureCoreWebView2Async падает с тем же исключением).
+                var environment = await WebView2EnvironmentProvider.GetEnvironmentAsync(_userDataFolder);
+
+                if (!_isLoaded)
+                    return;
 
                 await WebView.EnsureCoreWebView2Async(environment);
 
-                try
+                if (!_isLoaded)
+                    return;
+
+                _initialized = true;
+
+                await ConfigureCoreAsync();
+            }
+            catch (Exception ex)
+            {
+                if (ex is ObjectDisposedException || ex is InvalidOperationException)
                 {
-                    var profile = WebView.CoreWebView2.Profile;
-                    profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
-                }
-                catch (Exception profileEx)
-                {
+                    // WebView2 уже закрыт (страница выгружена / вкладка закрыта) —
+                    // это не ошибка приложения, повторять не нужно.
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[MiniAppView] WebView2 недоступен на момент инициализации: {ex.GetType().Name}: {ex.Message}");
+                    return;
                 }
 
-                var settings = WebView.CoreWebView2.Settings;
-                settings.AreDevToolsEnabled = true;
-                settings.IsStatusBarEnabled = false;
-                settings.AreBrowserAcceleratorKeysEnabled = true;
-                settings.IsPasswordAutosaveEnabled = false;
-                settings.IsGeneralAutofillEnabled = false;
-                settings.IsZoomControlEnabled = false;
-                settings.IsBuiltInErrorPageEnabled = false;
-                settings.IsWebMessageEnabled = true;
-                settings.IsScriptEnabled = true;
-                settings.AreHostObjectsAllowed = true;
-                settings.AreDefaultScriptDialogsEnabled = true;
+                // Самая частая причина пустого белого экрана — не создалось окружение
+                // WebView2 (заблокированная/битая папка профиля, нет WebView2 Runtime).
+                // Пробуем пересоздать окружение на резервной папке, иначе показываем ошибку.
+                if (await TryRecoverWithFreshProfileAsync(ex))
+                    return;
 
-                // Скрипт 1: console.* + error/unhandledrejection -> host.
-                await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                ShowError("Не удалось запустить мини-приложение", $"{ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                _loading = false;
+            }
+        }
+
+        /// <summary>
+        /// Настройки CoreWebView2, внедряемые скрипты, подписка на события и мост.
+        /// Вызывается после успешного <c>EnsureCoreWebView2Async</c>.
+        /// </summary>
+        private async Task ConfigureCoreAsync()
+        {
+            var core = WebView.CoreWebView2;
+
+            try
+            {
+                var profile = core.Profile;
+                profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
+            }
+            catch (Exception profileEx)
+            {
+            }
+
+            var settings = core.Settings;
+            settings.AreDevToolsEnabled = true;
+            settings.IsStatusBarEnabled = false;
+            settings.AreBrowserAcceleratorKeysEnabled = true;
+            settings.IsPasswordAutosaveEnabled = false;
+            settings.IsGeneralAutofillEnabled = false;
+            settings.IsZoomControlEnabled = false;
+            settings.IsBuiltInErrorPageEnabled = false;
+            settings.IsWebMessageEnabled = true;
+            settings.IsScriptEnabled = true;
+            settings.AreHostObjectsAllowed = true;
+            settings.AreDefaultScriptDialogsEnabled = true;
+
+            // Скрипт 0: ранняя заглушка VK Bridge SDK.
+            // Если SDK загружается с CDN и по какой-то причине не успевает/не грузится,
+            // window.vkBridge отсутствует и приложение остаётся на белом экране.
+            // Заглушка перенаправляет все вызовы bridge.send/подписки в window.chrome.webview,
+            // то есть в тот же хост-мост, который обслуживается в C#.
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
         """
+(function () {
+    if (window.vkBridge) return;
+
+    const subscribers = new Map();
+    const sendToHost = (message) => {
+        try {
+            const parsed = typeof message === 'string' ? JSON.parse(message) : message;
+            const handler = parsed && parsed.handler;
+            const params = parsed && parsed.params;
+            if (window.chrome && window.chrome.webview) {
+                window.chrome.webview.postMessage(JSON.stringify({ bridge: true, handler: handler, params: params }));
+            }
+        } catch (e) { }
+    };
+
+    window.vkBridge = {
+        send: function (method, props) {
+            return new Promise(function (resolve) {
+                subscribers.set(method, resolve);
+                sendToHost(JSON.stringify({ handler: method, params: props || {} }));
+            });
+        },
+        subscribe: function (listener) {
+            if (typeof listener === 'function') subscribers.set('__event__' + subscribers.size, listener);
+        },
+        unsubscribe: function () { }
+    };
+
+    if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.addEventListener('message', function (event) {
+            try {
+                const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                if (!data || !data.type) return;
+                const resolve = subscribers.get(data.type);
+                if (resolve) {
+                    subscribers.delete(data.type);
+                    resolve(data.data);
+                }
+            } catch (e) { }
+        });
+    }
+})();
+""");
+
+            // Скрипт 1: console.* + error/unhandledrejection -> host.
+            await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+    """
 (function () {
     const send = (level, args) => {
         try {
@@ -197,12 +378,12 @@ namespace VK_UI3.Views
 })();
 """);
 
-                _isLegacyGame = IsLegacyGameUrl(ViewModel.Url);
+            _isLegacyGame = IsLegacyGameUrl(ViewModel.Url);
 
-                if (_isLegacyGame)
-                {
-                    await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
-        """
+            if (_isLegacyGame)
+            {
+                await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+    """
 (function () {
     const log = (channel, payload) => {
         try {
@@ -227,40 +408,40 @@ namespace VK_UI3.Views
     }
 })();
 """);
+            }
+
+            _bridgeService = StaticService.Container.GetRequiredService<VkBridgeService>();
+            _bridgeService.Load(ViewModel.AppId, ViewModel.Url);
+            _bridgeService.AttachDispatcher(DispatcherQueue);
+
+            WebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
+            WebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
+
+            WebView.CoreWebView2.SourceChanged -= CoreWebView2_SourceChanged;
+            WebView.CoreWebView2.SourceChanged += CoreWebView2_SourceChanged;
+            WebView.CoreWebView2.FrameNavigationCompleted -= CoreWebView2_FrameNavigationCompleted;
+            WebView.CoreWebView2.FrameNavigationCompleted += CoreWebView2_FrameNavigationCompleted;
+
+            _eventForwardHandler = json =>
+            {
+                try
+                {
+                    // НЕ логируем синхронно — это блокирует отправку ответа в JS.
+                    // LogBridge($"<<< event {json}");
+                    WebView.CoreWebView2?.PostWebMessageAsJson(json);
                 }
-
-                _bridgeService = StaticService.Container.GetRequiredService<VkBridgeService>();
-                _bridgeService.Load(ViewModel.AppId, ViewModel.Url);
-                _bridgeService.AttachDispatcher(DispatcherQueue);
-
-                WebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
-                WebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
-
-                WebView.CoreWebView2.SourceChanged -= CoreWebView2_SourceChanged;
-                WebView.CoreWebView2.SourceChanged += CoreWebView2_SourceChanged;
-                WebView.CoreWebView2.FrameNavigationCompleted -= CoreWebView2_FrameNavigationCompleted;
-                WebView.CoreWebView2.FrameNavigationCompleted += CoreWebView2_FrameNavigationCompleted;
-
-                _eventForwardHandler = json =>
+                catch
                 {
-                    try
-                    {
-                        // НЕ логируем синхронно — это блокирует отправку ответа в JS.
-                        // LogBridge($"<<< event {json}");
-                        WebView.CoreWebView2?.PostWebMessageAsJson(json);
-                    }
-                    catch
-                    {
-                        // WebView2 может быть уже закрыт — игнорируем.
-                    }
-                };
-                _bridgeService.VKWebAppEvent -= _eventForwardHandler;
-                _bridgeService.VKWebAppEvent += _eventForwardHandler;
+                    // WebView2 может быть уже закрыт — игнорируем.
+                }
+            };
+            _bridgeService.VKWebAppEvent -= _eventForwardHandler;
+            _bridgeService.VKWebAppEvent += _eventForwardHandler;
 
-                
-                {
-                    await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
-        """
+
+            {
+                await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+    """
 const requestPropsMap = {
   VKWebAppInit: () => [],
   VKWebAppAddToCommunity: () => [],
@@ -408,22 +589,64 @@ if (window.chrome && window.chrome.webview) {
     })
 }
 """);
-                }
-
-                NavigateToLaunchUrl(ViewModel.Url);
             }
-            catch (Exception ex)
+
+            NavigateToLaunchUrl(ViewModel.Url);
+        }
+
+        /// <summary>
+        /// Пересоздаёт окружение WebView2 на отдельной папке профиля, если стандартная
+        /// не подходит. Старая папка не удаляется (может быть занята другим процессом).
+        /// Используется только когда CoreWebView2 ещё не создан (иначе WebView2
+        /// не даст сменить окружение).
+        /// </summary>
+        private async Task<bool> TryRecoverWithFreshProfileAsync(Exception original)
+        {
+            try
             {
-                ShowError("Не удалось запустить мини-приложение", $"{ex.GetType().Name}: {ex.Message}");
+                if (_viewClosed || WebView.CoreWebView2 != null)
+                    return false;
+
+                var fallbackFolder = AppDataPaths.GetFolder(
+                    $"WebView2-{DateTime.Now:yyyyMMdd-HHmmss}");
+
+                System.Diagnostics.Debug.WriteLine(
+                    $"[MiniAppView] Повтор с новым профилем WebView2: {fallbackFolder} (причина: {original.GetType().Name}: {original.Message})");
+
+                var environment = await WebView2EnvironmentProvider.GetEnvironmentAsync(fallbackFolder);
+
+                if (!_isLoaded || _viewClosed)
+                    return false;
+
+                await WebView.EnsureCoreWebView2Async(environment);
+
+                _userDataFolder = fallbackFolder;
+                _initialized = true;
+
+                await ConfigureCoreAsync();
+                return true;
+            }
+            catch (Exception retryEx)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"[MiniAppView] Повторный запуск WebView2 не удался: {retryEx.GetType().Name}: {retryEx.Message}");
+                return false;
             }
         }
 
         private void NavigateToLaunchUrl(string url)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            {
+                ShowError("Некорректный адрес мини-приложения", url ?? "(пусто)");
+                return;
+            }
+
+            var core = WebView.CoreWebView2;
+            if (core == null)
                 return;
 
-            WebView.CoreWebView2.Navigate(uri.AbsoluteUri);
+            core.Navigate(uri.AbsoluteUri);
         }
         private static bool IsLegacyGameUrl(string url)
         {
@@ -506,9 +729,9 @@ if (window.chrome && window.chrome.webview) {
             }
         }
 
-        private Task InvokeBridgeHandlerAsync(string handler, JsonObject paramsNode, string? requestId)
+        private Task InvokeBridgeHandlerAsync(string handler, JsonObject paramsNode, string requestId)
         {
-            MethodInfo? method;
+            MethodInfo method;
             try
             {
                 method = _bridgeService.GetType().GetMethod(handler,
@@ -564,7 +787,7 @@ if (window.chrome && window.chrome.webview) {
                 }
 
                 var argName = ToSnakeCase(parameter.Name);
-                JsonNode? argNode = null;
+                JsonNode argNode = null;
                 paramsNode?.TryGetPropertyValue(argName, out argNode);
 
                 arguments[i] = ConvertJsonArgument(argNode, parameter.ParameterType);
@@ -605,7 +828,7 @@ if (window.chrome && window.chrome.webview) {
             return Task.CompletedTask;
         }
 
-        private static object? ConvertJsonArgument(JsonNode? node, Type targetType)
+        private static object ConvertJsonArgument(JsonNode node, Type targetType)
         {
             if (targetType == typeof(string))
                 return node?.ToString();
@@ -630,7 +853,7 @@ if (window.chrome && window.chrome.webview) {
             if (targetType == typeof(object[]))
             {
                 return node is JsonArray arr
-                    ? arr.Select(x => (object?)x?.ToString()).ToArray()
+                    ? arr.Select(x => (object)x?.ToString()).ToArray()
                     : Array.Empty<object>();
             }
 
@@ -669,14 +892,14 @@ if (window.chrome && window.chrome.webview) {
         {
             try
             {
-                var frameUrl = sender?.Source;             
+                var frameUrl = sender?.Source;
 
                 UpdateBridgeUrl(sender?.Source);
             }
             catch { }
         }
 
-        private void UpdateBridgeUrl(string? url)
+        private void UpdateBridgeUrl(string url)
         {
             if (string.IsNullOrWhiteSpace(url) || _bridgeService == null)
                 return;
@@ -707,8 +930,26 @@ if (window.chrome && window.chrome.webview) {
 
 
 
+            System.Diagnostics.Debug.WriteLine(
+                $"[MiniAppView] NavigationCompleted success={args.IsSuccess} status={args.WebErrorStatus} http={args.HttpStatusCode}");
+
             if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
             {
+                // Если страница не загрузилась из-за битого профиля/кэша — пересоздаём
+                // профиль WebView2 и пробуем ещё раз, прежде чем показывать ошибку.
+                if (args.WebErrorStatus == CoreWebView2WebErrorStatus.CannotConnect
+                    || args.WebErrorStatus == CoreWebView2WebErrorStatus.ServerUnreachable
+                    || args.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted
+                    || args.WebErrorStatus == CoreWebView2WebErrorStatus.UnexpectedError)
+                {
+                    if (!_recoveredProfile)
+                    {
+                        _recoveredProfile = true;
+                        _ = RecoverProfileAndReloadAsync();
+                        return;
+                    }
+                }
+
                 if (!_retriedNavigation)
                 {
                     _retriedNavigation = true;
@@ -730,11 +971,51 @@ if (window.chrome && window.chrome.webview) {
             UpdateVisualState();
         }
 
+        /// <summary>
+        /// Сбрасывает кэш профиля WebView2 и повторно открывает мини-приложение.
+        /// Помогает, когда в кэше остались данные, ломающие загрузку страницы.
+        /// <para>
+        /// Профиль (папку данных) сменить у живого WebView2 нельзя, а повторное создание
+        /// окружения на другой папке ломает общий профиль остальных вкладок, поэтому
+        /// пересоздаётся только кэш.
+        /// </para>
+        /// </summary>
+        private async Task RecoverProfileAndReloadAsync()
+        {
+            ViewModel.IsLoading = true;
+            UpdateVisualState();
+
+            try
+            {
+                var core = WebView.CoreWebView2;
+                if (core == null)
+                {
+                    ViewModel.IsLoading = false;
+                    return;
+                }
+
+                await core.Profile.ClearBrowsingDataAsync(
+                    CoreWebView2BrowsingDataKinds.DiskCache |
+                    CoreWebView2BrowsingDataKinds.CacheStorage);
+
+                NavigateToLaunchUrl(_lastBridgeUrl ?? ViewModel.Url);
+            }
+            catch (Exception ex)
+            {
+                ViewModel.IsLoading = false;
+                ShowError("Не удалось открыть мини-приложение", $"{ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
         private async Task RetryNavigationAsync()
         {
             try
             {
-                await WebView.CoreWebView2.Profile.ClearBrowsingDataAsync(
+                var core = WebView.CoreWebView2;
+                if (core == null)
+                    return;
+
+                await core.Profile.ClearBrowsingDataAsync(
                     CoreWebView2BrowsingDataKinds.DiskCache |
                     CoreWebView2BrowsingDataKinds.CacheStorage);
 
@@ -788,7 +1069,7 @@ if (window.chrome && window.chrome.webview) {
             UpdateUnhandledCounter();
         }
 
-        private void AddCallEntry(string handler, string? parameters, string? result, bool isError, bool isUnhandled)
+        private void AddCallEntry(string handler, string parameters, string result, bool isError, bool isUnhandled)
         {
             // Если инспектор закрыт — не тратим время на ObservableCollection
             // и перерисовку ListView. Это главный источник задержек ответов моста.
@@ -864,7 +1145,7 @@ if (window.chrome && window.chrome.webview) {
             var hasError = !string.IsNullOrEmpty(ViewModel.ErrorMessage);
 
             LoadingRing.IsActive = ViewModel.IsLoading && !hasError;
-            LoadingRing.Visibility = (ViewModel.IsLoading && !hasError)
+            LoadingRing.Visibility = ViewModel.IsLoading && !hasError
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
@@ -884,42 +1165,39 @@ if (window.chrome && window.chrome.webview) {
 
             try
             {
-                if (WebView.CoreWebView2 != null)
-                    WebView.CoreWebView2.Navigate(_lastBridgeUrl ?? ViewModel.Url);
+                var core = WebView.CoreWebView2;
+                if (core != null)
+                {
+                    core.Navigate(_lastBridgeUrl ?? ViewModel.Url);
+                    return;
+                }
             }
             catch (Exception ex)
             {
                 ShowError("Не удалось перезагрузить мини-приложение", $"{ex.GetType().Name}: {ex.Message}");
+                return;
             }
+
+            // CoreWebView2 ещё не создан (инициализация не дошла до конца) — запускаем заново.
+            if (IsWebViewUsable())
+                LoadAsync().SafeFireAndForget();
         }
 
+        /// <summary>
+        /// Страница выгружена (в т.ч. при переключении вкладок). WebView2 НЕ закрываем:
+        /// закрытый WebView2 нельзя переиспользовать, а при возврате на вкладку
+        /// <c>EnsureCoreWebView2Async</c> бросал бы «Cannot create CoreWebView2 for Closed WebView2 element».
+        /// </summary>
         private void MiniAppView_Unloaded(object sender, RoutedEventArgs e)
         {
+            _isLoaded = false;
+
             try
             {
                 if (_bridgeService != null && _eventForwardHandler != null)
                     _bridgeService.VKWebAppEvent -= _eventForwardHandler;
             }
             catch { }
-
-            try
-            {
-                if (WebView?.CoreWebView2 != null)
-                {
-                    WebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
-                    WebView.CoreWebView2.SourceChanged -= CoreWebView2_SourceChanged;
-                    WebView.CoreWebView2.FrameNavigationCompleted -= CoreWebView2_FrameNavigationCompleted;
-                }
-            }
-            catch { }
-
-            try
-            {
-                WebView.Close();
-            }
-            catch { }
-
-            _initialized = false;
         }
     }
 
@@ -930,7 +1208,7 @@ if (window.chrome && window.chrome.webview) {
             var reverse = parameter?.ToString() == "reverse";
             var isEmpty = string.IsNullOrEmpty(value?.ToString());
 
-            return (isEmpty ^ reverse) ? Visibility.Visible : Visibility.Collapsed;
+            return isEmpty ^ reverse ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, string language)

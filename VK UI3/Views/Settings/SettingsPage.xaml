@@ -175,6 +175,11 @@
                 </Expander.Content>
             </Expander>
 
+            <!--  Мини-приложения (тест)  -->
+            <local:MiniAppsTestSettingsExpander
+                AutomationProperties.HelpText="Тестовый раздел для запуска мини-приложений VK и произвольных ссылок во встроенном браузере"
+                AutomationProperties.Name="Мини-приложения (тест)" />
+
             <!--  Интеграции  -->
             <Expander
                 Margin="0,0,0,8"

@@ -137,6 +137,24 @@ namespace VK_UI3.Views.Tabs
                 });
         }
 
+        /// <summary>
+        /// Произвольный сайт (например, из тестового раздела настроек) во встроенном
+        /// браузере без VK Bridge.
+        /// </summary>
+        public static TabContent WebApp(string url, string header, string glyph)
+        {
+            return new TabContent(
+                new TabKey(SectionType.MiniApp, "webapp:" + url),
+                string.IsNullOrWhiteSpace(header) ? "Веб-приложение" : header,
+                string.IsNullOrWhiteSpace(glyph) ? "\uE774" : glyph,
+                tab =>
+                {
+                    var viewModel = new MiniAppViewModel(url, url, usesVkBridge: false);
+                    tab.NavigationParameter = viewModel;
+                    tab.ContentFrame.Navigate(typeof(MiniAppView), viewModel, new DrillInNavigationTransitionInfo());
+                });
+        }
+
         /// <summary>Создание плейлиста (открывается страницей вместо диалога).</summary>
         public static TabContent CreatePlaylist(CreatePlayList page)
         {
