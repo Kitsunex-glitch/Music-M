@@ -26,6 +26,11 @@ namespace VK_UI3.Views.FullScreen
         private readonly DispatcherTimer _timer;
         private readonly List<FrameworkElement> _targets = new List<FrameworkElement>();
 
+        // Базовая прозрачность таргетов: при показе оверлея элемент возвращается
+        // к своему исходному Opacity из XAML, а не к 1. Нужно для полупрозрачных
+        // акриловых подложек (Opacity=0.3), иначе они становились непрозрачными.
+        private readonly Dictionary<FrameworkElement, double> _baseOpacities = new Dictionary<FrameworkElement, double>();
+
         // Элементы, которые при скрытии не только гаснут, но и «схлопываются»:
         // высота и внутренние отступы уходят в 0 (и возвращаются обратно). Нужно для
         // шапки правой панели, чтобы при появлении/скрытии оверлея контент плавно
@@ -40,8 +45,18 @@ namespace VK_UI3.Views.FullScreen
         private sealed class CollapsibleEntry
         {
             public Border Element { get; init; }
-            public double Height { get; init; }
             public Thickness Padding { get; init; }
+
+            /// <summary>Сколько раз пытались дождаться измерения блока (см. CaptureCollapsibleHeights).</summary>
+            public int CaptureAttempts { get; set; }
+
+            /// <summary>
+            /// Высота раскрытого блока. У шапки правой панели Height в XAML не задан
+            /// (Auto) — тогда берётся фактическая высота в момент первого схлопывания
+            /// и запоминается, иначе после раскрытия возвращался NaN и шапка
+            /// «прыгала» или оставалась нулевой.
+            /// </summary>
+            public double Height { get; set; }
 
             // Токен отмены текущей анимации этого блока.
             public CancellationTokenSource Cancellation { get; set; }
@@ -96,13 +111,21 @@ namespace VK_UI3.Views.FullScreen
             target.PointerExited += OnControlsPointerExited;
         }
 
-        /// <summary>Добавляет элемент, который скрывается вместе с панелью (например, подписи/кнопку закрытия).</summary>
+        /// <summary>
+        /// Добавляет элемент, который скрывается вместе с панелью (например, подписи/кнопку закрытия).
+        /// <para>
+        /// Исходная прозрачность элемента запоминается: при показе оверлея он вернётся
+        /// к своему значению из XAML, а не к 1 — полупрозрачные подложки останутся
+        /// полупрозрачными.
+        /// </para>
+        /// </summary>
         public void AddTarget(FrameworkElement element)
         {
             if (element == null || _targets.Contains(element))
                 return;
 
             _targets.Add(element);
+            _baseOpacities[element] = element.Opacity;
         }
 
         /// <summary>
@@ -116,6 +139,8 @@ namespace VK_UI3.Views.FullScreen
             if (element == null || _collapsibles.Exists(entry => ReferenceEquals(entry.Element, element)))
                 return;
 
+            // Height в XAML может быть не задан (Auto) — тогда запоминаем NaN
+            // и вычисляем реальную высоту при первом схлопывании (см. ResolveExpandedHeight).
             _collapsibles.Add(new CollapsibleEntry
             {
                 Element = element,
@@ -124,12 +149,72 @@ namespace VK_UI3.Views.FullScreen
             });
         }
 
+        /// <summary>
+        /// Высота блока в раскрытом состоянии. Если Height в XAML не задан (Auto),
+        /// используется фактическая высота, зафиксированная в момент первого скрытия.
+        /// </summary>
+        private static double ResolveExpandedHeight(CollapsibleEntry entry)
+        {
+            if (!double.IsNaN(entry.Height) && entry.Height > 0)
+                return entry.Height;
+
+            var element = entry.Element;
+            if (element == null)
+                return double.NaN;
+
+            // ВАЖНО: ActualHeight может быть 0 сразу после старта — сцена переносится
+            // в закреплённую вкладку отложенно (AttachStageToPinnedTab), и до этого
+            // шапка ещё не измерена. Тогда НЕ фиксируем 0, а возвращаем NaN: раскрытие
+            // оставит Height = Auto, и шапка сама измерится по содержимому.
+            if (element.ActualHeight > 0)
+                entry.Height = element.ActualHeight;
+
+            return double.IsNaN(entry.Height) ? double.NaN : entry.Height;
+        }
+
         /// <summary>Старт автоскрытия: показать элементы и запустить таймер.</summary>
         public void Start()
         {
             _isRunning = true;
             Show();
             RestartTimer();
+
+            // На старте шапка правой панели может быть ещё не измерена (сцена
+            // переносится в закреплённую вкладку отложенно). Как только раскладка
+            // завершится — фиксируем её реальную высоту, чтобы последующие
+            // схлопывания/раскрытия шли от правильного значения.
+            CaptureCollapsibleHeights();
+        }
+
+        /// <summary>
+        /// Дозапоминает высоты «схлопываемых» блоков, у которых Height не задан в XAML
+        /// (Auto) и которые на момент регистрации ещё не были измерены.
+        /// </summary>
+        private void CaptureCollapsibleHeights()
+        {
+            foreach (var entry in _collapsibles)
+            {
+                var element = entry.Element;
+                if (element == null)
+                    continue;
+
+                if (!double.IsNaN(entry.Height) && entry.Height > 0)
+                    continue;
+
+                // ActualHeight == 0 — элемент ещё не разложен; ждём следующего прохода
+                // диспетчера. Повторяем ограниченное число раз, чтобы не зациклиться.
+                if (element.ActualHeight > 0)
+                {
+                    entry.Height = element.ActualHeight;
+                    continue;
+                }
+
+                if (entry.CaptureAttempts++ >= 20)
+                    continue;
+
+                var dispatcher = element.DispatcherQueue;
+                dispatcher?.TryEnqueue(CaptureCollapsibleHeights);
+            }
         }
 
         /// <summary>Остановка: элементы остаются в видимом состоянии, таймер снят.</summary>
@@ -305,8 +390,27 @@ namespace VK_UI3.Views.FullScreen
             if (element == null)
                 return;
 
+            double expandedHeight = ResolveExpandedHeight(entry);
+
+            // Высота ещё не измерена (старт плеера, сцена ещё не перенесена в вкладку):
+            // Height оставляем Auto — шапка сама разложится по содержимому. Анимируем
+            // только отступы, иначе на первом показе фиксировалась высота 0 и шапка
+            // «сплющивалась» до появления оверлея.
+            if (double.IsNaN(expandedHeight))
+            {
+                Thickness fromPadAuto = element.Padding;
+                Thickness toPadAuto = hidden ? new Thickness(0) : entry.Padding;
+                await AnimatePaddingAsync(element, fromPadAuto, toPadAuto, token);
+                if (!token.IsCancellationRequested)
+                {
+                    element.Height = double.NaN;
+                    element.Padding = hidden ? new Thickness(0) : entry.Padding;
+                }
+                return;
+            }
+
             double fromHeight = element.Height > 0 ? element.Height : element.ActualHeight;
-            double toHeight = hidden ? 0 : entry.Height;
+            double toHeight = hidden ? 0 : expandedHeight;
 
             Thickness fromPadding = element.Padding;
             Thickness toPadding = hidden ? new Thickness(0) : entry.Padding;
@@ -349,6 +453,44 @@ namespace VK_UI3.Views.FullScreen
             ApplyCollapseLayout(entry, hidden);
         }
 
+        /// <summary>
+        /// Плавно меняет только Padding блока (без изменения Height) — используется,
+        /// когда высота ещё не измерена и должна остаться Auto.
+        /// </summary>
+        private static async Task AnimatePaddingAsync(Border element, Thickness from, Thickness to, CancellationToken token)
+        {
+            if (element == null)
+                return;
+
+            if (from.Equals(to))
+            {
+                element.Padding = to;
+                return;
+            }
+
+            var stopwatch = Stopwatch.StartNew();
+
+            while (stopwatch.Elapsed < FadeDuration)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    stopwatch.Stop();
+                    return;
+                }
+
+                double progress = Math.Clamp(stopwatch.Elapsed.TotalSeconds / FadeDuration.TotalSeconds, 0, 1);
+                double eased = progress < 0.5
+                    ? 4 * progress * progress * progress
+                    : 1 - Math.Pow(-2 * progress + 2, 3) / 2;
+
+                element.Padding = Lerp(from, to, eased);
+
+                await Task.Delay(1);
+            }
+
+            stopwatch.Stop();
+        }
+
         private static double Lerp(double from, double to, double t) => from + (to - from) * t;
 
         private static Thickness Lerp(Thickness from, Thickness to, double t) => new(
@@ -357,7 +499,15 @@ namespace VK_UI3.Views.FullScreen
             Lerp(from.Right, to.Right, t),
             Lerp(from.Bottom, to.Bottom, t));
 
-        /// <summary>Жёстко выставляет конечное состояние (без анимации).</summary>
+        /// <summary>
+        /// Жёстко выставляет конечное состояние (без анимации).
+        /// <para>
+        /// При раскрытии Padding возвращается ровно к исходному значению из XAML
+        /// (у шапки правой панели — 20,20,20,20), а Height — либо к заданному
+        /// в XAML, либо остаётся Auto (NaN), чтобы шапка снова мерила себя
+        /// по содержимому. Иначе она оставалась с «зафиксированной» высотой.
+        /// </para>
+        /// </summary>
         private static void ApplyCollapseLayout(CollapsibleEntry entry, bool hidden)
         {
             var element = entry.Element;
@@ -375,8 +525,14 @@ namespace VK_UI3.Views.FullScreen
         }
 
         /// <summary>
-        /// Плавно меняет прозрачность всех целей до <paramref name="to"/> (1 — показать, 0 — скрыть).
+        /// Плавно меняет прозрачность всех целей до <paramref name="to"/>
+        /// (0 — скрыть, 1 — показать в полную силу).
         /// Таргеты задаются явно для каждого визуала — Storyboard и TargetName не используются.
+        /// <para>
+        /// Для таргетов с исходной прозрачностью из XAML (например, акриловые подложки
+        /// с Opacity=0.3) «показать» означает вернуться к этой исходной прозрачности,
+        /// а не стать непрозрачными.
+        /// </para>
         /// </summary>
         private void Fade(double to)
         {
@@ -385,8 +541,12 @@ namespace VK_UI3.Views.FullScreen
                 var visual = ElementCompositionPreview.GetElementVisual(element);
                 var compositor = visual.Compositor;
 
+                // to == 1 → исходный Opacity элемента; to == 0 → полная прозрачность.
+                var baseOpacity = _baseOpacities.TryGetValue(element, out var stored) ? stored : 1d;
+                var target = to * baseOpacity;
+
                 var animation = compositor.CreateScalarKeyFrameAnimation();
-                animation.InsertKeyFrame(1f, (float)to,
+                animation.InsertKeyFrame(1f, (float)target,
                     compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(0.2f, 1f)));
                 animation.Duration = FadeDuration;
 

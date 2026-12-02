@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:VK_UI3.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:dev="using:DevWinUI"
     xmlns:fullscreen="using:VK_UI3.Views.FullScreen"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:viewsControls="using:VK_UI3.Views.Controls"
@@ -16,7 +17,29 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="46*" />
             <ColumnDefinition Width="54*" />
+            <ColumnDefinition Width="auto" />
         </Grid.ColumnDefinitions>
+
+        <!--
+            Палитра обложки. Source — именно квадратная CoverImage (а не растянутый
+            и замаскированный фон окна): анализ «экрана» дал бы мусорные цвета.
+            Результат попадает в CoverPaletteService и раскладывается по элементам окна.
+        -->
+        <Grid.Resources>
+            <!--
+                MinColorCount=5: на градиентных обложках трёх цветов мало — анализатор
+                выбирал почти белый/чёрный пиксель. Отбор «пригодного» цвета и отсев
+                вырожденных делает PickUsableColor в code-behind.
+            -->
+            <dev:ColorAnalyzer x:Name="CoverColorAnalyzer" Source="{x:Bind CoverImage, Mode=OneWay}">
+                <dev:AccentColorAnalyzer x:Name="CoverAccentAnalyzer" MinColorCount="5" />
+                <dev:BaseColorAnalyzer x:Name="CoverBaseAnalyzer" MinColorCount="5" />
+                <dev:ColorWeightAnalyzer x:Name="CoverWeightAnalyzer" MinColorCount="5" />
+            </dev:ColorAnalyzer>
+
+            <!--  Кисть затемнения: перекрашивается палитрой обложки (плавно)  -->
+            <SolidColorBrush x:Key="ScrimBrush" Color="#D9101010" />
+        </Grid.Resources>
 
         <!--  Контекстное меню (правый клик), как у AudioControlFlyOut в AudioPlayer  -->
         <Grid.ContextFlyout>
@@ -24,35 +47,51 @@
         </Grid.ContextFlyout>
 
         <!--
-            Фон окна: обложка на весь экран + затемнение.
+            Фон окна: градиент из палитры обложки + сама обложка на весь экран + затемнение.
             Маска по горизонтали: слева обложка видна полностью, к правой зоне
             плавно растворяется — правая панель «наплывает» на неё без жёсткой границы.
         -->
-        <winui:OpacityMaskView Grid.ColumnSpan="2">
-            <winui:OpacityMaskView.OpacityMask>
-                <LinearGradientBrush MappingMode="RelativeToBoundingBox" StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Offset="0" Color="#FFFFFFFF" />
-                    <GradientStop Offset="0.38" Color="#FFFFFFFF" />
-                    <GradientStop Offset="0.46" Color="#CCFFFFFF" />
-                    <GradientStop Offset="0.56" Color="#66FFFFFF" />
-                    <GradientStop Offset="0.66" Color="#00FFFFFF" />
-                    <GradientStop Offset="1" Color="#00FFFFFF" />
+        <Grid x:Name="BackgroundLayer" Grid.ColumnSpan="3">
+            <Grid.Background>
+                <LinearGradientBrush x:Name="WindowBackgroundBrush" MappingMode="RelativeToBoundingBox" StartPoint="0,0" EndPoint="0.6,1">
+                    <GradientStop Offset="0" Color="#FF18181A" />
+                    <GradientStop Offset="1" Color="#FF0C0C0E" />
                 </LinearGradientBrush>
-            </winui:OpacityMaskView.OpacityMask>
+            </Grid.Background>
 
-            <Grid>
-                <Image
-                    x:Name="WindowBackgroundImage"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    Opacity="0.35"
-                    Stretch="UniformToFill" />
-                <Rectangle Fill="#D9101010" />
-            </Grid>
-        </winui:OpacityMaskView>
+            <winui:OpacityMaskView>
+                <winui:OpacityMaskView.OpacityMask>
+                    <LinearGradientBrush MappingMode="RelativeToBoundingBox" StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Offset="0" Color="#FFFFFFFF" />
+                        <GradientStop Offset="0.38" Color="#FFFFFFFF" />
+                        <GradientStop Offset="0.46" Color="#CCFFFFFF" />
+                        <GradientStop Offset="0.56" Color="#66FFFFFF" />
+                        <GradientStop Offset="0.66" Color="#00FFFFFF" />
+                        <GradientStop Offset="1" Color="#00FFFFFF" />
+                    </LinearGradientBrush>
+                </winui:OpacityMaskView.OpacityMask>
+
+                <Grid>
+                    <!--
+                        Opacity 0.5 (было 0.35): затемнение теперь считается по реальной
+                        яркости обложки (CoverPalette.Scrim, alpha 0.45..0.80), а не
+                        фиксированным 0.86 — двойное затемнение делало фон «мёртвым».
+                    -->
+                    <Image
+                        x:Name="WindowBackgroundImage"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        Opacity="0.5"
+                        Stretch="UniformToFill" />
+                    <Border x:Name="ScrimRectangle" Background="{StaticResource ScrimBrush}" />
+                </Grid>
+            </winui:OpacityMaskView>
+        </Grid>
 
         <!--  ================= ЛЕВАЯ ПОЛОВИНА: обложка + управление =================  -->
-        <Grid Grid.Column="0">
+        <Grid x:Name="LeftPane" Grid.Column="0">
+
+
 
             <!--  Шапки нет: выход из режима — кнопка закрытия в панели управления (Esc)  -->
             <Grid Padding="48,28,40,28">
@@ -69,6 +108,7 @@
                     </Grid.RowDefinitions>
 
                     <Border
+                        x:Name="CoverBorder"
                         Grid.Row="0"
                         MaxWidth="420"
                         MaxHeight="420"
@@ -82,7 +122,11 @@
                                 FontSize="64"
                                 Glyph="&#xEC4F;"
                                 Opacity="0.4" />
-                            <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                            <!--  Источник палитры: CoverColorAnalyzer (см. ресурсы выше)  -->
+                            <Image
+                                x:Name="CoverImage"
+                                ImageOpened="CoverImage_ImageOpened"
+                                Stretch="UniformToFill" />
                         </Grid>
                     </Border>
 
@@ -124,23 +168,52 @@
 
         <!--  ================= ПРАВАЯ ПОЛОВИНА: вкладки (текст/очередь + прочий контент) =================  -->
         <!--
-            Панель без собственного фона: фон даёт маскированное изображение обложки,
-            которое плавно просвечивает сквозь неё (см. OpacityMaskView выше).
+            Панель без собственного фона: фон даёт градиент палитры и маскированная
+            обложка, которые плавно просвечивают сквозь неё.
             Первая вкладка закреплена («Текст и очередь») и не закрывается; остальные
             открываются той же Ctrl-логикой, что и в главном окне.
         -->
-        <!--
-            Правая половина целиком — лента вкладок: первая (закреплённая) — «Текст и очередь»,
-            далее — обычные вкладки. Всё содержимое закреплённой вкладки (переключатель
-            «Текст/Очередь» — его внутренняя сетка innexGridCh, действия над текстом и сцена)
-            переносится в стек навигации TabHost из кода окна.
-        -->
+        <Grid
+            x:Name="backgroundFullScreenTabHost"
+            Grid.Column="1"
+            Margin="12,12,12,12"
+            Background="{StaticResource CustomAcrylicInAppBrush}"
+            CornerRadius="8"
+            Opacity="0.5" />
         <fullscreen:FullScreenTabHost
             x:Name="TabHost"
             Grid.Column="1"
-            Margin="0,12,0,0"
+            Margin="12,12,12,12"
             HorizontalAlignment="Stretch"
             VerticalAlignment="Stretch" />
+
+
+
+        <!--
+            Меню разделов — последний слой в ПРАВОЙ половине окна (поверх панели вкладок).
+            Рейка иконок прижата к правому краю, разворачивается кнопкой (без наведения)
+            и уезжает при бездействии мыши — см. FullScreenPlayerWindow.NavMenu_*.
+            
+            Подложка и меню лежат в общем контейнере (NavMenuHost) с отступами от края окна.
+            Так акрил всегда совпадает с меню: при развороте контейнер растягивается
+            вместе с меню, при уезде — смещается вместе с ним, и за краем окна
+            не остаётся «плашки».
+        -->
+        <Grid
+            x:Name="NavMenuHost"
+            Grid.Column="2"
+            Margin="0,12,12,12"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Stretch">
+            <Grid
+                x:Name="backgroundNavMenu"
+                Background="{StaticResource CustomAcrylicInAppBrush}"
+                CornerRadius="8" />
+
+            <fullscreen:FullScreenNavMenu x:Name="NavMenu" />
+        </Grid>
+
+
 
         <!--
             Сцена закреплённой вкладки: переключатель, действия над текстом, текст песни и очередь.
@@ -161,11 +234,17 @@
                 Шапка вкладки «Текст и очередь»: переключатель и действия над текстом.
                 Border (а не Grid) — у него есть Padding, который анимируется вместе с Height:
                 при автоскрытии оверлея шапка плавно схлопывается в 0 (AddCollapsible).
+
+                Padding="20,20,20,20" — ЭТАЛОН отступов шапки. Это значение запоминается
+                в FullScreenAutoHideBehavior.AddCollapsible и ровно к нему шапка
+                возвращается при появлении оверлея (в анимации идёт от 0 до этих же цифр).
+                Height здесь НЕ задаётся намеренно: высота Auto, реальная высота
+                фиксируется при первом схлопывании (ResolveExpandedHeight).
             -->
             <Border
                 x:Name="RightPaneHeader"
                 Grid.Row="0"
-                Padding="32,20,32,12">
+                Padding="20,20,20,20">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -173,14 +252,20 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
+                    <!--
+                        ВАЖНО: в ChoosenControl.Buttons должны лежать сами кнопки, а не
+                        контейнер. Контрол делает каждый элемент отдельной колонкой
+                        Grid и вешает на него Tapped (см. ChoosenControl_Loading);
+                        StackPanel внутри ломал индекс (всегда 0) и переключение не работало.
+                    -->
                     <viewsControls:ChoosenControl
                         x:Name="SectionsSwitcher"
-                        Height="40"
+                        Height="30"
                         HorizontalAlignment="Left"
                         AutomationProperties.Name="Переключение разделов: текст песни или очередь">
                         <viewsControls:ChoosenControl.Buttons>
-                            <Button Content="Текст песни" />
-                            <Button Content="Очередь" />
+                            <Button AutomationProperties.Name="Текст песни" Content="Текст песни" />
+                            <Button AutomationProperties.Name="Очередь" Content="Очередь" />
                         </viewsControls:ChoosenControl.Buttons>
                     </viewsControls:ChoosenControl>
 
@@ -239,5 +324,7 @@
                 </Grid>
             </Grid>
         </Grid>
+
+
     </Grid>
 </Window>

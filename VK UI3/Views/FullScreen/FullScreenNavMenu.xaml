@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="VK_UI3.Views.FullScreen.FullScreenNavMenu"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Width="50"
+    HorizontalAlignment="Right"
+    VerticalAlignment="Stretch"
+    AutomationProperties.HelpText="Меню разделов полноэкранного плеера"
+    AutomationProperties.Name="Меню разделов"
+    mc:Ignorable="d">
+
+    <!--
+        Меню повторяет пункты главного окна (MainView.NavWiv), включая разделы,
+        которые приложение получает от VK (они добавляются динамически в код-бихайнде).
+        Разделы открываются вкладками того же окна плеера через TabShellRegistry.Resolve().
+        
+        Поведение:
+        свёрнуто  → рейка иконок 48px у правого края;
+        развёрнуто → панель 280px (пункты меню и поиск видны полностью).
+        
+        ВАЖНО: ширина корня (Width) — это ширина ОБОЛОЧКИ меню в раскладке окна.
+        Она задаётся кодом (RailWidth=50 ↔ PaneWidth=280, см. FullScreenNavMenu.xaml.cs)
+        и анимируется при переключении. Панель NavigationView всегда раскрыта
+        (IsPaneOpen=True) и рисуется внутри этой ширины.
+        
+        При изменении размеров правьте константы RailWidth / PaneWidth в code-behind
+        И дублируйте их здесь: Width корня = RailWidth, OpenPaneLength = PaneWidth.
+    -->
+    <NavigationView
+        x:Name="Nav"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Stretch"
+        CornerRadius="25"
+        IsBackButtonVisible="Collapsed"
+        IsPaneOpen="True"
+        IsPaneToggleButtonVisible="False"
+        IsSettingsVisible="False"
+        ItemInvoked="Nav_ItemInvoked"
+        OpenPaneLength="280"
+        PaneDisplayMode="Left">
+
+        <NavigationView.PaneHeader>
+            <!--
+                Шапка: кнопка «свернуть/развернуть» + поиск.
+                Панель всегда раскрыта (IsPaneOpen=True), кнопка меняет только ШИРИНУ
+                оболочки: 280px (полное меню) ↔ 48px (рейка иконок).
+                В свёрнутом виде остаётся только гамбургер — поиск и текст скрыты.
+            -->
+            <StackPanel Padding="8,8,8,8" Spacing="6">
+                <Button
+                    x:Name="PaneToggleButton"
+                    Height="36"
+                    Padding="0"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.HelpText="Свернуть или развернуть меню разделов"
+                    AutomationProperties.Name="Свернуть или развернуть меню"
+                    Background="Transparent"
+                    Click="PaneToggleButton_Click"
+                    ToolTipService.ToolTip="Свернуть или развернуть меню (Alt+M)">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon FontSize="16" Glyph="&#xE700;" />
+                    </StackPanel>
+                </Button>
+
+                <Button
+                    x:Name="SearchToggleButton"
+                    Height="36"
+                    Padding="8"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.HelpText="Открыть поиск музыки"
+                    AutomationProperties.Name="Поиск"
+                    Background="Transparent"
+                    Click="SearchToggleButton_Click"
+                    ToolTipService.ToolTip="Поиск">
+
+                    <StackPanel Orientation="Horizontal" Spacing="0">
+                        <FontIcon FontSize="14" Glyph="&#xE721;" />
+                        <TextBlock x:Name="SearchToggleText" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <AutoSuggestBox
+                    x:Name="SearchBox"
+                    AutomationProperties.Name="Поиск музыки и артистов"
+                    PlaceholderText="Артист, трек или плейлист"
+                    QuerySubmitted="SearchBox_QuerySubmitted"
+                    Visibility="Collapsed" />
+            </StackPanel>
+        </NavigationView.PaneHeader>
+
+        <NavigationView.MenuItems>
+            <NavigationViewItem
+                x:Name="MyMusicItem"
+                AutomationProperties.HelpText="Перейти к моей музыке"
+                AutomationProperties.Name="Моя музыка"
+                Content="Моя музыка"
+                Tag="my-music">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xEC4F;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <NavigationViewItem
+                x:Name="MyPlaylistsItem"
+                AutomationProperties.HelpText="Перейти к моим плейлистам"
+                AutomationProperties.Name="Мои плейлисты"
+                Content="Мои плейлисты"
+                Tag="my-playlists">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE93C;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <NavigationViewItem
+                x:Name="PlaylistsItem"
+                AutomationProperties.HelpText="Перейти к плейлистам"
+                AutomationProperties.Name="Плейлисты"
+                Content="Плейлисты"
+                Tag="playlists">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xEB51;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <NavigationViewItem
+                x:Name="FriendsMusicItem"
+                AutomationProperties.HelpText="Перейти к музыке друзей"
+                AutomationProperties.Name="Музыка друзей"
+                Content="Музыка друзей"
+                Tag="friends">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE716;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <NavigationViewItem
+                x:Name="AttachmentsItem"
+                AutomationProperties.HelpText="Перейти к вложениям"
+                AutomationProperties.Name="Вложения"
+                Content="Вложения"
+                Tag="attachments">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE8F2;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <NavigationViewItem
+                x:Name="ForYouItem"
+                AutomationProperties.HelpText="Перейти к рекомендациям"
+                AutomationProperties.Name="Для Вас"
+                Content="Для Вас"
+                Tag="for-you">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xEC32;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <!--  Итоги года: виден с 1 декабря по конец февраля (управляется в коде).  -->
+            <NavigationViewItem
+                x:Name="YearResultsItem"
+                AutomationProperties.HelpText="Открыть итоги года ВКонтакте"
+                AutomationProperties.Name="Итоги года"
+                Content="Итоги года"
+                Tag="year-results"
+                Visibility="Collapsed">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE7C4;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+
+            <!--
+                Структура меню повторяет главное окно (MainView.NavWiv):
+                статические пункты → разделитель → разделы от VK → «Параметры» в подвале.
+
+                Разделы VK (MainView добавляет их в NavWiv динамически) вставляются
+                в код-бихайнде ПЕРЕД этим разделителем (см. SyncVkSections).
+                Заголовка «Разделы VK» здесь нет намеренно — в главном окне его тоже нет:
+                используется пустой NavigationViewItemHeader-заглушка, а визуально
+                группы разделяет только линия. Пункт скрыт, пока разделы не пришли.
+            -->
+            <NavigationViewItemSeparator x:Name="VkSectionsSeparator" Visibility="Collapsed" />
+
+            <!-- Заглушка, как в MainView.xaml: разделы VK вставляются перед ней. -->
+            <NavigationViewItemHeader x:Name="VkSectionsAnchor" Visibility="Collapsed" />
+        </NavigationView.MenuItems>
+
+        <!--
+            Подвал: «Параметры» всегда внизу.
+            Панель NavigationView всегда раскрыта (IsPaneOpen=True), а кнопка
+            «Свернуть/Развернуть» в шапке панели меняет ШИРИНУ оболочки:
+            280px (полное меню) ↔ 48px (рейка иконок).
+        -->
+        <NavigationView.PaneFooter>
+            <StackPanel Padding="0,0,0,8">
+                <!--
+                    ВАЖНО: элементы в PaneFooter не генерируют NavigationView.ItemInvoked,
+                    поэтому клик обрабатываем явно через Tapped.
+                -->
+                <NavigationViewItem
+                    x:Name="SettingsItem"
+                    AutomationProperties.HelpText="Открыть параметры приложения"
+                    AutomationProperties.Name="Параметры"
+                    Content="Параметры"
+                    IsTabStop="True"
+                    Tag="settings"
+                    Tapped="SettingsItem_Tapped">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </StackPanel>
+        </NavigationView.PaneFooter>
+
+        <!--
+            У NavigationView обязателен контент. Меню живёт в окне плеера как оверлей,
+            поэтому контент пустой и не занимает места: прозрачный Border нулевой ширины.
+        -->
+        <Border
+            Width="0"
+            Height="0"
+            Background="Transparent"
+            IsHitTestVisible="False" />
+    </NavigationView>
+</UserControl>
