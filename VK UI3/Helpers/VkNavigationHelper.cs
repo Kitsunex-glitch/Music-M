@@ -87,11 +87,7 @@ namespace VK_UI3.Helpers
         }
 
         private static bool IsMiniAppUrl(string url, out string appId)
-        {
-            var match = Regex.Match(url, @"https://vk\.(?:com|ru)/(?:games/)?(?<app>app\-?[0-9]+)(?>[\?\#].+)?$");
-            appId = match.Success ? match.Groups["app"].Value : null;
-            return match.Success;
-        }
+            => VkMiniAppHelper.TryGetMiniAppId(url, out appId);
 
         /// <summary>
         /// Пытается открыть плейлист по URL вида:

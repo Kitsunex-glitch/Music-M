@@ -414,6 +414,11 @@ namespace VK_UI3.Views
             _bridgeService.Load(ViewModel.AppId, ViewModel.Url);
             _bridgeService.AttachDispatcher(DispatcherQueue);
 
+            // Всплывающие окна (target=_blank) и внешние ссылки: всё, что ведёт на vk.ru,
+            // остаётся внутри WebView2, остальное — во внешнем браузере.
+            WebView.CoreWebView2.NewWindowRequested -= CoreWebView2_NewWindowRequested;
+            WebView.CoreWebView2.NewWindowRequested += CoreWebView2_NewWindowRequested;
+
             WebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
             WebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
 
@@ -911,6 +916,38 @@ if (window.chrome && window.chrome.webview) {
             _bridgeService.UpdateCurrentUrl(url);
         }
 
+        /// <summary>
+        /// target=_blank / window.open: адреса VK открываем в этом же WebView2 (мост уже поднят),
+        /// прочие — в системном браузере.
+        /// </summary>
+        private void CoreWebView2_NewWindowRequested(CoreWebView2 sender, CoreWebView2NewWindowRequestedEventArgs args)
+        {
+            try
+            {
+                var uri = args.Uri;
+
+                if (!string.IsNullOrEmpty(uri) && VK_UI3.Helpers.VkMiniAppHelper.IsVkHost(new Uri(uri).Host))
+                {
+                    args.Handled = true;
+                    WebView.CoreWebView2.Navigate(VK_UI3.Helpers.VkMiniAppHelper.NormalizeToVkRu(uri));
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(uri))
+                    return;
+
+                args.Handled = true;
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MiniAppView] NewWindowRequested: {ex.Message}");
+            }
+        }
+
         private void WebView_OnNavigationStarting(WebView2 sender, CoreWebView2NavigationStartingEventArgs args)
         {
             ViewModel.IsLoading = true;
@@ -1196,6 +1233,13 @@ if (window.chrome && window.chrome.webview) {
             {
                 if (_bridgeService != null && _eventForwardHandler != null)
                     _bridgeService.VKWebAppEvent -= _eventForwardHandler;
+            }
+            catch { }
+
+            try
+            {
+                if (WebView?.CoreWebView2 != null)
+                    WebView.CoreWebView2.NewWindowRequested -= CoreWebView2_NewWindowRequested;
             }
             catch { }
         }

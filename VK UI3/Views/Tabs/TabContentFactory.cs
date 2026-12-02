@@ -138,8 +138,8 @@ namespace VK_UI3.Views.Tabs
         }
 
         /// <summary>
-        /// Произвольный сайт (например, из тестового раздела настроек) во встроенном
-        /// браузере без VK Bridge.
+        /// Произвольный сайт (например, из тестового раздела настроек или веб-приложений)
+        /// во встроенном браузере без VK Bridge.
         /// </summary>
         public static TabContent WebApp(string url, string header, string glyph)
         {
@@ -251,6 +251,11 @@ namespace VK_UI3.Views.Tabs
 
                 case SectionType.None when tab.Key.Id == "settings":
                     Settings().Navigate(tab);
+                    return;
+
+                case SectionType.MiniApp when tab.Key.Id != null && tab.Key.Id.StartsWith("webapp:"):
+                    // Веб-приложение из настроек: адрес зашит в ключе.
+                    WebApp(tab.Key.Id.Substring("webapp:".Length), tab.Header, tab.Glyph).Navigate(tab);
                     return;
 
                 case SectionType.MiniApp when !string.IsNullOrEmpty(tab.Key.Id):

@@ -164,6 +164,19 @@
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
 
+                    <!-- Итоги года: виден с 1 декабря по конец февраля (управляется в коде). -->
+                    <NavigationViewItem
+                        x:Name="YearResultsItem"
+                        AutomationProperties.HelpText="Открыть итоги года ВКонтакте"
+                        AutomationProperties.Name="Итоги года"
+                        Content="Итоги года"
+                        Tag="year-results"
+                        Visibility="Collapsed">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE7C4;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+
                     <NavigationViewItemSeparator />
                     <NavigationViewItemHeader />
 

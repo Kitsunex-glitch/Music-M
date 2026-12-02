@@ -70,14 +70,46 @@ namespace VK_UI3.Views
 
         #region ITabShell
 
+        // Идентификатор главного окна: один экземпляр на процесс.
+        private const string MainShellId = "main";
+
         ShellKind ITabShell.Kind => ShellKind.Main;
+
+        string ITabShell.ShellId => MainShellId;
 
         TabManager ITabShell.Tabs => TabManagerInstance;
 
         bool ITabShell.IsReady => _isReady;
 
-        /// <summary>Лента вкладок главного окна активна, пока открыт полноэкранный плеер.</summary>
-        bool ITabShell.IsTabStripEnabled => !ShellState.IsFullScreen;
+        /// <summary>
+        /// Лента вкладок главного окна работает всегда: плеер больше не замораживает
+        /// главное окно — контент открывается в том окне, где пользователь работает.
+        /// </summary>
+        bool ITabShell.IsTabStripEnabled => true;
+
+        /// <summary>Главное окно сейчас на переднем плане.</summary>
+        bool ITabShell.IsWindowActive => _isWindowActive;
+
+        /// <summary>Главное окно принимает перенесённые из других окон вкладки.</summary>
+        bool ITabShell.CanAcceptTransferredTabs => true;
+
+        void ITabShell.BringToFront()
+        {
+            try
+            {
+                MainWindow.mainWindow?.Activate();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainView] Активация главного окна не удалась: {ex.Message}");
+            }
+        }
+
+        // Главное окно сейчас на переднем плане (обновляется из Window.Activated).
+        private bool _isWindowActive;
+
+        /// <summary>Пометка активности главного окна (вызывается из MainWindow.Activated).</summary>
+        internal void SetWindowActive(bool active) => _isWindowActive = active;
 
         bool ITabShell.OpenInTab(TabContent content, bool forceNew) => OpenContentInTab(content, forceNew);
 
@@ -111,7 +143,7 @@ namespace VK_UI3.Views
             TabManagerInstance.CloseRequested += TabManager_CloseRequested;
             TabManagerInstance.AddTabRequested += TabManager_AddTabRequested;
             mainView = this;
-            TabShellRegistry.Main = this;
+            TabShellRegistry.Register(this);
 
             ShellState.ShellChanged += ShellState_ShellChanged;
             ApplyShellState();
@@ -295,6 +327,8 @@ namespace VK_UI3.Views
             _ = CreateNavigation();
 
             ConfigureSettingsButtonAccessibility();
+
+            UpdateYearResultsMenuItem();
 
             MainWindow.mainWindow.MainWindow_showRefresh();
 
@@ -883,10 +917,11 @@ namespace VK_UI3.Views
             if (content == null)
                 return false;
 
-            // Пока открыт полноэкранный плеер, вкладки главного окна не создаются:
-            // контент уходит во вкладки окна плеера.
-            if (ShellState.IsFullScreen)
-                return TabShellRegistry.Resolve()?.OpenInTab(content, forceNew) ?? false;
+            // Контент открывается в АКТИВНОМ окне: если пользователь работает в окне
+            // плеера — туда, если в главном — туда, даже когда плеер открыт рядом.
+            var shell = TabShellRegistry.Resolve();
+            if (shell != null && shell.IsReady)
+                return shell.OpenInTab(content, forceNew);
 
             if (mainView == null)
                 return false;
@@ -1016,24 +1051,20 @@ namespace VK_UI3.Views
 
         /// <summary>
         /// Открывает произвольный сайт во встроенном браузере (WebView2) без VK Bridge.
-        /// Используется тестовым разделом «Мини-приложения (тест)» в настройках.
+        /// Используется веб-приложениями и тестовым разделом «Мини-приложения (тест)» в настройках.
         /// </summary>
         public static void OpenWebApp(string url, string header = null, string glyph = null)
         {
-            if (string.IsNullOrWhiteSpace(url))
+            var normalized = Helpers.WebAppsStore.NormalizeUrl(url);
+            if (string.IsNullOrWhiteSpace(normalized))
                 return;
 
             CloseNowPlayingPanel();
 
-            var title = header;
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                try { title = new Uri(url).Host; }
-                catch { title = "Веб-приложение"; }
-            }
+            var title = string.IsNullOrWhiteSpace(header) ? new Uri(normalized).Host : header;
 
             OpenInTab(
-                TabContentFactory.WebApp(url, title, glyph),
+                TabContentFactory.WebApp(normalized, title, glyph),
                 IsForceNewTab());
         }
 
@@ -1123,7 +1154,102 @@ namespace VK_UI3.Views
 
         private void NavWiv_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
+            // Итоги года — мини-приложение https://vk.ru/music{год}.
+            if (args.InvokedItemContainer is NavigationViewItem yearItem &&
+                yearItem.Tag as string == YearResultsTag)
+            {
+                OpenYearResults();
+                return;
+            }
+
             navigateInvoke();
+        }
+
+        private const string YearResultsTag = "year-results";
+
+        /// <summary>Пункт «Итоги года» в левом меню скрыт (см. ShowYearResultsMenuItem).</summary>
+        private const bool ShowYearResultsMenuItem = false;
+
+        /// <summary>
+        /// Обновляет пункт «Итоги года» в левом меню.
+        /// <para>
+        /// Сейчас пункт скрыт (<see cref="ShowYearResultsMenuItem"/> = false): логика и
+        /// открытие остались, но в меню он не показывается. Чтобы вернуть — поставить true.
+        /// </para>
+        /// </summary>
+        private void UpdateYearResultsMenuItem()
+        {
+            if (YearResultsItem == null)
+                return;
+
+            if (!ShowYearResultsMenuItem)
+            {
+                YearResultsItem.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var current = Helpers.YearResultsHelper.GetCurrent();
+
+            if (current == null)
+            {
+                YearResultsItem.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var year = current.Value.year;
+            var title = $"{Helpers.YearResultsHelper.Title} {year}";
+
+            YearResultsItem.Content = title;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(YearResultsItem, title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(YearResultsItem,
+                $"Открыть итоги года ВКонтакте за {year} год");
+
+            YearResultsItem.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>
+        /// Открывает «Итоги года» (vk.ru/music{год}) во встроенном WebView2 с мостом.
+        /// Пункт доступен в меню (главное окно и окно плеера), поэтому метод публичный.
+        /// </summary>
+        public static void OpenYearResults()
+        {
+            var current = Helpers.YearResultsHelper.GetCurrent();
+            if (current == null)
+                return;
+
+            var year = current.Value.year;
+            var url = current.Value.url;
+
+            _ = OpenYearResultsCoreAsync(year, url);
+        }
+
+        private static async System.Threading.Tasks.Task OpenYearResultsCoreAsync(int year, string url)
+        {
+            string webviewUrl = null;
+
+            try
+            {
+                // «Итоги года» — отдельное мини-приложение VK (music{год}).
+                var response = await VKs.VK.vkService.GetMiniApp(Helpers.YearResultsHelper.GetAppId(year), url);
+                webviewUrl = response?.Object?.WebviewUrl;
+                if (string.IsNullOrEmpty(webviewUrl))
+                    webviewUrl = response?.EmbeddedUri?.ViewUrl;
+            }
+            catch (System.Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainView] GetMiniApp music{year} failed: {ex.Message}");
+            }
+
+            // VK может не отдавать webview_url — тогда открываем публичный адрес,
+            // мост поднимется сам.
+            if (string.IsNullOrEmpty(webviewUrl))
+                webviewUrl = url;
+
+            OpenMiniApp(
+                Helpers.YearResultsHelper.GetAppId(year),
+                webviewUrl,
+                $"{Helpers.YearResultsHelper.Title} {year}",
+                Helpers.YearResultsHelper.Glyph);
         }
 
         /// <summary>
@@ -1521,10 +1647,9 @@ namespace VK_UI3.Views
 
             var manager = TabManagerInstance;
 
-            // Вкладки главного окна заморожены (открыт полноэкранный плеер): не трогаем их.
-            if (ShellState.IsFullScreen)
-                return TabShellRegistry.Resolve()?.OpenInTab(content, forceNew) ?? false;
-
+            // Метод — реализация ITabShell главного окна, то есть вызов пришёл именно
+            // сюда осознанно (реестр выбрал главное окно активным). Редирект в другое
+            // окно не нужен: иначе при открытом плеере главное окно снова «замерзало».
             if (!forceNew && content.Key != null)
             {
                 var existing = manager.Find(content.Key);
@@ -1630,6 +1755,51 @@ namespace VK_UI3.Views
                 if (ReferenceEquals(e, ActiveTab))
                     UpdateChromeForActiveTab();
             };
+
+            AttachTabRename(e);
+        }
+
+        /// <summary>
+        /// Двойной клик по заголовку вкладки — переименование, правый клик — меню вкладки
+        /// (переименовать / сбросить название).
+        /// </summary>
+        private void AttachTabRename(TabEntry tab)
+        {
+            var item = tab?.Item;
+            if (item == null)
+                return;
+
+            // Перехватываем двойной клик на заголовке вкладки.
+            item.DoubleTapped += async (s, args) =>
+            {
+                args.Handled = true;
+                await RenameTabAsync(tab);
+            };
+
+            // Контекстное меню вкладки (не мешает штатному меню закрытия).
+            var flyout = TabRenameDialog.CreateContextMenu(tab, value => RenameTabAsync(tab, value));
+            item.ContextFlyout = flyout;
+        }
+
+        /// <summary>Переименовывает вкладку (пустая строка — сброс к автоматическому названию).</summary>
+        private async System.Threading.Tasks.Task RenameTabAsync(TabEntry tab, string? newName = null)
+        {
+            if (tab == null)
+                return;
+
+            if (newName == null)
+            {
+                var root = tab.Item?.XamlRoot;
+                if (root == null)
+                    return;
+
+                newName = await TabRenameDialog.ShowAsync(root, tab.Header);
+                if (newName == null)
+                    return;
+            }
+
+            tab.Rename(newName);
+            SaveTabs();
         }
 
         #region Tabs persistence
@@ -1656,6 +1826,7 @@ namespace VK_UI3.Views
                         Type = (int)t.Key.Type,
                         Id = t.Key.Id,
                         Header = t.Header,
+                        UserHeader = t.UserHeader,
                         Glyph = t.Glyph,
                         IsClosable = t.IsClosable,
                         IsActive = ReferenceEquals(t, ActiveTab)
@@ -1702,6 +1873,8 @@ namespace VK_UI3.Views
                         continue;
 
                     var tab = TabManagerInstance.Create(key, item.Header ?? "Раздел", item.Glyph, item.IsClosable);
+                    // Ручное имя пользователя сохраняется и восстанавливается как есть.
+                    tab.UserHeader = item.UserHeader;
                     tab.NeedsRestore = true;
                     if (item.IsActive)
                         activeToRestore = tab;
@@ -1734,6 +1907,10 @@ namespace VK_UI3.Views
             public int Type { get; set; }
             public string Id { get; set; }
             public string Header { get; set; }
+
+            /// <summary>Имя, заданное пользователем вручную (если переименовывал).</summary>
+            public string UserHeader { get; set; }
+
             public string Glyph { get; set; }
             public bool IsClosable { get; set; }
             public bool IsActive { get; set; }
@@ -1810,25 +1987,24 @@ namespace VK_UI3.Views
             ApplyShellState();
         }
 
-        /// <summary>Приводит ленту вкладок главного окна в соответствие с <see cref="ShellState"/>.</summary>
+        /// <summary>
+        /// Приводит ленту вкладок главного окна в соответствие с <see cref="ShellState"/>.
+        /// <para>
+        /// Главное окно больше не «замораживается» на время работы полноэкранного плеера:
+        /// пользователь может переключиться сюда и открывать вкладки здесь. Поэтому лента
+        /// всегда включена, а метод лишь синхронизирует видимость полосы и пустое состояние.
+        /// </para>
+        /// </summary>
         private void ApplyShellState()
         {
             if (TabManagerInstance == null)
                 return;
 
-            var enabled = !ShellState.IsFullScreen;
+            TabManagerInstance.IsEnabled = true;
+            Tabs.IsAddTabButtonVisible = true;
+            Tabs.IsTabStop = true;
 
-            TabManagerInstance.IsEnabled = enabled;
-            Tabs.IsAddTabButtonVisible = enabled;
-            Tabs.IsTabStop = enabled;
-
-            if (!enabled)
-            {
-                // Приводим ленту в нормальное положение, чтобы после выхода из плеера
-                // она не «выехала» наверх из-за схлопывания при одной вкладке.
-                UpdateTabStripVisibility();
-            }
-
+            UpdateTabStripVisibility();
             UpdateEmptyState();
         }
 
