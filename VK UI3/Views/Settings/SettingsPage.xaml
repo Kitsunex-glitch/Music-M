@@ -56,6 +56,12 @@
                             <local:CreateDesktopShortcut AutomationProperties.HelpText="Создает ярлык приложения на рабочем столе" AutomationProperties.Name="Создать ярлык на рабочем столе" />
                         </Border>
                         <Border>
+                            <local:OpenAppFolder AutomationProperties.HelpText="Открывает папку с данными приложения (кеш, WebView2, логи, база данных) в проводнике" AutomationProperties.Name="Открыть папку приложения" />
+                        </Border>
+                        <Border>
+                            <local:ClearMiniAppSession AutomationProperties.HelpText="Удаляет cookies и данные WebView2 мини-приложений" AutomationProperties.Name="Сбросить сессию мини-приложений" />
+                        </Border>
+                        <Border>
                             <StackPanel Orientation="Horizontal">
                                 <local:CheckUpdate AutomationProperties.HelpText="Проверяет наличие новых версий приложения" AutomationProperties.Name="Проверить обновления" />
                                 <TextBlock
