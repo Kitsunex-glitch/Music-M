@@ -40,10 +40,11 @@ namespace VK_UI3.Views.FullScreen
             _window = new FullScreenPlayerWindow();
             _window.CloseRequested += OnWindowCloseRequested;
 
-            // Все Open*-хелперы (Ctrl+клик по карточкам, поиск, настройки) с этого момента
-            // открывают контент во вкладках окна плеера.
-            TabShellRegistry.FullScreen = _window.TabShellHost;
-            ShellState.Set(ShellKind.FullScreen);
+            // Окно регистрируется в реестре оболочек: с этого момента оно участвует
+            // в выборе активного окна. Куда именно уйдёт контент, решает активация
+            // окна (FullScreenPlayerWindow.Activated), а не сам факт открытия плеера.
+            TabShellRegistry.Register(_window.TabShellHost);
+            ShellState.SetFullScreenOpen(true);
 
             _window.ActivateFullScreen();
         }
@@ -60,11 +61,14 @@ namespace VK_UI3.Views.FullScreen
             _window = null;
 
             // Сначала переносим вкладки в главное окно (пока окно ещё живо),
-            // затем возвращаем оболочку главного окна.
+            // затем снимаем оболочку плеера с регистрации — реестр вернёт
+            // активность главному окну.
             TransferTabsToMainWindow();
 
-            TabShellRegistry.FullScreen = null;
-            ShellState.ResetToMain();
+            if (window?.TabShellHost is { } shell)
+                TabShellRegistry.Unregister(shell);
+
+            ShellState.SetFullScreenOpen(false);
 
             if (window != null)
             {

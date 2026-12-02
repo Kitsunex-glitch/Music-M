@@ -99,6 +99,11 @@ namespace VK_UI3
         private void InitializeEventHandlers()
         {
             this.Closed += MainWindow_CloseRequested;
+
+            // Активное окно определяет, куда открываются вкладки (главное окно или плеер).
+            this.Activated += MainWindow_Activated;
+            this.Closed += MainWindow_UnregisterShell;
+
             AppTitleBar.Loaded += AppTitleBar_Loaded;
             AppTitleBar.SizeChanged += AppTitleBar_SizeChanged;
             ContentFrame.Navigated += ContentFrame_Navigated;
@@ -115,6 +120,27 @@ namespace VK_UI3
             UploadBTN.AnimationCompleted += ResizeTabBar;
 
         }
+
+        /// <summary>
+        /// Главное окно получило фокус — оно становится активной оболочкой для навигации.
+        /// </summary>
+        private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+        {
+            var isActive = args.WindowActivationState != WindowActivationState.Deactivated;
+
+            VK_UI3.Views.MainView.mainView?.SetWindowActive(isActive);
+
+            if (isActive)
+                VK_UI3.Views.Tabs.TabShellRegistry.NotifyActivated(VK_UI3.Views.Tabs.TabShellRegistry.Main);
+        }
+
+        /// <summary>Главное окно закрывается — снимаем оболочку с регистрации.</summary>
+        private void MainWindow_UnregisterShell(object sender, WindowEventArgs args)
+        {
+            if (VK_UI3.Views.MainView.mainView is VK_UI3.Views.Tabs.ITabShell shell)
+                VK_UI3.Views.Tabs.TabShellRegistry.Unregister(shell);
+        }
+
         // Win32 API функции
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
@@ -266,12 +292,14 @@ namespace VK_UI3
         {
             _isFullScreenPlayerActive = false;
 
-            // Окно плеера закрылось системно (Alt+F4/крестик): возвращаем оболочку
-            // главного окна и переносим вкладки плеера, если контроллер этого не сделал.
-            if (TabShellRegistry.FullScreen != null)
+            // Окно плеера закрылось системно (Alt+F4/крестик): переносим его вкладки
+            // в главное окно и снимаем оболочку с регистрации, если контроллер этого
+            // не сделал. Реестр сам вернёт активность главному окну.
+            var fullScreenShell = TabShellRegistry.FullScreen;
+            if (fullScreenShell != null)
             {
                 TabShellRegistry.TransferFullScreenTabsToMain();
-                TabShellRegistry.FullScreen = null;
+                TabShellRegistry.Unregister(fullScreenShell);
             }
 
             ShellState.ResetToMain();
@@ -366,7 +394,10 @@ namespace VK_UI3
         private void MainWindow_CloseRequested(object sender, WindowEventArgs args)
         {
             // Сохраняем открытые вкладки перед закрытием/скрытием, чтобы восстановить при запуске.
-            VK_UI3.Views.MainView.mainView?.SaveTabsForExit();
+
+            // Диагностический лог BetterLyric пишет асинхронно (фоновый поток) —
+            // при выходе дописываем накопленное, иначе хвост лога теряется.
+            VK_UI3.Controls.BetterLyric.BetterLyricDebugLog.Flush();
 
             // Если включено скрытие в трей, сразу прячем окно и не проверяем активные загрузки.
             var hideTray = DB.SettingsTable.GetSetting("hideTray");
