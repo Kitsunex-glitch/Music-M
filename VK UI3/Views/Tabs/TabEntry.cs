@@ -1,6 +1,8 @@
 using KrotosNavigationFrame;
 using Microsoft.UI.Xaml.Controls;
 using System;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 namespace VK_UI3.Views.Tabs
 {
@@ -8,20 +10,73 @@ namespace VK_UI3.Views.Tabs
     /// Одна вкладка приложения: свой стек навигации (<see cref="NavigateFrame"/>),
     /// ключ содержимого и элементы шапки TabView.
     /// </summary>
-    public sealed class TabEntry
+    public sealed class TabEntry : INotifyPropertyChanged
     {
         public TabEntry(TabKey key, string header, string glyph)
         {
             Key = key;
-            Header = header;
+            _autoHeader = header;
             Glyph = glyph;
         }
 
         /// <summary>Ключ содержимого для дедупликации вкладок.</summary>
         public TabKey Key { get; set; }
 
+        private string _autoHeader;
+
+        /// <summary>
+        /// Автоматический заголовок (вычисляется по открытому разделу/плейлисту).
+        /// Не отображается, если пользователь переименовал вкладку вручную.
+        /// </summary>
+        public string AutoHeader
+        {
+            get => _autoHeader;
+            set
+            {
+                if (_autoHeader == value)
+                    return;
+
+                _autoHeader = value;
+                OnPropertyChanged();
+
+                // Ручное имя имеет приоритет над автоматическим.
+                if (!IsUserRenamed)
+                    OnPropertyChanged(nameof(Header));
+            }
+        }
+
+        private string _userHeader;
+
+        /// <summary>Имя, заданное пользователем вручную (или <c>null</c>).</summary>
+        public string UserHeader
+        {
+            get => _userHeader;
+            set
+            {
+                if (_userHeader == value)
+                    return;
+
+                _userHeader = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsUserRenamed));
+                OnPropertyChanged(nameof(Header));
+            }
+        }
+
+        /// <summary>Вкладка переименована вручную — автоназвание её не перезаписывает.</summary>
+        public bool IsUserRenamed => !string.IsNullOrWhiteSpace(_userHeader);
+
         /// <summary>Заголовок вкладки (отображается в ленте).</summary>
-        public string Header { get; set; }
+        public string Header
+        {
+            get => IsUserRenamed ? _userHeader : _autoHeader;
+            set
+            {
+                // Присваивание через Header меняет автоматическое имя
+                // (совместимость с существующим кодом, использующим tab.Header = ...).
+                AutoHeader = value;
+            }
+        }
 
         /// <summary>Глиф иконки вкладки (Segoe Fluent Icons).</summary>
         public string Glyph { get; set; }
@@ -53,14 +108,34 @@ namespace VK_UI3.Views.Tabs
             if (Item == null)
                 return;
 
-            if (Item.Header is string s && s == Header)
-                return;
+            var header = Header;
+            var iconChanged = false;
 
-            Item.Header = Header;
-            Item.IconSource = string.IsNullOrWhiteSpace(Glyph)
-                ? null
-                : new FontIconSource { Glyph = Glyph };
+            if (Item.Header is not string s || s != header)
+            {
+                Item.Header = header;
+                iconChanged = true;
+            }
+
+            if (iconChanged || Item.IconSource == null)
+            {
+                Item.IconSource = string.IsNullOrWhiteSpace(Glyph)
+                    ? null
+                    : new FontIconSource { Glyph = Glyph };
+            }
         }
+
+        /// <summary>Задаёт имя, введённое пользователем (пустое — сброс к автоматическому).</summary>
+        public void Rename(string userHeader)
+        {
+            UserHeader = string.IsNullOrWhiteSpace(userHeader) ? null : userHeader.Trim();
+            ApplyHeader();
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        private void OnPropertyChanged([CallerMemberName] string propertyName = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
         public override string ToString() => Header;
     }

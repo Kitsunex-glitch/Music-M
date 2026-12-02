@@ -47,8 +47,9 @@ namespace VK_UI3.Views
 
         private void WaitView_Loaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         {
-
-            LoadAsync();
+            // Загрузку запускает OnNavigatedTo (вместе с показом индикатора):
+            // Loaded может не сработать при повторном показе кэшированной вкладки.
+            MainWindow.onRefreshClicked -= MainWindow_onRefreshClicked;
             MainWindow.onRefreshClicked += MainWindow_onRefreshClicked;
         }
 
@@ -65,8 +66,8 @@ namespace VK_UI3.Views
         {
             MainWindow.onRefreshClicked -= MainWindow_onRefreshClicked;
             this.handlerContainer.Handler = null;
-            this.Loaded -= WaitView_Loaded;
-            this.Unloaded -= WaitView_Unloaded;
+            // Подписку на Loaded НЕ снимаем: страница переиспользуется вкладкой,
+            // и после возврата на неё загрузка должна работать снова.
         }
 
 
@@ -80,8 +81,9 @@ namespace VK_UI3.Views
                 return;
             }
 
-            // Вкладка может принадлежать главному окну или окну полноэкранного плеера —
-            // обновляем страницу, только если её вкладка активна в своей оболочке.
+            // Вкладка может принадлежать любому окну с вкладками (главное окно,
+            // полноэкранный плеер, будущие окна) — обновляем страницу, только если
+            // её вкладка активна в своей оболочке.
             if (!IsActiveTabOf(MainView.TabManagerInstance, ownerFrame) &&
                 !IsActiveTabOf(TabShellRegistry.FullScreen?.Tabs, ownerFrame))
             {
@@ -99,6 +101,25 @@ namespace VK_UI3.Views
             return active != null && active.ContentFrame?.frameCurrent?.Frame == frame;
         }
 
+        /// <summary>
+        /// Вкладка этой страницы живёт в главном окне.
+        /// Панель поиска есть только у главного окна — остальные окна с вкладками
+        /// (плеер и будущие окна) её не показывают.
+        /// </summary>
+        private bool IsTabHostedByMainWindow()
+        {
+            var ownerFrame = this.Frame;
+            if (ownerFrame == null)
+                return false;
+
+            var mainTabs = MainView.TabManagerInstance;
+            if (mainTabs == null)
+                return false;
+
+            // Достаточно найти фрейм среди вкладок главного окна (активных или нет).
+            return mainTabs.FindByFrame(ownerFrame) != null;
+        }
+
         /// <summary>Показывает/скрывает оверлей-индикатор загрузки на всю область вкладки.</summary>
         private void ShowLoadingOverlay(bool visible)
         {
@@ -113,16 +134,23 @@ namespace VK_UI3.Views
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
-
+            // Без дублей: подписка не снималась при уходе со страницы.
+            frameSection.Navigated -= FrameSection_Navigated;
             frameSection.Navigated += FrameSection_Navigated;
-            ShowLoadingOverlay(true);
 
             var waitView = e.Parameter as WaitParameters;
             if (waitView == null)
+            {
+                ShowLoadingOverlay(false);
                 return;
+            }
+
             waitParameters = waitView;
 
-
+            // Индикатор и загрузка запускаются вместе: LoadAsync гасит оверлей
+            // в finally, поэтому «висящего» индикатора не будет.
+            ShowLoadingOverlay(true);
+            _ = LoadAsync();
         }
 
         private void FrameSection_Navigated(object sender, NavigationEventArgs e)
@@ -216,6 +244,10 @@ namespace VK_UI3.Views
 
             try
             {
+                // Заголовок вкладки: сразу по параметрам (если название уже известно),
+                // затем — после загрузки данных (плейлист, раздел VK).
+                ApplyTabTitle();
+
                 await (waitParameters.sectionType switch
                 {
                     SectionType.None => loadSection(waitParameters.SectionID),
@@ -244,9 +276,10 @@ namespace VK_UI3.Views
                 });
                 ;
 
-                // Панель поиска есть только в главном окне: во вкладках полноэкранного
-                // плеера её нет, поэтому там строку поиска не трогаем.
-                if (MainView.mainView != null && !ShellState.IsFullScreen)
+                // Панель поиска есть только в главном окне: во вкладках других окон
+                // (полноэкранного плеера, будущих окон с вкладками) её нет, поэтому
+                // строку поиска трогаем, только если вкладка принадлежит главному окну.
+                if (MainView.mainView != null && IsTabHostedByMainWindow())
                 {
                     if (waitParameters.sectionType == SectionType.Search)
                     {
@@ -266,8 +299,48 @@ namespace VK_UI3.Views
             {
                 // Контент загружен (или показана ошибка) — убираем индикатор.
                 ShowLoadingOverlay(false);
+
+                // Данные загрузились — уточняем название вкладки (например, имя плейлиста).
+                ApplyTabTitle();
             }
         }
+
+        /// <summary>
+        /// Обновляет заголовок вкладки по открытому содержимому.
+        /// Ручное переименование пользователем не перезаписывается.
+        /// </summary>
+        private void ApplyTabTitle()
+        {
+            try
+            {
+                var frame = this.Frame;
+                if (frame == null)
+                    return;
+
+                var tab = MainView.TabManagerInstance?.FindByFrame(frame)
+                          ?? TabShellRegistry.FullScreen?.Tabs?.FindByFrame(frame);
+
+                if (tab == null || tab.IsPinned || tab.IsUserRenamed)
+                    return;
+
+                TabTitleResolver.Apply(tab, waitParameters);
+
+                // Плейлист может догрузиться позже — подписываемся один раз.
+                var source = waitParameters?.iVKGetAudio;
+                if (source != null && !_nameUpdatesHooked)
+                {
+                    _nameUpdatesHooked = true;
+                    source.onNameUpdated.AddHandler((_, _) =>
+                        DispatcherQueue.TryEnqueue(ApplyTabTitle));
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[WaitView] ApplyTabTitle failed: {ex.Message}");
+            }
+        }
+
+        private bool _nameUpdatesHooked;
 
 
 

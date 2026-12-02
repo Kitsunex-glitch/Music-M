@@ -157,6 +157,31 @@ namespace VK_UI3.Views.Tabs
             ActiveTabChanged?.Invoke(this, entry);
         }
 
+        /// <summary>Вкладка, которой принадлежит фрейм в её стеке навигации.</summary>
+        public TabEntry FindByFrame(Microsoft.UI.Xaml.Controls.Frame frame)
+        {
+            if (frame == null)
+                return null;
+
+            foreach (var tab in _tabs)
+            {
+                var content = tab.ContentFrame;
+                if (content == null)
+                    continue;
+
+                if (ReferenceEquals(content.frameCurrent?.Frame, frame))
+                    return tab;
+
+                foreach (var child in content.Children)
+                {
+                    if (ReferenceEquals(child, frame))
+                        return tab;
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>Обновляет заголовок/иконку вкладки.</summary>
         public void UpdateHeader(TabEntry entry, string header, string glyph = null)
         {
@@ -165,6 +190,20 @@ namespace VK_UI3.Views.Tabs
 
             if (header != null)
                 entry.Header = header;
+            if (glyph != null)
+                entry.Glyph = glyph;
+
+            entry.ApplyHeader();
+        }
+
+        /// <summary>Задаёт автоматический заголовок (ручное переименование имеет приоритет).</summary>
+        public void SetAutoHeader(TabEntry entry, string header, string glyph = null)
+        {
+            if (entry == null)
+                return;
+
+            if (header != null)
+                entry.AutoHeader = header;
             if (glyph != null)
                 entry.Glyph = glyph;
 

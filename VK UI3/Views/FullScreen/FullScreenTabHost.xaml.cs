@@ -113,8 +113,16 @@ namespace VK_UI3.Views.FullScreen
         }
 
         /// <summary>
-        /// Сдвигает ленту вкладок вверх/вниз с анимацией. Содержимое закреплённой вкладки
-        /// сдвигается вместе с ней, чтобы не оставалось пустой полосы сверху.
+        /// Сдвигает ленту вкладок вверх/вниз с анимацией.
+        /// <para>
+        /// При <b>одной</b> вкладке (только закреплённая «Текст и очередь») уезжает
+        /// ТОЛЬКО полоса вкладок — содержимое вкладки остаётся на месте. Иначе
+        /// вместе с лентой уезжала и сцена «Текст и очередь».
+        /// </para>
+        /// <para>
+        /// При нескольких вкладках, наоборот, содержимое сдвигается вместе с лентой,
+        /// чтобы при автоскрытии оверлея не оставалось пустой полосы сверху.
+        /// </para>
         /// </summary>
         private void SetStripCollapsed(bool collapsed)
         {
@@ -128,14 +136,25 @@ namespace VK_UI3.Views.FullScreen
                 ? new Thickness(0, -TabStripShift, 0, 0)
                 : new Thickness(0);
 
-            // Компенсируем сдвиг у содержимого вкладки: уезжает только полоса вкладок,
-            // контент остаётся на месте и не оставляет пустую полосу сверху.
-            var contentMargin = collapsed
+            // Единственная (закреплённая) вкладка: контент не трогаем вообще —
+            // «Текст и очередь» должен оставаться на месте.
+            var hasOnlyPinnedTab = _manager == null || _manager.Tabs.Count <= 1;
+
+            var contentMargin = collapsed && !hasOnlyPinnedTab
                 ? new Thickness(0, -TabStripShift, 0, 0)
                 : new Thickness(0);
 
             _ = AnimateTabsMargin(target, _collapseDuration);
-            _ = AnimateContentMargin(contentMargin, _collapseDuration);
+
+            if (hasOnlyPinnedTab)
+            {
+                // Сброс возможного сдвига от предыдущего состояния с несколькими вкладками.
+                _ = AnimateContentMargin(new Thickness(0), _collapseDuration);
+            }
+            else
+            {
+                _ = AnimateContentMargin(contentMargin, _collapseDuration);
+            }
         }
 
         /// <summary>
@@ -256,13 +275,49 @@ namespace VK_UI3.Views.FullScreen
 
         #region ITabShell
 
+        // Идентификатор окна плеера: один экземпляр на процесс.
+        private static readonly string _shellId = $"fullscreen-{Guid.NewGuid():N}";
+
+        // Окно плеера сейчас на переднем плане (обновляется из Window.Activated).
+        private bool _isWindowActive;
+
+        // Владелец окна — выставляет FullScreenPlayerWindow при создании.
+        // Нужен для BringToFront: в WinUI 3 нет Window.Current.
+        private Microsoft.UI.Xaml.Window _ownerWindow;
+
+        /// <summary>Привязывает оболочку к окну-владельцу (для активации окна).</summary>
+        internal void SetOwnerWindow(Microsoft.UI.Xaml.Window window) => _ownerWindow = window;
+
         ShellKind ITabShell.Kind => ShellKind.FullScreen;
+
+        string ITabShell.ShellId => _shellId;
 
         TabManager ITabShell.Tabs => _manager;
 
         bool ITabShell.IsReady => true;
 
         bool ITabShell.IsTabStripEnabled => true;
+
+        bool ITabShell.IsWindowActive => _isWindowActive;
+
+        // Сцена плеера — закреплённая вкладка «Текст и очередь», приём чужих вкладок
+        // туда сломал бы её. Перенос возможен только наружу.
+        bool ITabShell.CanAcceptTransferredTabs => false;
+
+        /// <summary>Пометка активности окна (вызывается из FullScreenPlayerWindow.Activated).</summary>
+        internal void SetWindowActive(bool active) => _isWindowActive = active;
+
+        void ITabShell.BringToFront()
+        {
+            try
+            {
+                _ownerWindow?.Activate();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[FullScreenTabHost] Активация окна не удалась: {ex.Message}");
+            }
+        }
 
         bool ITabShell.OpenInTab(TabContent content, bool forceNew) => OpenInTab(content, forceNew);
 
@@ -369,6 +424,44 @@ namespace VK_UI3.Views.FullScreen
             // Навигация внутри вкладки (плейлист → артист и т.п.) обновляет её заголовок,
             // как это делает главное окно через SyncMenuSelection.
             e.ContentFrame.Navigated += (s, _) => SyncHeaderFromFrame(e);
+
+            // Переименование: двойной клик по заголовку и меню вкладки.
+            AttachTabRename(e);
+        }
+
+        /// <summary>Двойной клик по заголовку — переименование, правый клик — меню вкладки.</summary>
+        private void AttachTabRename(TabEntry tab)
+        {
+            var item = tab?.Item;
+            if (item == null || tab.IsPinned)
+                return;
+
+            item.DoubleTapped += async (s, args) =>
+            {
+                args.Handled = true;
+                await RenameTabAsync(tab);
+            };
+
+            item.ContextFlyout = TabRenameDialog.CreateContextMenu(tab, value => RenameTabAsync(tab, value));
+        }
+
+        private async System.Threading.Tasks.Task RenameTabAsync(TabEntry tab, string newName = null)
+        {
+            if (tab == null)
+                return;
+
+            if (newName == null)
+            {
+                var root = tab.Item?.XamlRoot;
+                if (root == null)
+                    return;
+
+                newName = await TabRenameDialog.ShowAsync(root, tab.Header);
+                if (newName == null)
+                    return;
+            }
+
+            tab.Rename(newName);
         }
 
         /// <summary>Выравнивает заголовок вкладки по текущей странице её стека навигации.</summary>
@@ -377,20 +470,25 @@ namespace VK_UI3.Views.FullScreen
             if (tab?.ContentFrame == null || tab.IsPinned)
                 return;
 
+            // Пользователь переименовал вкладку — автоназвание её не трогаем.
+            if (tab.IsUserRenamed)
+                return;
+
             var sectionType = tab.ContentFrame.frameCurrent?.sectionType;
             if (sectionType == null)
                 return;
 
-            // «Плейлист»/«Артист»/«Поиск» — заголовок зависит только от типа раздела.
+            // Плейлист/артист/поиск — заголовок по типу раздела (плейлист уточнится
+            // после загрузки через TabTitleResolver в WaitView).
             switch (sectionType.Value)
             {
                 case SectionType.Search:
-                    tab.Header = "Поиск";
+                    tab.AutoHeader = "Поиск";
                     tab.Glyph = "\uE11A";
                     tab.ApplyHeader();
                     break;
                 case SectionType.Artist:
-                    tab.Header = "Артист";
+                    tab.AutoHeader = "Артист";
                     tab.Glyph = "\uE77B";
                     tab.ApplyHeader();
                     break;
