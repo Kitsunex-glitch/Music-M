@@ -155,6 +155,22 @@ namespace VK_UI3.Views.Tabs
                 });
         }
 
+        /// <summary>
+        /// Тестовая страница Яндекс.Музыки: авторизация через WebView2 и запуск одного трека.
+        /// </summary>
+        public static TabContent YandexTest()
+        {
+            return new TabContent(
+                new TabKey(SectionType.None, "yandex-test"),
+                "Яндекс.Музыка — тест",
+                "\uE8D6",
+                tab =>
+                {
+                    tab.NavigationParameter = null;
+                    tab.ContentFrame.Navigate(typeof(Views.Yandex.YandexTestPage), null, new DrillInNavigationTransitionInfo());
+                });
+        }
+
         /// <summary>Создание плейлиста (открывается страницей вместо диалога).</summary>
         public static TabContent CreatePlaylist(CreatePlayList page)
         {

@@ -73,6 +73,10 @@ namespace VK_UI3
 
             services.AddSingleton<GeniusService>();
 
+            // Яндекс.Музыка (тестовая интеграция): токен + клиент API.
+            services.AddSingleton<VK_UI3.Services.Yandex.YandexAuthService>();
+            services.AddSingleton<VK_UI3.Services.Yandex.YandexMusicApi>();
+
             services.AddTransient<VkBridgeService>();
 
             FFMediaToolkit.FFmpegLoader.FFmpegPath = new CheckFFmpeg().GetFFmpegDirectory() + "\\";

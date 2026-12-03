@@ -1,0 +1,433 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="VK_UI3.Views.Yandex.YandexTestPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <ScrollViewer Padding="24">
+        <StackPanel Spacing="16" MaxWidth="860" HorizontalAlignment="Left">
+
+            <TextBlock
+                Text="Яндекс.Музыка — тест"
+                Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock
+                Text="Базовая проверка: вход через passport.yandex.ru, поиск трека и запуск воспроизведения."
+                Style="{StaticResource BodyTextBlockStyle}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+
+            <!-- Блок авторизации -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="1. Аккаунт" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <TextBlock
+                        x:Name="AuthStatusText"
+                        Text="Не авторизован"
+                        TextWrapping="Wrap"
+                        FontFamily="Consolas"
+                        FontSize="12" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="LoginButton"
+                            Content="Войти в Яндекс"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="LoginButton_Click" />
+                        <Button
+                            x:Name="CheckButton"
+                            Content="Проверить токен"
+                            Click="CheckButton_Click" />
+                        <Button
+                            x:Name="LogoutButton"
+                            Content="Выйти"
+                            Click="LogoutButton_Click" />
+                    </StackPanel>
+
+                    <ProgressRing x:Name="AuthProgress" Width="20" Height="20" IsActive="False" />
+                </StackPanel>
+            </Border>
+
+            <!-- Блок поиска и трека -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="2. Трек" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox
+                            x:Name="SearchBox"
+                            PlaceholderText="Поиск трека, например: Кино группа крови" />
+                        <Button
+                            Grid.Column="1"
+                            x:Name="SearchButton"
+                            Content="Найти"
+                            Click="SearchButton_Click" />
+                    </Grid>
+
+                    <ListView
+                        x:Name="TracksList"
+                        MaxHeight="260"
+                        SelectionMode="Single"
+                        SelectionChanged="TracksList_SelectionChanged">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Padding="0,4">
+                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        Text="{Binding Id}"
+                                        FontFamily="Consolas"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="trackId:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Column="1"
+                            x:Name="TrackIdBox"
+                            PlaceholderText="Введите ID трека или выберите из поиска"
+                            FontFamily="Consolas" />
+                        <Button
+                            Grid.Column="2"
+                            x:Name="ResolveButton"
+                            Content="Получить ссылку"
+                            Click="ResolveButton_Click" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="StreamStatusText"
+                        Text=""
+                        TextWrapping="Wrap"
+                        FontFamily="Consolas"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <ProgressRing x:Name="TrackProgress" Width="20" Height="20" IsActive="False" />
+                </StackPanel>
+            </Border>
+
+            <!-- Блок плеера -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="3. Воспроизведение" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="PlayButton"
+                            Content="▶ Играть"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="PlayButton_Click" />
+                        <Button
+                            x:Name="PauseButton"
+                            Content="⏸ Пауза"
+                            Click="PauseButton_Click" />
+                        <Button
+                            x:Name="StopButton"
+                            Content="⏹ Стоп"
+                            Click="StopButton_Click" />
+                        <TextBlock
+                            x:Name="NowPlayingText"
+                            VerticalAlignment="Center"
+                            Text=""
+                            TextTrimming="CharacterEllipsis"
+                            MaxWidth="360" />
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="PlaybackStatusText"
+                        Text=""
+                        TextWrapping="Wrap"
+                        FontFamily="Consolas"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Информация о треке из MediaPlayer -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Информация о треке" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+                    <Grid ColumnSpacing="8" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Text="Длительность:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="InfoDurationText" Text="—" FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="1" Text="Позиция:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="InfoPositionText" Text="—" FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="2" Text="Состояние:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="InfoStateText" Text="—" FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="3" Text="Аудио-кодек:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="InfoCodecText" Text="—" FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="4" Text="Битрейт:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="InfoBitrateText" Text="—" FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="5" Text="Каналы/частота:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="InfoAudioFormatText" Text="—" FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="6" Text="Буферизация:" VerticalAlignment="Center" />
+                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="InfoBufferingText" Text="—" FontFamily="Consolas" />
+                    </Grid>
+
+                    <Button
+                        x:Name="RefreshInfoButton"
+                        Content="Обновить информацию"
+                        Click="RefreshInfoButton_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- Блок диагностики ключей и запросов -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="4. Ключи и запросы" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock
+                        Text="Показывает, какие cookie/OAuth и заголовки реально уходят в api.music.yandex.net, и какие подписанные ссылки возвращает download-info."
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        FontSize="12" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="ShowHeadersButton"
+                            Content="Показать заголовки"
+                            Click="ShowHeadersButton_Click" />
+                        <Button
+                            x:Name="InspectDownloadInfoButton"
+                            Content="Проверить download-info"
+                            Click="InspectDownloadInfoButton_Click" />
+                        <Button
+                            x:Name="CopyCurlButton"
+                            Content="Копировать curl"
+                            Click="CopyCurlButton_Click" />
+                    </StackPanel>
+
+                    <ProgressRing x:Name="DiagnosticsProgress" Width="20" Height="20" IsActive="False" />
+
+                    <TextBlock
+                        x:Name="DiagnosticsText"
+                        Text=""
+                        TextWrapping="Wrap"
+                        FontFamily="Consolas"
+                        FontSize="11"
+                        IsTextSelectionEnabled="True"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Блок ключей (восстановленные из APK константы и алгоритмы) -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="5. Ключи" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock
+                        Text="Ключи и алгоритмы, восстановленные из Android-клиента (DEX). Используются для подписи file-info."
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        FontSize="12" />
+
+                    <Grid ColumnSpacing="8" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Text="secretStorageKey:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="0" Grid.Column="1"
+                            x:Name="KeySecretStorageBox"
+                            IsReadOnly="True"
+                            FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="1" Text="codecs:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="1" Grid.Column="1"
+                            x:Name="KeyCodecsBox"
+                            IsReadOnly="True"
+                            FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="2" Text="transports:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="2" Grid.Column="1"
+                            x:Name="KeyTransportsBox"
+                            IsReadOnly="True"
+                            FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="3" Text="quality:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="3" Grid.Column="1"
+                            x:Name="KeyQualityBox"
+                            IsReadOnly="True"
+                            FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="4" Text="client id:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="4" Grid.Column="1"
+                            x:Name="KeyClientIdBox"
+                            IsReadOnly="True"
+                            FontFamily="Consolas" />
+
+                        <TextBlock Grid.Row="5" Text="sign-формула:" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="5" Grid.Column="1"
+                            x:Name="KeySignFormulaBox"
+                            IsReadOnly="True"
+                            TextWrapping="Wrap"
+                            FontFamily="Consolas"
+                            FontSize="11" />
+
+                        <TextBlock Grid.Row="6" Text="sign (текущий):" VerticalAlignment="Center" />
+                        <TextBox
+                            Grid.Row="6" Grid.Column="1"
+                            x:Name="KeySignPreviewBox"
+                            IsReadOnly="True"
+                            TextWrapping="Wrap"
+                            FontFamily="Consolas"
+                            FontSize="11" />
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="ComputeSignButton"
+                            Content="Посчитать sign"
+                            Click="ComputeSignButton_Click" />
+                        <Button
+                            x:Name="CopyKeysButton"
+                            Content="Копировать ключи"
+                            Click="CopyKeysButton_Click" />
+                    </StackPanel>
+
+                    <TextBlock
+                        Text="sign = Base64(HMACSHA256(key, ts + trackId + quality + codecs(без запятых) + encraw)), хвостовые '=' убираются."
+                        TextWrapping="Wrap"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Лог -->
+            <Border
+                Padding="16"
+                CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="8">
+                    <Grid>
+                        <TextBlock Text="Лог" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <StackPanel
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="8">
+                            <Button
+                                Content="Копировать всё"
+                                Padding="8,2"
+                                FontSize="11"
+                                Click="CopyAllLog_Click" />
+                            <Button
+                                Content="Очистить"
+                                Padding="8,2"
+                                FontSize="11"
+                                Click="ClearLog_Click" />
+                        </StackPanel>
+                    </Grid>
+                    <ListView
+                        x:Name="LogList"
+                        MaxHeight="280"
+                        FontFamily="Consolas"
+                        FontSize="11"
+                        SelectionMode="Single"
+                        RightTapped="LogList_RightTapped">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock
+                                    Text="{Binding}"
+                                    TextWrapping="Wrap"
+                                    IsTextSelectionEnabled="True" />
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                        <ListView.ContextFlyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    Text="Копировать строку"
+                                    Click="CopyLogLine_Click" />
+                            </MenuFlyout>
+                        </ListView.ContextFlyout>
+                    </ListView>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

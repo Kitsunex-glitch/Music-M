@@ -40,6 +40,12 @@ namespace VK_UI3.Views.Settings
             MainView.OpenMiniApp(string.Empty, Music2026Url, Music2026Title, Music2026Glyph);
         }
 
+        private void YandexTestButton_Click(object sender, RoutedEventArgs e)
+        {
+            HideError();
+            MainView.OpenYandexTest();
+        }
+
         private void OpenButton_Click(object sender, RoutedEventArgs e) => OpenCurrent();
 
         private void OpenInBrowserButton_Click(object sender, RoutedEventArgs e)

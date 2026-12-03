@@ -52,6 +52,19 @@
                                 <TextBlock Text="Открыть music2026" />
                             </StackPanel>
                         </Button>
+
+                        <Button
+                            x:Name="YandexTestButton"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            AutomationProperties.HelpText="Открывает тестовую страницу Яндекс.Музыки: вход через Яндекс и запуск одного трека"
+                            AutomationProperties.Name="Открыть Яндекс.Музыку (тест)"
+                            Click="YandexTestButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE8D6;" />
+                                <TextBlock Text="Открыть Яндекс.Музыку (тест)" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 

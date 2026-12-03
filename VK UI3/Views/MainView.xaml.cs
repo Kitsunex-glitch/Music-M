@@ -1068,6 +1068,18 @@ namespace VK_UI3.Views
                 IsForceNewTab());
         }
 
+        /// <summary>
+        /// Открывает тестовую страницу Яндекс.Музыки (вход через WebView2 + запуск одного трека).
+        /// </summary>
+        public static void OpenYandexTest()
+        {
+            CloseNowPlayingPanel();
+
+            OpenInTab(
+                TabContentFactory.YandexTest(),
+                IsForceNewTab());
+        }
+
         public static void OpenSection(string sectionID, SectionType sectionType = SectionType.None)
         {
             OpenSection(sectionID, sectionType, null, null);
