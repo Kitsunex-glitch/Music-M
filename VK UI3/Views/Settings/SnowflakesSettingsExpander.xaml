@@ -66,6 +66,88 @@
                 </Grid>
             </StackPanel>
 
+            <!-- Время жизни снежинок -->
+            <StackPanel>
+                <TextBlock
+                    AutomationProperties.HelpText="Отображает время жизни снежинок"
+                    AutomationProperties.Name="Время жизни снежинок"
+                    Text="Время жизни снежинок" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <local:SnowflakesLifetimeSetting
+                        x:Name="snowflakesLifetime"
+                        Grid.Column="0"
+                        AutomationProperties.HelpText="Регулирует, как долго снежинки остаются на экране, прежде чем исчезнуть"
+                        AutomationProperties.Name="Ползунок времени жизни снежинок" />
+                    <TextBlock
+                        Grid.Column="1"
+                        Margin="10,0,0,0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.HelpText="Текущее значение времени жизни снежинок"
+                        AutomationProperties.Name="Значение времени жизни снежинок"
+                        Text="{x:Bind snowflakesLifetime.Value, Mode=OneWay}" />
+                    <TextBlock
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        AutomationProperties.HelpText="Единицы измерения времени жизни снежинок"
+                        AutomationProperties.Name="Единицы измерения времени жизни снежинок"
+                        Text="тик" />
+                </Grid>
+            </StackPanel>
+
+            <!-- Прозрачность снежинок -->
+            <StackPanel>
+                <TextBlock
+                    AutomationProperties.HelpText="Отображает прозрачность снежинок"
+                    AutomationProperties.Name="Прозрачность снежинок"
+                    Text="Прозрачность снежинок" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <local:SnowflakesOpacitySetting
+                        x:Name="snowflakesOpacity"
+                        Grid.Column="0"
+                        AutomationProperties.HelpText="Регулирует прозрачность снежинок от 5 до 100 процентов"
+                        AutomationProperties.Name="Ползунок прозрачности снежинок" />
+                    <TextBlock
+                        Grid.Column="1"
+                        Margin="10,0,0,0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.HelpText="Текущее значение прозрачности снежинок"
+                        AutomationProperties.Name="Значение прозрачности снежинок"
+                        Text="{x:Bind snowflakesOpacity.Value, Mode=OneWay}" />
+                    <TextBlock
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        AutomationProperties.HelpText="Единицы измерения прозрачности снежинок"
+                        AutomationProperties.Name="Единицы измерения прозрачности снежинок"
+                        Text="%" />
+                </Grid>
+            </StackPanel>
+
+            <!-- Переменчивый ветер -->
+            <local:SnowflakesWindSetting
+                AutomationProperties.HelpText="Включает имитацию меняющегося направления ветра: снежинки будут плавно сносить то в одну, то в другую сторону."
+                AutomationProperties.Name="Переменчивый ветер" />
+
+            <!-- Пресет цветов -->
+            <StackPanel>
+                <TextBlock
+                    AutomationProperties.HelpText="Выберите готовую палитру цветов для снега"
+                    AutomationProperties.Name="Пресет цветов снежинок"
+                    Text="Пресет цветов" />
+                <local:SnowflakesColorPresetSetting
+                    AutomationProperties.HelpText="Выберите готовую палитру цветов для снега: Япония, Зима, Осень и другие. «Однотонный» — использовать выбранный цвет или радугу."
+                    AutomationProperties.Name="Выбор пресета цветов снежинок" />
+            </StackPanel>
+
             <!-- Режим радуги -->
             <local:SnowflakesRainbowSetting
                 AutomationProperties.HelpText="Включает или выключает разноцветный режим снежинок. При включении снежинки будут окрашены в радужные цвета."

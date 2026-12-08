@@ -44,7 +44,9 @@ namespace VK_UI3.Views.Settings
             {
                 SettingsTable.SetSetting("snowflakesCount", a);
             });
-            MainWindow.mainWindow.Snow.FlakeCount = (int) e.NewValue;
+            // Параметры снега читаются заново при каждом вылете частиц,
+            // поэтому достаточно попросить окно обновить режим.
+            MainWindow.mainWindow?.RefreshSnow();
         }
     }
 }

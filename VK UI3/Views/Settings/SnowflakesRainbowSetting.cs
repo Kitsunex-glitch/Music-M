@@ -38,15 +38,13 @@ namespace VK_UI3.Views.Settings
         private void SnowflakesRainbowSetting_Unchecked(object sender, RoutedEventArgs e)
         {
             SettingsTable.SetSetting("snowflakesUseRainbowColors", "0");
-            if (MainWindow.mainWindow?.Snow != null)
-                MainWindow.mainWindow.Snow.UseRainbowColors = false;
+            MainWindow.mainWindow?.RefreshSnow();
         }
 
         private void SnowflakesRainbowSetting_Checked(object sender, RoutedEventArgs e)
         {
             SettingsTable.SetSetting("snowflakesUseRainbowColors", "1");
-            if (MainWindow.mainWindow?.Snow != null)
-                MainWindow.mainWindow.Snow.UseRainbowColors = true;
+            MainWindow.mainWindow?.RefreshSnow();
         }
     }
 }

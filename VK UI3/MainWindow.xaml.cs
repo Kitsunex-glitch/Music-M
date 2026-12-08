@@ -573,11 +573,14 @@ namespace VK_UI3
 #endif
             checkNotifications();
             InitializeTwitchChecking();
-            InitializeSnow();
 
-            // Инициализация конфетти
+            // Инициализация конфетти (снег тоже работает через ConfettiCannon,
+            // поэтому сервис должен существовать ДО InitializeSnow).
             ConfettiService = new ConfettiService(ConfettiCanon);
             ConfettiService.Initialize();
+
+            // Запуск снега (FireSnow) после создания сервиса.
+            InitializeSnow();
 
             // Проверка версии и запуск приветственного конфетти при обновлении
             CheckVersionAndFireConfetti();
@@ -960,9 +963,24 @@ namespace VK_UI3
         }
         #endregion
 
-        #region Snow
+        #region Snow (реализован через ConfettiCannon.FireSnow)
+        /// <summary>
+        /// Включает/выключает «снег». Снег реализован бесконечным вылетом частиц
+        /// ConfettiCannon (FireSnow), управляемым настройками снежинок.
+        /// </summary>
+        public bool IsSnowEnabled { get; private set; }
+
         private void InitializeSnow()
         {
+            // В новогодний период снег включается автоматически (и получает
+            // праздничный вид), даже если ранее он был выключен.
+            if (IsNewYearPeriod())
+            {
+                ApplyNewYearDefaults();
+                StartSnow();
+                return;
+            }
+
             var enabledSnowSetting = SettingsTable.GetSetting("snowflakesEnabled");
 
             if (enabledSnowSetting == null)
@@ -973,21 +991,46 @@ namespace VK_UI3
 
             if (enabledSnowSetting.settingValue == "1")
             {
-                SetFlakeCount();
-                SetRainbowMode();
-                SetFlakeColor();
-                snow.Start();
+                StartSnow();
             }
             else
             {
-                snow.Stop();
-                // Устанавливаем свойства, даже если снежинки выключены
-                SetFlakeCount();
-                SetRainbowMode();
-                SetFlakeColor();
+                StopSnow();
             }
+        }
 
-            
+        /// <summary>
+        /// Новогодний период: с 15 декабря по 15 января включительно.
+        /// </summary>
+        private static bool IsNewYearPeriod()
+        {
+            var now = DateTime.Now;
+            if (now.Month == 12)
+                return now.Day >= 15;
+            if (now.Month == 1)
+                return now.Day <= 15;
+            return false;
+        }
+
+        /// <summary>
+        /// Настраивает праздничные значения для Нового года (если пользователь
+        /// ещё не задавал свои): включает снег, ставит зимний/рождественский
+        /// пресет цветов и переменчивый ветер.
+        /// </summary>
+        private void ApplyNewYearDefaults()
+        {
+            // Включаем снег в настройках, чтобы состояние отражалось в UI.
+            SettingsTable.SetSetting("snowflakesEnabled", "1");
+
+            // Праздничная палитра «Рождество», если пользователь не выбрал свою.
+            var preset = SettingsTable.GetSetting("snowflakesColorPreset");
+            if (preset == null || string.IsNullOrEmpty(preset.settingValue))
+                SettingsTable.SetSetting("snowflakesColorPreset", "Рождество");
+
+            // Переменчивый ветер — снег красиво кружит.
+            var wind = SettingsTable.GetSetting("snowflakesWindVariability");
+            if (wind == null)
+                SettingsTable.SetSetting("snowflakesWindVariability", "1");
         }
 
         private void InitializeSnowBySeason()
@@ -997,74 +1040,34 @@ namespace VK_UI3
 
             if (isWinter)
             {
-                SetFlakeCount();
-                SetRainbowMode();
-                SetFlakeColor();
-                snow.Start();
+                StartSnow();
             }
         }
 
-        private void SetFlakeCount()
+        /// <summary>Запускает бесконечный снег (FireSnow) через ConfettiService.</summary>
+        public void StartSnow()
         {
-            var countSetting = SettingsTable.GetSetting("snowflakesCount");
-            snow.FlakeCount = countSetting == null
-                ? 100
-                : ParseSnowflakeCount(countSetting.settingValue);
+            IsSnowEnabled = true;
+            ConfettiService?.StartSnowContinuousMode();
         }
 
-        private int ParseSnowflakeCount(string value)
+        /// <summary>Останавливает снег (FireSnow).</summary>
+        public void StopSnow()
         {
-            if (int.TryParse(value, out int count) && count > 0)
-            {
-                return count;
-            }
-
-            // Значение по умолчанию при некорректных данных
-            return 100;
+            IsSnowEnabled = false;
+            ConfettiService?.StopSnowContinuousMode();
         }
 
-        private void SetRainbowMode()
+        /// <summary>
+        /// Применяет изменившиеся настройки снега (количество/радуга/цвет) на лету:
+        /// параметры читаются заново при каждом вылете частиц, поэтому достаточно
+        /// перезапустить режим, если он активен.
+        /// </summary>
+        public void RefreshSnow()
         {
-            var rainbowSetting = SettingsTable.GetSetting("snowflakesUseRainbowColors");
-            snow.UseRainbowColors = rainbowSetting != null && rainbowSetting.settingValue.Equals("1");
+            if (IsSnowEnabled)
+                ConfettiService?.StartSnowContinuousMode();
         }
-
-        private void SetFlakeColor()
-        {
-            var colorSetting = SettingsTable.GetSetting("snowflakesColor");
-            if (colorSetting != null && !string.IsNullOrEmpty(colorSetting.settingValue))
-            {
-                try
-                {
-                    string colorStr = colorSetting.settingValue.Trim();
-                    if (colorStr.StartsWith("#"))
-                    {
-                        colorStr = colorStr.Substring(1);
-                        if (colorStr.Length == 6)
-                        {
-                            colorStr = "FF" + colorStr;
-                        }
-                        if (colorStr.Length == 8)
-                        {
-                            byte a = Convert.ToByte(colorStr.Substring(0, 2), 16);
-                            byte r = Convert.ToByte(colorStr.Substring(2, 2), 16);
-                            byte g = Convert.ToByte(colorStr.Substring(4, 2), 16);
-                            byte b = Convert.ToByte(colorStr.Substring(6, 2), 16);
-                            snow.FlakeColor = Windows.UI.Color.FromArgb(a, r, g, b);
-                            return;
-                        }
-                    }
-                }
-                catch
-                {
-                    // В случае ошибки используем цвет по умолчанию
-                }
-            }
-            // Цвет по умолчанию (белый)
-            snow.FlakeColor = Windows.UI.Color.FromArgb(255, 255, 255, 255);
-        }
-
-        public VK_UI3.SnowFlake.SnowFlakeEffect Snow { get { return snow; }  }
 
         #endregion
 

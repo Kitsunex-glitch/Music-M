@@ -14,17 +14,11 @@
     xmlns:local="using:VK_UI3"
     xmlns:login="using:VK_UI3.Views.LoginWindow"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:snow="using:VK_UI3.SnowFlake"
     xmlns:upload="using:VK_UI3.Views.Upload"
     x:Name="mainWindoww"
     Title="Music M"
     mc:Ignorable="d">
     <Grid>
-
-        <snow:SnowFlakeEffect
-            x:Name="snow"
-            AutoStart="False"
-            FlakeCount="100" />
 
         <Grid>
             <Grid.RowDefinitions>

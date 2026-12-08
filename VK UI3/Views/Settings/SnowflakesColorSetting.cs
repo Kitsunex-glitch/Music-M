@@ -80,9 +80,9 @@ namespace VK_UI3.Views.Settings
             string colorHex = $"#{args.NewColor.A:X2}{args.NewColor.R:X2}{args.NewColor.G:X2}{args.NewColor.B:X2}";
             _ = Task.Run(() => SettingsTable.SetSetting("snowflakesColor", colorHex));
 
-            // Применяем цвет к снежинкам (это быстрое свойство, можно на UI-потоке)
-            if (MainWindow.mainWindow?.Snow != null)
-                MainWindow.mainWindow.Snow.FlakeColor = args.NewColor;
+            // Параметры снега читаются заново при каждом вылете частиц,
+            // поэтому достаточно попросить окно обновить режим.
+            MainWindow.mainWindow?.RefreshSnow();
         }
     }
 }

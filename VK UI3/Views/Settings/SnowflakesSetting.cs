@@ -38,13 +38,13 @@ namespace VK_UI3.Views.Settings
         private void SnowflakesSetting_Unchecked(object sender, RoutedEventArgs e)
         {
             SettingsTable.SetSetting("snowflakesEnabled", "0");
-            MainWindow.mainWindow.Snow.Stop();
+            MainWindow.mainWindow?.StopSnow();
         }
 
         private void SnowflakesSetting_Checked(object sender, RoutedEventArgs e)
         {
             SettingsTable.SetSetting("snowflakesEnabled", "1");
-            MainWindow.mainWindow.Snow.Start();
+            MainWindow.mainWindow?.StartSnow();
         }
     }
 }
