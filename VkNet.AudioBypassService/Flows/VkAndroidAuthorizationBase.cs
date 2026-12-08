@@ -120,6 +120,18 @@ internal abstract class VkAndroidAuthorizationBase : IAuthorizationFlow
             {
                 var (loginWay, _, mask, _, externalId) = obj.ToObject<NeedValidationAuthResponse>(_jsonSerializer);
 
+                // 1. Сырой JSON — тут видны ВСЕ поля, включая непарсящиеся
+                var rawJson = obj.ToString();   // или obj.RawJson, если у VkResponse есть такое свойство
+                Console.WriteLine("RAW JSON: " + rawJson);
+
+                // 2. Объект целиком
+                var resp = obj.ToObject<NeedValidationAuthResponse>(_jsonSerializer);
+                Console.WriteLine($"ValidationType    = {resp.ValidationType}");
+                Console.WriteLine($"ValidationSid     = {resp.ValidationSid}");
+                Console.WriteLine($"PhoneMask         = {resp.PhoneMask}");
+                Console.WriteLine($"ValidationResend  = {resp.ValidationResend}");
+                Console.WriteLine($"ValidationExternalId = {resp.ValidationExternalId}");
+
                 VerifyResponse verifyResponse = null;
                 if (loginWay == LoginWay.TwoFactorLibVerify)
                 {

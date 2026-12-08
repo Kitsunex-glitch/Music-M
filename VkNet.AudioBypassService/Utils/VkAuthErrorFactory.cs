@@ -14,6 +14,7 @@ namespace VkNet.AudioBypassService.Utils
 					return new CaptchaNeededException(new VkError
 					{
 						CaptchaImg = error.CaptchaImg,
+						RedirectUri = error.RedirectUri,
 						CaptchaSid = error.CaptchaSid.GetValueOrDefault(),
 						ErrorMessage = error.ErrorDescription
 					});
