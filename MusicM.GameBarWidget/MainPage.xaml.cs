@@ -108,43 +108,104 @@ namespace MusicM.GameBarWidget
         /// </summary>
         private bool _updatingSliders;
 
-        /// <summary>Применяет разобранный статус к контролам страницы.</summary>
-        private void ApplyStatus(TrackStatus status)
+        /// <summary>Последний применённый статус — для обновления только изменившихся полей.</summary>
+        private TrackStatus _lastStatus;
+
+        /// <summary>URL последней установленной обложки — чтобы не пересоздавать BitmapImage.</summary>
+        private string _lastCoverUrl;
+
+        /// <summary>Закэшированная обложка — переиспользуется, пока URL не изменился.</summary>
+        private BitmapImage _lastCoverImage;
+
+        /// <summary>
+        /// Применяет разобранный статус к контролам страницы.
+        /// Обновляет ТОЛЬКО те поля, которые действительно изменились —
+        /// это убирает «перезагрузку» виджета при каждом пакете статуса
+        /// (например, при обновлении позиции раз в секунду) и избавляет от
+        /// мерцания обложки.
+        /// </summary>
+        private async void ApplyStatus(TrackStatus status)
         {
-            TitleText.Text = status.Title;
-            ArtistText.Text = status.Artist;
+            var prev = _lastStatus;
+
+            bool titleChanged = prev == null || prev.Title != status.Title;
+            bool artistChanged = prev == null || prev.Artist != status.Artist;
+            bool hasTrackChanged = prev == null || prev.HasTrack != status.HasTrack;
+
+            if (titleChanged)
+                TitleText.Text = status.Title;
+            if (artistChanged)
+                ArtistText.Text = status.Artist;
 
             // Title/Artist и EmptyText делят один блок: при отсутствии трека
             // скрываем название и исполнителя, чтобы не оставлять пустое место.
-            TitleText.Visibility = status.HasTrack ? Visibility.Visible : Visibility.Collapsed;
-            ArtistText.Visibility = status.HasTrack ? Visibility.Visible : Visibility.Collapsed;
-            EmptyText.Visibility = status.HasTrack ? Visibility.Collapsed : Visibility.Visible;
+            if (hasTrackChanged || titleChanged || artistChanged)
+            {
+                TitleText.Visibility = status.HasTrack ? Visibility.Visible : Visibility.Collapsed;
+                ArtistText.Visibility = status.HasTrack ? Visibility.Visible : Visibility.Collapsed;
+                EmptyText.Visibility = status.HasTrack ? Visibility.Collapsed : Visibility.Visible;
+            }
 
-            CoverImage.Source = BuildCoverSource(status.CoverUrl);
+            // Обложку обновляем только если сменился URL (иначе переиспользуем BitmapImage —
+            // это устраняет перезагрузку/мерцание картинки).
+            if (prev == null || prev.CoverUrl != status.CoverUrl)
+            {
+                _lastCoverUrl = status.CoverUrl;
+                _lastCoverImage = BuildCoverSource(status.CoverUrl);
+                CoverImage.Source = _lastCoverImage;
+            }
 
-            PlayPauseIcon.Glyph = status.IsPlaying ? PlayPauseGlyph : PauseGlyph;
-            MuteIcon.Glyph = status.IsMuted ? MutedGlyph : VolumeGlyph;
-            VolumeIcon.Glyph = status.IsMuted ? MutedGlyph : VolumeGlyph;
+            if (prev == null || prev.IsPlaying != status.IsPlaying)
+                PlayPauseIcon.Glyph = status.IsPlaying ? PlayPauseGlyph : PauseGlyph;
+
+            if (prev == null || prev.IsMuted != status.IsMuted)
+            {
+                MuteIcon.Glyph = status.IsMuted ? MutedGlyph : VolumeGlyph;
+                VolumeIcon.Glyph = status.IsMuted ? MutedGlyph : VolumeGlyph;
+            }
 
             // Слайдеры обновляем под флагом, чтобы не отправлять команды обратно.
+            // Значения меняем только при реальном отличии — иначе лишние обновления
+            // вызывают перерисовку и «дрожание» ползунков.
             _updatingSliders = true;
             try
             {
                 double duration = status.DurationSeconds;
-                PositionSlider.Maximum = duration > 0 ? duration : 1;
-                PositionSlider.Value = Math.Min(status.PositionSeconds, PositionSlider.Maximum);
-                PositionSlider.IsEnabled = duration > 0;
+                double max = duration > 0 ? duration : 1;
 
-                PositionText.Text = FormatTime(status.PositionSeconds);
-                DurationText.Text = FormatTime(duration);
+                if (Math.Abs(PositionSlider.Maximum - max) > 0.001)
+                    PositionSlider.Maximum = max;
 
-                VolumeSlider.Value = Math.Max(0, Math.Min(100, status.VolumePercent));
-                VolumeText.Text = ((int)VolumeSlider.Value) + "%";
+                bool posEnabled = duration > 0;
+                if (PositionSlider.IsEnabled != posEnabled)
+                    PositionSlider.IsEnabled = posEnabled;
+
+                double pos = Math.Min(status.PositionSeconds, PositionSlider.Maximum);
+                if (Math.Abs(PositionSlider.Value - pos) > 0.01)
+                    PositionSlider.Value = pos;
+
+                string posText = FormatTime(status.PositionSeconds);
+                if (PositionText.Text != posText)
+                    PositionText.Text = posText;
+
+                string durText = FormatTime(duration);
+                if (DurationText.Text != durText)
+                    DurationText.Text = durText;
+
+                double vol = Math.Max(0, Math.Min(100, status.VolumePercent));
+                if (Math.Abs(VolumeSlider.Value - vol) > 0.5)
+                    VolumeSlider.Value = vol;
+
+                string volText = ((int)vol) + "%";
+                if (VolumeText.Text != volText)
+                    VolumeText.Text = volText;
             }
             finally
             {
                 _updatingSliders = false;
             }
+
+            _lastStatus = status;
         }
 
         /// <summary>Форматирует секунды как m:ss (или h:mm:ss для длинных треков).</summary>

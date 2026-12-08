@@ -64,6 +64,13 @@ namespace VK_UI3.Services
         private StreamWriter _writer;
         private readonly object _connLock = new object();
 
+        // Асинхронная отправка статусов: статусы складываются в канал, а один
+        // фоновый воркер сериализует и пишет их в pipe. Ёмкость 1 + DropOldest —
+        // серия быстрых обновлений (например, позиция) сворачивается в последнее
+        // состояние, и UI-поток НИКОГДА не блокируется на записи в канал.
+        private System.Threading.Channels.Channel<object> _sendChannel;
+        private Task _sendWorker;
+
         private CancellationTokenSource _cts;
         private bool _initialized;
         private bool _disposed;
@@ -95,6 +102,9 @@ namespace VK_UI3.Services
                 _initialized = true;
 
                 _cts = new CancellationTokenSource();
+
+                // Запускаем фоновый воркер асинхронной отправки статусов.
+                StartSendWorker();
 
                 // Подписываемся на плеер сразу — статус шлём, когда подключится виджет.
                 SubscribeToPlayer();
@@ -428,33 +438,97 @@ namespace VK_UI3.Services
             SendLine(status);
         }
 
-        /// <summary>Сериализует объект в JSON и отправляет одной строкой в канал.</summary>
-        private void SendLine(object payload)
+        /// <summary>
+        /// Запускает единственный фоновый воркер, который читает статусы из канала,
+        /// сериализует и пишет их в pipe. Воркер живёт до отмены (_cts).
+        /// </summary>
+        private void StartSendWorker()
         {
-            string json;
-            try
-            {
-                json = JsonSerializer.Serialize(payload);
-            }
-            catch (Exception)
-            {
-                return;
-            }
+            // Ёмкость 1 + DropOldest: при серии быстрых обновлений в канале всегда
+            // лежит только самый свежий статус — лишние не накапливаются.
+            _sendChannel = System.Threading.Channels.Channel.CreateBounded<object>(
+                new System.Threading.Channels.BoundedChannelOptions(1)
+                {
+                    FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
+                    SingleReader = true,
+                    SingleWriter = false
+                });
 
-            lock (_connLock)
+            _sendWorker = Task.Run(() => SendWorkerLoopAsync(_cts.Token));
+        }
+
+        /// <summary>
+        /// Фоновый цикл отправки: забирает статус из канала и пишет в канал-пайп.
+        /// Всё выполняется вне UI-потока, поэтому запись не может подвиснуть интерфейс.
+        /// </summary>
+        private async Task SendWorkerLoopAsync(CancellationToken token)
+        {
+            var reader = _sendChannel.Reader;
+            while (!token.IsCancellationRequested)
             {
-                if (_writer == null)
-                    return; // Виджет не подключён.
+                object payload;
                 try
                 {
-                    _writer.WriteLine(json);
+                    payload = await reader.ReadAsync(token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch (Exception)
                 {
-                    // Соединение могло закрыться (виджет закрыт Game Bar).
-                    try { _writer?.Dispose(); } catch { /* ignore */ }
-                    _writer = null;
+                    continue;
                 }
+
+                string json;
+                try
+                {
+                    json = JsonSerializer.Serialize(payload);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+
+                lock (_connLock)
+                {
+                    if (_writer == null)
+                        continue; // Виджет не подключён.
+                    try
+                    {
+                        _writer.WriteLine(json);
+                    }
+                    catch (Exception)
+                    {
+                        // Соединение могло закрыться (виджет закрыт Game Bar).
+                        try { _writer?.Dispose(); } catch { /* ignore */ }
+                        _writer = null;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Ставит статус в очередь на асинхронную отправку. Метод НЕ блокирует
+        /// вызывающий (обычно UI) поток: сериализация и запись выполняются
+        /// фоновым воркером.
+        /// </summary>
+        private void SendLine(object payload)
+        {
+            // Быстро отсекаем случай, когда виджета нет — не плодим работу впустую.
+            lock (_connLock)
+            {
+                if (_writer == null)
+                    return;
+            }
+
+            try
+            {
+                _sendChannel?.Writer.TryWrite(payload);
+            }
+            catch
+            {
+                // Канал закрыт/утилизирован — игнорируем.
             }
         }
 
