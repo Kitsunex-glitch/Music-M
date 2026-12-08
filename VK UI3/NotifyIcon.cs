@@ -1,319 +1,180 @@
 ﻿using System;
-using System.Runtime.InteropServices;
-using System.Drawing;
-using System.IO;
 using System.Diagnostics;
+using DevWinUI;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace VK_UI3
 {
+    /// <summary>
+    /// Обёртка над <see cref="DevWinUI.SystemTrayIcon"/> — иконкой в системном трее
+    /// с поддержкой WinUI3-разметки (Flyout). Пришла на смену прежней реализации
+    /// на Win32 <c>Shell_NotifyIcon</c>.
+    ///
+    /// Обязанности:
+    /// <list type="bullet">
+    /// <item>создание и управление видимостью иконки в трее;</item>
+    /// <item>показ Flyout меню-плеера при правом клике (содержимое строится фабрикой,
+    /// которую задаёт <see cref="MainWindow"/>);</item>
+    /// <item>прокидывание события левого клика наружу;</item>
+    /// <item>совместимый метод <see cref="ShowBalloon"/> — теперь через системные
+    /// Windows-уведомления (Action Center), т.к. у SystemTrayIcon нет баллонов.</item>
+    /// </list>
+    /// </summary>
     public class TrayIconManager : IDisposable
     {
-        private const uint NIM_ADD = 0x00000000;
-        private const uint NIM_MODIFY = 0x00000001;
-        private const uint NIM_DELETE = 0x00000002;
-        private const uint NIF_MESSAGE = 0x00000001;
-        private const uint NIF_ICON = 0x00000002;
-        private const uint NIF_TIP = 0x00000004;
-        private const uint NIF_INFO = 0x00000010;
-        private const uint NIIF_INFO = 0x00000000;
-        private const uint NIIF_NOSOUND = 0x00000008;
-        private const uint WM_APP = 0x8000;
-        private const uint WM_TRAYICON = WM_APP + 1;
-        private const int WM_LBUTTONUP = 0x0202;
-        private const int WM_RBUTTONUP = 0x0205;
+        /// <summary>Уникальный идентификатор иконки в трее.</summary>
+        private const uint TrayIconId = 1;
 
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-        private static extern bool Shell_NotifyIcon(uint dwMessage, [In] ref NOTIFYICONDATA lpData);
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct NOTIFYICONDATA
-        {
-            public uint cbSize;
-            public IntPtr hWnd;
-            public uint uID;
-            public uint uFlags;
-            public uint uCallbackMessage;
-            public IntPtr hIcon;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-            public string szTip;
-            public uint dwState;
-            public uint dwStateMask;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
-            public string szInfo;
-            public uint uTimeout;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
-            public string szInfoTitle;
-            public uint dwInfoFlags;
-        }
-
-        private readonly IntPtr _windowHandle;
         private readonly MainWindow _window;
-        private readonly uint _iconId = 1;
-        private bool _iconAdded;
+        private SystemTrayIcon _trayIcon;
+        private bool _disposed;
 
-        private delegate IntPtr SubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData);
-        private SubclassProc _subclassProc;
+        /// <summary>Событие левого клика по иконке трея (обрабатывается в MainWindow).</summary>
+        public event EventHandler LeftClick;
 
-        [DllImport("comctl32.dll", SetLastError = true)]
-        private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass, IntPtr dwRefData);
+        /// <summary>
+        /// Фабрика Flyout меню-плеера. Вызывается при каждом правом клике, чтобы
+        /// построить свежее содержимое (актуальный трек, состояние воспроизведения).
+        /// Если не задана — Flyout не показывается.
+        /// </summary>
+        public Func<FlyoutBase> ContextFlyoutFactory { get; set; }
 
-        [DllImport("comctl32.dll", SetLastError = true)]
-        private static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass);
-
-        [DllImport("comctl32.dll", SetLastError = true)]
-        private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        private static extern bool IsWindow(IntPtr hWnd);
-
-        private bool _disposed = false;
-
+        /// <summary>
+        /// Создаёт иконку в трее. Использует иконку главного окна
+        /// (либо стандартную иконку приложения как fallback).
+        /// </summary>
+        /// <param name="windowHandle">HWND главного окна (для получения иконки).</param>
+        /// <param name="window">Главное окно приложения.</param>
         public TrayIconManager(IntPtr windowHandle, MainWindow window)
         {
-            _windowHandle = windowHandle;
-            _window = window;
-            _subclassProc = new SubclassProc(WindowSubclassProc);
+            _window = window ?? throw new ArgumentNullException(nameof(window));
 
-            if (!SetWindowSubclass(_windowHandle, _subclassProc, UIntPtr.Zero, IntPtr.Zero))
+            var icon = WindowHelper.GetWindowIcon(windowHandle);
+            _trayIcon = new SystemTrayIcon(TrayIconId, icon, "Music M");
+
+            _trayIcon.LeftClick += OnTrayIconLeftClick;
+            _trayIcon.RightClick += OnTrayIconRightClick;
+            _trayIcon.IsVisible = true;
+        }
+
+        /// <summary>Текст всплывающей подсказки иконки.</summary>
+        public string Tooltip
+        {
+            get => _trayIcon?.Tooltip;
+            set
             {
-                throw new Exception("Не удалось установить подкласс окна.");
+                if (_trayIcon != null)
+                    _trayIcon.Tooltip = value;
             }
-
-            AddTrayIcon();
-        }
-
-        public void ShowTrayIconAgain()
-        {
-            if (_iconAdded)
-                return;
-
-            AddTrayIcon();
-        }
-
-
-        public void HideTrayIcon()
-        {
-            RemoveTrayIcon();
-        }
-
-        private IntPtr _trayIconHandle = IntPtr.Zero;
-
-        private void AddTrayIcon()
-        {
-            if (_trayIconHandle != IntPtr.Zero)
-                return;
-
-            var nid = new NOTIFYICONDATA
-            {
-                cbSize = (uint)Marshal.SizeOf(typeof(NOTIFYICONDATA)),
-                hWnd = _windowHandle,
-                uID = _iconId,
-                uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
-                uCallbackMessage = WM_TRAYICON,
-                szTip = "Music M"
-            };
-
-            string iconPath = Path.Combine(AppContext.BaseDirectory, "icon.ico");
-            using (var icon = new Icon(iconPath))
-            {
-                _trayIconHandle = icon.Handle; // Сохраняем дескриптор
-                nid.hIcon = _trayIconHandle;
-                _iconAdded = Shell_NotifyIcon(NIM_ADD, ref nid);
-            }
-        }
-
-        private void RemoveTrayIcon()
-        {
-            if (!_iconAdded)
-                return;
-
-            var nid = new NOTIFYICONDATA
-            {
-                cbSize = (uint)Marshal.SizeOf(typeof(NOTIFYICONDATA)),
-                hWnd = _windowHandle,
-                uID = _iconId
-            };
-
-            Shell_NotifyIcon(NIM_DELETE, ref nid);
-            if (_trayIconHandle != IntPtr.Zero)
-            {
-                DestroyIcon(_trayIconHandle); // Освобождаем дескриптор
-                _trayIconHandle = IntPtr.Zero;
-            }
-            _iconAdded = false;
         }
 
         /// <summary>
-        /// Показывает ненавязчивый баллон рядом с иконкой в системном трее.
-        /// Без звукового сигнала (NIIF_NOSOUND) и без акцентов предупреждения.
-        /// Если иконка ещё не добавлена в трей — добавляет её.
+        /// Возвращает иконку в трей, если она была скрыта. Безопасно вызывать многократно.
+        /// </summary>
+        public void ShowTrayIconAgain()
+        {
+            if (_disposed || _trayIcon == null)
+                return;
+
+            try
+            {
+                _trayIcon.IsVisible = true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Ошибка показа иконки в трее: {ex.Message}");
+            }
+        }
+
+        /// <summary>Скрывает иконку из трея (не удаляя объект).</summary>
+        public void HideTrayIcon()
+        {
+            if (_disposed || _trayIcon == null)
+                return;
+
+            try
+            {
+                _trayIcon.IsVisible = false;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Ошибка скрытия иконки в трее: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Показывает ненавязчивое уведомление пользователю.
+        /// Реализовано через системные Windows-уведомления (Action Center), поскольку
+        /// <see cref="SystemTrayIcon"/> не поддерживает баллоны-подсказки.
+        /// Если системные уведомления недоступны — молча ничего не делает.
         /// </summary>
         public void ShowBalloon(string title, string text)
         {
+            if (_disposed)
+                return;
+
             try
             {
-                if (!_iconAdded)
-                    AddTrayIcon();
-
-                if (!_iconAdded)
-                    return;
-
-                var nid = new NOTIFYICONDATA
-                {
-                    cbSize = (uint)Marshal.SizeOf(typeof(NOTIFYICONDATA)),
-                    hWnd = _windowHandle,
-                    uID = _iconId,
-                    uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO,
-                    uCallbackMessage = WM_TRAYICON,
-                    hIcon = _trayIconHandle,
-                    szTip = "Music M",
-                    szInfo = string.IsNullOrEmpty(text) ? string.Empty : text,
-                    szInfoTitle = string.IsNullOrEmpty(title) ? string.Empty : title,
-                    dwInfoFlags = NIIF_INFO | NIIF_NOSOUND
-                };
-
-                Shell_NotifyIcon(NIM_MODIFY, ref nid);
+                Helpers.TwitchWindowsNotificationService.Show(title, text, null);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Ошибка показа баллона в трее: {ex.Message}");
+                Debug.WriteLine($"Ошибка показа уведомления из трея: {ex.Message}");
             }
         }
 
-        [DllImport("user32.dll")]
-        private static extern bool DestroyIcon(IntPtr hIcon);
-
-        private IntPtr WindowSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData)
+        private void OnTrayIconLeftClick(SystemTrayIcon sender, SystemTrayIconEventArgs args)
         {
+            LeftClick?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void OnTrayIconRightClick(SystemTrayIcon sender, SystemTrayIconEventArgs args)
+        {
+            // Строим свежий Flyout через фабрику и передаём его SystemTrayIcon,
+            // который сам покажет его рядом с иконкой в трее.
             try
             {
-                if (!IsWindow(hWnd))
-                {
-                    Debug.WriteLine("Ошибка: Окно больше не существует.");
-                    return IntPtr.Zero;
-                }
-
-                Debug.WriteLine($"WindowSubclassProc: msg={msg}, wParam={wParam}, lParam={lParam}");
-
-                if (msg == WM_TRAYICON)
-                {
-                    int eventCode = lParam.ToInt32();
-                    Debug.WriteLine($"WM_TRAYICON received: eventCode={eventCode}");
-
-                    if (eventCode == WM_LBUTTONUP)
-                    {
-                        _window?.DispatcherQueue?.TryEnqueue(() =>
-                        {
-                            if (_window != null && IsWindow(_windowHandle))
-                            {
-                                _window.ShowWindowAgain();
-                            }
-                            else
-                            {
-                                Debug.WriteLine("Ошибка: Окно недоступно.");
-                            }
-                        });
-                    }
-                    else if (eventCode == WM_RBUTTONUP)
-                    {
-                        ShowContextMenu();
-                    }
-                }
-
-                if (!IsWindow(hWnd))
-                {
-                    Debug.WriteLine("Ошибка: Окно уничтожено во время обработки.");
-                    return IntPtr.Zero;
-                }
-
-                return DefSubclassProc(hWnd, msg, wParam, lParam);
+                if (ContextFlyoutFactory != null)
+                    args.Flyout = ContextFlyoutFactory();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Ошибка в WindowSubclassProc: {ex.Message}");
-                return IntPtr.Zero;
+                Debug.WriteLine($"Ошибка построения меню трея: {ex.Message}");
             }
-        }
-
-
-        private const uint TPM_LEFTALIGN = 0x0000;
-        private const uint TPM_RETURNCMD = 0x0100;
-
-        private void ShowContextMenu()
-        {
-            IntPtr hMenu = CreatePopupMenu();
-            try
-            {
-                AppendMenu(hMenu, 0, 1, "Закрыть");
-
-                POINT cursorPos;
-                GetCursorPos(out cursorPos);
-                SetForegroundWindow(_windowHandle);
-                int command = TrackPopupMenu(hMenu, TPM_LEFTALIGN | TPM_RETURNCMD, cursorPos.X, cursorPos.Y, 0, _windowHandle, IntPtr.Zero);
-
-                if (command == 1)
-                {
-                    _window.justClose = true;
-                    _window.DispatcherQueue.TryEnqueue(() => _window.Close());
-                }
-            }
-            finally
-            {
-                DestroyMenu(hMenu); // Гарантированное освобождение
-            }
-        }
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr CreatePopupMenu();
-
-        [DllImport("user32.dll")]
-        private static extern bool AppendMenu(IntPtr hMenu, uint uFlags, uint uIDNewItem, string lpNewItem);
-
-        [DllImport("user32.dll")]
-        private static extern bool GetCursorPos(out POINT lpPoint);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        private static extern int TrackPopupMenu(IntPtr hMenu, uint uFlags, int x, int y, int nReserved, IntPtr hWnd, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        private static extern bool DestroyMenu(IntPtr hMenu);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT
-        {
-            public int X;
-            public int Y;
         }
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!_disposed)
+            if (_disposed)
+                return;
+            _disposed = true;
+
+            if (disposing)
             {
-                if (disposing)
+                if (_trayIcon != null)
                 {
-                    // Освобождаем управляемые ресурсы
-                    RemoveTrayIcon();
+                    _trayIcon.LeftClick -= OnTrayIconLeftClick;
+                    _trayIcon.RightClick -= OnTrayIconRightClick;
+                    try
+                    {
+                        _trayIcon.IsVisible = false;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"Ошибка удаления иконки из трея: {ex.Message}");
+                    }
+                    _trayIcon.Dispose();
+                    _trayIcon = null;
                 }
-
-                // Освобождаем неуправляемые ресурсы
-                if (_trayIconHandle != IntPtr.Zero)
-                {
-                    DestroyIcon(_trayIconHandle);
-                    _trayIconHandle = IntPtr.Zero;
-                }
-
-                RemoveWindowSubclass(_windowHandle, _subclassProc, UIntPtr.Zero);
-                _disposed = true;
             }
         }
+
         public void Dispose()
         {
             Dispose(true);
             GC.SuppressFinalize(this);
         }
+
         ~TrayIconManager()
         {
             Dispose(false);
