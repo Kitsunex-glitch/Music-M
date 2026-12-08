@@ -4,9 +4,11 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" IgnorableNamespaces="uap uap5 rescap uap3">
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap uap5 rescap uap3 desktop">
 
-  <Identity Name="FDW.MusicM" Publisher="CN=Music M" Version="0.3.5.0" />
+  <Identity Name="FDW.MusicM" Publisher="CN=Music M" Version="0.3.6.0" />
 
   <mp:PhoneIdentity PhoneProductId="b7c1f34e-9025-4935-9d7a-7d0a632a368d" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -17,8 +19,8 @@
   </Properties>
 
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
   </Dependencies>
 
   <Resources>
@@ -26,6 +28,7 @@
   </Resources>
 
   <Applications>
+    <!-- 1. ОСНОВНОЕ ПРИЛОЖЕНИЕ (WinUI 3 / Windows App SDK, full trust) -->
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
 
       <Extensions>
@@ -40,6 +43,14 @@
         <uap:LockScreen Notification="badge" BadgeLogo="Images\BadgeLogo.png"/>
       </uap:VisualElements>
     </Application>
+
+    <!--
+      Виджет Xbox Game Bar (GameBarWidget) вынесен в ОТДЕЛЬНЫЙ MSIX —
+      он собирается самим UWP-проектом MusicM.GameBarWidget (GenerateAppxPackageOnBuild).
+      Это необходимо, т.к. WinUI 3 и UWP-виджет не могут делить один resources.pri:
+      UWP-парсер подтягивал App.xaml основного приложения и падал на XamlControlsResources.
+      Виджет имеет собственный Package Identity FDW.MusicM.GameBarWidget.
+    -->
   </Applications>
 
   <Capabilities>

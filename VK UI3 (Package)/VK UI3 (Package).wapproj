@@ -162,6 +162,10 @@
       <PublishProfile>Properties\PublishProfiles\win10-$(Platform).pubxml</PublishProfile>
       <TrustLevel>Full</TrustLevel>
     </ProjectReference>
+    <!--
+      Виджет Xbox Game Bar вынесен в ОТДЕЛЬНЫЙ пакет MusicM.GameBarWidget.Package:
+      WinUI 3 (этот пакет) и UWP-виджет не могут делить один resources.pri.
+    -->
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0">

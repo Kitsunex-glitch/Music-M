@@ -62,6 +62,10 @@ namespace VK_UI3
         private FullScreenPlayerController _fullScreenController;
         private bool _isFullScreenPlayerActive;
 
+        /// <summary>Двусторонняя интеграция с виджетом Xbox Game Bar (может быть неактивна в Unpacked).</summary>
+        private GameBarIntegrationService _gameBarIntegration;
+        private bool _gameBarInitialized;
+
         private delegate IntPtr WinProc(HWND hWnd, uint Msg, WPARAM wParam, IntPtr lParam);
         private WinProc newWndProc = null;
         private IntPtr oldWndProc = IntPtr.Zero;
@@ -85,6 +89,11 @@ namespace VK_UI3
             InitializeUIComponents();
             InitializeNavigation();
             MediaPlayerService.Initialize(this);
+
+            // Интеграцию с Xbox Game Bar инициализируем ОТЛОЖЕННО — после того как
+            // окно полностью активировано (см. MainWindow_Activated). Запуск WinRT/AppService
+            // прямо в конструкторе окна приводит к падению XAML (0xC000027B).
+            _gameBarIntegration = new GameBarIntegrationService();
         }
 
         private void InitializeWindowProperties()
@@ -132,6 +141,17 @@ namespace VK_UI3
 
             if (isActive)
                 VK_UI3.Views.Tabs.TabShellRegistry.NotifyActivated(VK_UI3.Views.Tabs.TabShellRegistry.Main);
+
+            // Однократно инициализируем интеграцию с Xbox Game Bar после активации окна.
+            if (!_gameBarInitialized)
+            {
+                _gameBarInitialized = true;
+                this.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+                {
+                    try { await _gameBarIntegration.InitializeAsync(); }
+                    catch { /* интеграция не должна ронять приложение */ }
+                });
+            }
         }
 
         /// <summary>Главное окно закрывается — снимаем оболочку с регистрации.</summary>
@@ -393,6 +413,9 @@ namespace VK_UI3
         #region Window Management
         private void MainWindow_CloseRequested(object sender, WindowEventArgs args)
         {
+            // Освобождаем соединение с виджетом Game Bar.
+            try { _gameBarIntegration?.Dispose(); } catch { /* ignore */ }
+
             // Сохраняем открытые вкладки перед закрытием/скрытием, чтобы восстановить при запуске.
 
             // Диагностический лог BetterLyric пишет асинхронно (фоновый поток) —

@@ -1,0 +1,24 @@
+[
+  {
+    "Name": "Music M + GameBar Widget",
+    "Projects": [
+      {
+        "Path": "VK UI3 (Package)\\VK UI3 (Package).wapproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "MusicM.GameBarWidget\\MusicM.GameBarWidget.csproj",
+        "Action": "DoNotStart"
+      }
+    ]
+  },
+  {
+    "Name": "GameBar Widget (deploy only)",
+    "Projects": [
+      {
+        "Path": "MusicM.GameBarWidget\\MusicM.GameBarWidget.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

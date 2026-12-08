@@ -178,6 +178,11 @@
         <PackageReference Include="Refractored.MvvmHelpers" Version="1.6.2" />
         <PackageReference Include="sqlite-net-pcl" Version="1.9.172" />
         <PackageReference Include="System.Drawing.Common" Version="9.0.6" />
+        <!--
+          ACL для Named Pipe: нужен, чтобы UWP-виджет (AppContainer) мог
+          подключиться к каналу, созданному full-trust процессом основного приложения.
+        -->
+        <PackageReference Include="System.IO.Pipes.AccessControl" Version="5.0.0" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4022.49" />
         <PackageReference Include="WinUICommunity.Components" Version="6.9.0" />

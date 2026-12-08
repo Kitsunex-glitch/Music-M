@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Манифест ОТДЕЛЬНОГО пакета виджета Xbox Game Bar (Identity FDW.MusicM.GameBarWidget).
+  Собирается в собственный MSIX проектом MusicM.GameBarWidget.csproj
+  (GenerateAppxPackageOnBuild), независимо от основного приложения VK UI3.
+  Разделение пакетов обязательно: WinUI 3 и UWP не могут делить один resources.pri.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 rescap">
+
+  <Identity Name="FDW.MusicM.GameBarWidget" Publisher="CN=Music M" Version="0.3.6.0" />
+
+  <!--
+    UWP-проект (TargetPlatformIdentifier=UAP) требует элемент mp:PhoneIdentity.
+    Для desktop-виджета значения не используются, но элемент обязателен схемой.
+  -->
+  <mp:PhoneIdentity PhoneProductId="c8d2f45a-1b6e-4a9d-8f3c-2e5a7b9d1c40" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+
+  <Properties>
+    <DisplayName>Music M</DisplayName>
+    <PublisherDisplayName>FDW</PublisherDisplayName>
+    <Logo>Images\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!--
+      Официальный шаблон Xbox Game Bar SDK использует Windows.Universal
+      (каталог расширений Game Bar фильтрует пакеты без него).
+      mp:PhoneIdentity выше обязателен именно из-за Windows.Universal.
+    -->
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate" />
+  </Resources>
+
+  <Applications>
+    <!--
+      Id="App" — стандартный идентификатор точки входа для отдельного UWP-пакета
+      виджета (как в официальном шаблоне XboxGameBarWidget). Game Bar 7.x ожидает
+      именно "App".
+    -->
+    <Application Id="App"
+                 Executable="MusicM.GameBarWidget.exe"
+                 EntryPoint="MusicM.GameBarWidget.WidgetApp">
+      <uap:VisualElements
+        DisplayName="Music M Mini Control"
+        Description="Мини-управление плеером Music M в Game Bar"
+        BackgroundColor="transparent"
+        Square150x150Logo="Images\Square150x150Logo.png"
+        Square44x44Logo="Images\Square44x44Logo.png"
+        AppListEntry="none">
+      </uap:VisualElements>
+
+      <Extensions>
+        <!--
+          Регистрируем расширение под ДВУМЯ именами сразу:
+          - microsoft.gameBarUI        (классическое, из старых примеров SDK);
+          - microsoft.gameBarUIExtension (имя, которое ищет GameBar.exe 7.x).
+          Регистрация под обоими именами гарантирует, что Game Bar найдёт виджет
+          хотя бы по одному из них. Properties идентичны.
+        -->
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="microsoft.gameBarUI"
+                             Id="MusicMMiniWidgetId"
+                             DisplayName="Music M Mini Control"
+                             Description="Управление плеером Music M"
+                             PublicFolder="Public">
+            <uap3:Properties>
+              <!--
+                Официальная структура размеров Game Bar:
+                GameBarWidget > Window > Size (слой <Window> ОБЯЗАТЕЛЕН, без него
+                Game Bar игнорирует <Size> и применяет дефолт 300x300 -> виджет
+                выглядит маленьким). Задаёт размер окна виджета при первом показе.
+              -->
+              <GameBarWidget Type="Standard">
+                <Window>
+                  <Size>
+                    <Height>200</Height>
+                    <Width>360</Width>
+                    <MinHeight>200</MinHeight>
+                    <MinWidth>360</MinWidth>
+					  <MaxHeight>600</MaxHeight>
+					  <MaxWidth>800</MaxWidth>
+                  </Size>
+					<ResizeSupported>
+						<Horizontal>true</Horizontal>
+						<Vertical>true</Vertical>
+					</ResizeSupported>
+                </Window>
+              </GameBarWidget>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="microsoft.gameBarUIExtension"
+                             Id="MusicMMiniWidgetIdExt"
+                             DisplayName="Music M Mini Control"
+                             Description="Управление плеером Music M"
+                             PublicFolder="Public">
+            <uap3:Properties>
+              <GameBarWidget Type="Standard">
+                <Window>
+                  <Size>
+                    <Height>200</Height>
+                    <Width>360</Width>
+                    <MinHeight>200</MinHeight>
+                    <MinWidth>360</MinWidth>
+					  <MaxHeight>600</MaxHeight>
+					  <MaxWidth>800</MaxWidth>
+                  </Size>
+					<ResizeSupported>
+						<Horizontal>true</Horizontal>
+						<Vertical>true</Vertical>
+					</ResizeSupported>
+                </Window>
+              </GameBarWidget>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!--
+      ВАЖНО: НЕ используем rescap:runFullTrust. Виджеты Xbox Game Bar
+      (microsoft.gameBarUI) должны работать в песочнице AppContainer (Medium trust),
+      как чистые UWP-приложения. При наличии runFullTrust Game Bar ОТФИЛЬТРОВЫВАЕТ
+      пакет и не показывает виджет в списке Win+G.
+    -->
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>
