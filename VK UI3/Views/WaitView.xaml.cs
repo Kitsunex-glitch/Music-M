@@ -546,11 +546,47 @@ namespace VK_UI3.Views
                         frameSection.Navigate(typeof(SectionView), waitParameters.section, new DrillInNavigationTransitionInfo());
                     });
                 }
-                catch (Exception ex)
+                catch (VkNet.Exception.VkApiException ex) when (IsAccessDenied(ex))
                 {
-                    throw ex;
+                    // VK вернул «Access denied». VkNet мапит код 15 на CannotBlacklistYourselfException
+                    // (а также 500/201 и др. на *AccessDeniedException), но реальная причина —
+                    // у токена нет доступа к этому разделу. Показываем понятное сообщение
+                    // вместо «сырого» текста и указываем проблемный sectionID.
+                    throw new InvalidOperationException(
+                        $"Нет доступа к разделу «{sectionID}». " +
+                        "Возможно, он недоступен для вашего аккаунта или у токена нет нужных прав. " +
+                        $"Код ошибки VK: {ex.ErrorCode}.", ex);
                 }
+                // Прочие исключения пробрасываются как есть (без «throw ex», чтобы не портить стек).
             });
+        }
+
+        /// <summary>
+        /// Определяет, является ли исключение VkNet «отказом в доступе» к разделу.
+        /// <para>
+        /// Проверяем и по коду ошибки (15 — общий Access denied, 500 — PermissionDenied,
+        /// 201 — AudioAccessDenied), и по имени типа исключения (VkNet мапит один и тот же
+        /// ответ на разные типы — CannotBlacklistYourselfException, AccessDeniedException,
+        /// *AccessDeniedException), и по тексту «Access denied». Это надёжнее, чем только
+        /// код, потому что у VkApiMethodInvokeException свойство ErrorCode — «new» и при
+        /// обращении через базовый тип VkApiException может читаться как 0.
+        /// </para>
+        /// </summary>
+        private static bool IsAccessDenied(System.Exception ex)
+        {
+            if (ex is VkNet.Exception.VkApiMethodInvokeException methodEx)
+            {
+                if (methodEx.ErrorCode is 15 or 500 or 201)
+                    return true;
+            }
+
+            var typeName = ex.GetType().Name;
+            if (typeName.Contains("AccessDenied", StringComparison.OrdinalIgnoreCase)
+                || typeName.Contains("CannotBlacklistYourself", StringComparison.OrdinalIgnoreCase)
+                || typeName.Contains("PermissionDenied", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return ex.Message.Contains("Access denied", StringComparison.OrdinalIgnoreCase);
         }
 
         public void Dispose()

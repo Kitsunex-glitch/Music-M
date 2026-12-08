@@ -34,6 +34,14 @@ namespace VK_UI3.Views
         // Метод для установки сообщения об ошибке из исключения
         public void SetError(Exception ex)
         {
+            // Ожидаемые ошибки доступа (нет прав на раздел/аудио и т.п.) показываем
+            // коротко и без технического стека — пользователю он ничего не даёт.
+            if (IsAccessError(ex))
+            {
+                ErrorDetailsText.Text = ex.Message;
+                return;
+            }
+
             string errorText = $"❌ Сообщение: {ex.Message}\n\n";
 
             // 📌 ПОЛНЫЙ стек вызовов (включая асинхронный)
@@ -64,6 +72,32 @@ namespace VK_UI3.Views
             }
 
             ErrorDetailsText.Text = errorText;
+        }
+
+        /// <summary>
+        /// Определяет, является ли ошибка ожидаемой «ошибкой доступа» (нет прав на раздел,
+        /// аудио и т.п.), которую нужно показать коротко и без технического стека.
+        /// </summary>
+        private static bool IsAccessError(Exception ex)
+        {
+            // Наши обёртки из WaitView.loadSection помечены этим префиксом.
+            if (ex is InvalidOperationException && ex.Message.StartsWith("Нет доступа к разделу", StringComparison.Ordinal))
+                return true;
+
+            // Прямые исключения доступа VkNet (если до обёртки дело не дошло).
+            if (ex is VkNet.Exception.VkApiMethodInvokeException apiEx)
+            {
+                if (apiEx.ErrorCode is 15 or 500 or 201)
+                    return true;
+            }
+
+            var typeName = ex.GetType().Name;
+            if (typeName.Contains("AccessDenied", StringComparison.OrdinalIgnoreCase)
+                || typeName.Contains("CannotBlacklistYourself", StringComparison.OrdinalIgnoreCase)
+                || typeName.Contains("PermissionDenied", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return ex.Message.Contains("Access denied", StringComparison.OrdinalIgnoreCase);
         }
 
         // Метод для получения ПОЛНОГО стека вызовов

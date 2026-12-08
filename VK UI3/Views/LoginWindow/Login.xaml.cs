@@ -75,6 +75,13 @@ namespace VK_UI3.Views.LoginWindow
         /// пользователь мог навсегда остаться на странице ожидания.
         /// </para>
         /// </summary>
+        /// <summary>
+        /// Максимальное время ожидания ответа при входе. Если за это время ни успешная
+        /// навигация в приложение, ни сообщение об ошибке не произошли, пользователь
+        /// принудительно возвращается на страницу входа — иначе он зависнет на waitPage.
+        /// </summary>
+        private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(60);
+
         private void StartLogin()
         {
             loginInvike();
@@ -105,8 +112,81 @@ namespace VK_UI3.Views.LoginWindow
             catch { }
 
             // LoginAsync сам сообщает об ошибке через GoBack(ArgSender) — результат не наблюдаем,
-            // но исключения внутри него обработаны.
-            _ = new VKAuth(this).LoginAsync(LoginTextBox.Text);
+            // но исключения внутри него обработаны. Страховочный таймаут не даёт окну
+            // навсегда остаться на странице ожидания, если фоновый поток «завис».
+            RunLoginWithTimeout(new VKAuth(this).LoginAsync(LoginTextBox.Text));
+        }
+
+        /// <summary>
+        /// Запускает операцию входа и подстраховывает её таймаутом: если ни успех
+        /// (переход в приложение), ни ошибка (возврат на вход) не произошли за
+        /// <see cref="LoginTimeout"/>, а пользователь всё ещё на waitPage — возвращаем его.
+        /// </summary>
+        private async void RunLoginWithTimeout(Task loginTask, bool tokenLogin = false)
+        {
+            try
+            {
+                var completed = await Task.WhenAny(loginTask, Task.Delay(LoginTimeout));
+
+                if (completed == loginTask)
+                {
+                    // Ошибки уже обработаны внутри LoginAsync (FailToLogin).
+                    // await нужен, чтобы не потерять возможное необработанное исключение.
+                    try { await loginTask; }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[Login] LoginAsync завершился с ошибкой: {ex.Message}");
+                        FailLoginFromUi(ex.Message, tokenLogin);
+                    }
+                    return;
+                }
+
+                // Таймаут истёк, а вход не завершился — возможно, фоновый поток завис.
+                if (Frame?.Content is waitPage)
+                {
+                    System.Diagnostics.Debug.WriteLine("[Login] Таймаут ожидания входа — возврат на страницу входа.");
+                    FailLoginFromUi("Превышено время ожидания ответа. Проверьте подключение и попробуйте снова.", tokenLogin);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Login] Ошибка в RunLoginWithTimeout: {ex.Message}");
+                FailLoginFromUi(ex.Message, tokenLogin);
+            }
+        }
+
+        /// <summary>
+        /// Гарантированно возвращает пользователя со страницы ожидания на форму входа
+        /// с текстом ошибки, если он всё ещё на ней.
+        /// </summary>
+        private void FailLoginFromUi(string? message, bool tokenLogin = false)
+        {
+            var errorText = message ?? "Не удалось выполнить вход";
+
+            try
+            {
+                if (Frame?.Content is waitPage && Frame is ExtendFrame extendFrame && extendFrame.CanGoBack)
+                {
+                    extendFrame.GoBack(new ArgSender { ErrorText = errorText });
+
+                    if (tokenLogin)
+                        DispatcherQueue.TryEnqueue(() => ShowTokenLoginError(errorText));
+                    return;
+                }
+
+                // Пользователь уже не на waitPage — ничего делать не нужно.
+                if (Frame?.Content is not waitPage)
+                    return;
+
+                // Страховочный путь: waitPage есть, но вернуться назад нельзя — открываем вход.
+                Frame.Navigate(typeof(Login));
+                if (tokenLogin)
+                    DispatcherQueue.TryEnqueue(() => ShowTokenLoginError(errorText));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Login] Не удалось вернуться на страницу входа: {ex.Message}");
+            }
         }
 
         public Task<string> InputTextDialogAsyncCapthca(Uri imageUrl)
@@ -345,7 +425,7 @@ namespace VK_UI3.Views.LoginWindow
                 flyout.Hide();
 
             Frame.Navigate(typeof(waitPage), this, new DrillInNavigationTransitionInfo());
-            _ = new VKAuth(this).LoginWithTokenAsync(token);
+            RunLoginWithTimeout(new VKAuth(this).LoginWithTokenAsync(token), tokenLogin: true);
         }
 
         private static bool TryValidateToken(string token, out string error)

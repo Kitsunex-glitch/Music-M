@@ -479,9 +479,66 @@ namespace VK_UI3.VKs
             _codeTask = new();
 
             Vk2FaCanUsePassword = false;
-            //   OpenPage(AccountsWindowPage.Vk2Fa);
+
+            // Раньше здесь только создавался _codeTask, но UI не переключался на страницу
+            // ввода кода. Пользователь оставался на waitPage, не мог ввести код,
+            // _codeTask.Task никогда не завершался — и AuthorizeAsync висел вечно.
+            // Теперь всегда открываем страницу ввода кода (если ещё не на ней).
+            OpenOtpPage();
 
             return new(_codeTask.Task);
+        }
+
+        /// <summary>
+        /// Открывает страницу ввода кода 2FA на UI-потоке, если она ещё не открыта.
+        /// <para>
+        /// Вызывается из фонового потока VkNet, поэтому навигация выполняется
+        /// через <see cref="DispatcherQueue"/>. Без этого метода <c>_codeTask.Task</c>
+        /// не завершится и авторизация зависнет навсегда.
+        /// </para>
+        /// </summary>
+        private void OpenOtpPage()
+        {
+            try
+            {
+                if (Vk2FaResponse is null)
+                    return;
+
+                var response = Vk2FaResponse;
+
+                login?.DispatcherQueue.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        // Если пользователь уже на странице ввода кода — повторно не навигируем.
+                        if (login?.Frame?.Content is OtpCode)
+                            return;
+
+                        var otpCodee = new OtpCode
+                        {
+                            Info = response.Phone,
+                            loginWay = response.ValidationType,
+                            HasAnotherVerificationMethods = HasAnotherVerificationMethods,
+                            CodeLength = response.CodeLength,
+                            vk = this
+                        };
+
+                        _ = login.Frame.Navigate(typeof(OtpCode), otpCodee,
+                            new DrillInNavigationTransitionInfo());
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine(
+                            $"[VKAuth] Не удалось открыть страницу ввода кода: {ex.Message}");
+                        FailToLogin("Не удалось открыть страницу ввода кода. Попробуйте войти снова.");
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[VKAuth] Ошибка OpenOtpPage: {ex.Message}");
+                FailToLogin("Не удалось открыть страницу ввода кода. Попробуйте войти снова.");
+            }
         }
 
         public async Task AuthAsync(string? password)
@@ -716,6 +773,19 @@ namespace VK_UI3.VKs
         {
             if (string.IsNullOrEmpty(arg) || !int.TryParse(arg, out _) || arg.Length < Vk2FaResponse?.CodeLength)
                 return;
+
+            // Если код запрошен самим VkNet (через ActionRequestedAsync), то ожидающий
+            // _codeTask нужно завершить в первую очередь. Иначе, когда _grantType совпадёт
+            // с PhoneConfirmationSid, код уйдёт в ecosystem-ветку, _codeTask останется
+            // незавершённым и AuthorizeAsync зависнет навсегда.
+            if (_codeTask is not null)
+            {
+                var pending = _codeTask;
+                _codeTask = null;
+                pending.TrySetResult(arg);
+                return;
+            }
+
             _ = login.Frame.Navigate(typeof(waitPage), null, new DrillInNavigationTransitionInfo());
             if (_grantType == AndroidGrantType.PhoneConfirmationSid)
             {
@@ -765,13 +835,6 @@ namespace VK_UI3.VKs
                 {
 
                 }
-            }
-
-            if (_codeTask is not null)
-            {
-                _codeTask.SetResult(arg);
-                _codeTask = null;
-                return;
             }
 
             //      _snackbarService.Show("Ошибка", $"Отправка кода с типом {_grantType} не реализована!");

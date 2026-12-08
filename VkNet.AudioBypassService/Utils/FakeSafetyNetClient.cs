@@ -19,6 +19,11 @@ namespace VkNet.AudioBypassService.Utils
         private const int MaxRetryAttempts = 3;
         private const int RetryDelayMs = 1000;
 
+        // Общий бюджет времени на одну операцию CheckIn/Register с учётом всех попыток.
+        // Раньше при недоступности Google (например, без VPN) каждая попытка висела
+        // до 30 секунд, и вход «зависал» на неопределённое время.
+        private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(15);
+
         private readonly HttpClient _httpClient;
 
         public FakeSafetyNetClient()
@@ -50,8 +55,15 @@ namespace VkNet.AudioBypassService.Utils
 
         public async Task<AndroidCheckinResponse> CheckIn(int retryCount = MaxRetryAttempts)
         {
+            // Общий бюджет времени на все попытки — защита от «вечного» ожидания Google.
+            using var timeoutCts = new CancellationTokenSource(OperationTimeout);
+            System.Exception lastError = null;
+
             for (int attempt = 1; attempt <= retryCount; attempt++)
             {
+                if (timeoutCts.IsCancellationRequested)
+                    break;
+
                 try
                 {
                     var androidRequest = new AndroidCheckinRequest
@@ -78,31 +90,54 @@ namespace VkNet.AudioBypassService.Utils
                         var content = new ByteArrayContent(requestStream.ToArray());
                         content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/x-protobuffer");
 
-                        var response = await _httpClient.PostAsync("https://android.clients.google.com/checkin", content)
+                        var response = await _httpClient
+                            .PostAsync("https://android.clients.google.com/checkin", content, timeoutCts.Token)
                             .ConfigureAwait(false);
 
                         response.EnsureSuccessStatusCode();
 
-                        using (var responseStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var responseStream = await response.Content.ReadAsStreamAsync(timeoutCts.Token).ConfigureAwait(false))
                         {
                             return Serializer.Deserialize<AndroidCheckinResponse>(responseStream);
                         }
                     }
                 }
-                catch (HttpRequestException ex) when (attempt < retryCount)
+                catch (System.Exception ex) when (ex is not OperationCanceledException || !timeoutCts.IsCancellationRequested)
                 {
-                    await Task.Delay(RetryDelayMs * attempt).ConfigureAwait(false);
-                    continue;
+                    // Раньше перехватывался только HttpRequestException и только до последней
+                    // попытки. Из-за этого таймауты (TaskCanceledException) не ловились вовсе,
+                    // а на последней попытке исключение пролетало мимо информативного сообщения.
+                    lastError = ex;
+
+                    if (attempt < retryCount)
+                    {
+                        try
+                        {
+                            await Task.Delay(RetryDelayMs * attempt, timeoutCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+                    }
                 }
             }
 
-            throw new ApplicationException($"CheckIn failed after {retryCount} attempts");
+            throw new ApplicationException(
+                $"CheckIn failed after {retryCount} attempts (timeout {OperationTimeout.TotalSeconds:0}s)", lastError);
         }
 
         public async Task<string> Register(AndroidCheckinResponse credentials, int retryCount = MaxRetryAttempts)
         {
+            // Общий бюджет времени на все попытки — защита от «вечного» ожидания Google.
+            using var timeoutCts = new CancellationTokenSource(OperationTimeout);
+            System.Exception lastError = null;
+
             for (int attempt = 1; attempt <= retryCount; attempt++)
             {
+                if (timeoutCts.IsCancellationRequested)
+                    break;
+
                 try
                 {
                     var requestParams = GetRegisterRequestParams(RandomString.Generate(22), credentials.AndroidId.ToString());
@@ -113,20 +148,32 @@ namespace VkNet.AudioBypassService.Utils
                         httpRequestMessage.Content = content;
                         httpRequestMessage.Headers.TryAddWithoutValidation("Authorization", $"AidLogin {credentials.AndroidId}:{credentials.SecurityToken}");
 
-                        var response = await _httpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
+                        var response = await _httpClient.SendAsync(httpRequestMessage, timeoutCts.Token).ConfigureAwait(false);
                         response.EnsureSuccessStatusCode();
 
-                        return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        return await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
                     }
                 }
-                catch (HttpRequestException ex) when (attempt < retryCount)
+                catch (System.Exception ex) when (ex is not OperationCanceledException || !timeoutCts.IsCancellationRequested)
                 {
-                    await Task.Delay(RetryDelayMs * attempt).ConfigureAwait(false);
-                    continue;
+                    lastError = ex;
+
+                    if (attempt < retryCount)
+                    {
+                        try
+                        {
+                            await Task.Delay(RetryDelayMs * attempt, timeoutCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+                    }
                 }
             }
 
-            throw new ApplicationException($"Register failed after {retryCount} attempts");
+            throw new ApplicationException(
+                $"Register failed after {retryCount} attempts (timeout {OperationTimeout.TotalSeconds:0}s)", lastError);
         }
 
         private Dictionary<string, string> GetRegisterRequestParams(string appId, string device)

@@ -233,7 +233,14 @@ internal abstract class VkAndroidAuthorizationBase : IAuthorizationFlow
 
         var response = await _safetyNetClient.Register(checkIn);
 
-        deviceId = $"{checkIn.AndroidId}:{response.Split('=')[1]}";
+        // Ответ Google имеет вид "token=<value>". Раньше Split('=')[1] падал с
+        // IndexOutOfRangeException при любом неожиданном формате ответа.
+        var parts = response?.Split('=');
+        if (parts is null || parts.Length < 2)
+            throw new ApplicationException(
+                $"Некорректный ответ регистрации устройства Google: \"{response}\"");
+
+        deviceId = $"{checkIn.AndroidId}:{parts[1]}";
         
         await _deviceIdStore.SetDeviceIdAsync(deviceId);
 
