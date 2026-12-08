@@ -32,6 +32,16 @@ namespace VK_UI3.DownloadTrack
         public EventHandler OnTrackDownloaded;
         public void TrackDownloaded() { OnTrackDownloaded?.Invoke(this, EventArgs.Empty); }
 
+        /// <summary>Прогресс скачивания текущего трека в процентах (0–100).</summary>
+        public int currentTrackPercent = 0;
+
+        /// <summary>Название текущего скачиваемого трека (для UI).</summary>
+        public string currentTrackName = "";
+
+        /// <summary>Событие изменения прогресса текущего трека.</summary>
+        public EventHandler onTrackProgressUpdate;
+        public void TrackProgressUpdate() { onTrackProgressUpdate?.Invoke(this, EventArgs.Empty); }
+
 
 
         public EventHandler onStatusUpdate;
@@ -155,8 +165,17 @@ namespace VK_UI3.DownloadTrack
                         }
 
                         string input = downloadSource.Url.ToString();
+
+                        // Формат (кодек) скачивания из настроек.
+                        var selectedFormat = Models.DownloadFormatHelper.GetSelected();
+                        var formatInfo = Models.DownloadFormatHelper.GetInfo(selectedFormat);
+
+                        // Расширение зависит от формата и (для режима «как в источнике»)
+                        // от типа исходного потока, чтобы файл соответствовал кодеку.
+                        var extension = Models.DownloadFormatHelper.GetExtension(selectedFormat, downloadSource.StreamType);
+
                         var invalidChars = Path.GetInvalidFileNameChars();
-                        var titl = $"{a.Artist} - {a.Title}.mp3";
+                        var titl = $"{a.Artist} - {a.Title}.{extension}";
                         titl = new string(titl.Where(ch => !invalidChars.Contains(ch)).ToArray());
                         string output = Path.Combine(location, titl);
 
@@ -167,7 +186,7 @@ namespace VK_UI3.DownloadTrack
                             continue;
                         }
 
-                        var titlTemp = $"{a.OwnerId}_{a.Id}.mp3";
+                        var titlTemp = $"{a.OwnerId}_{a.Id}.{extension}";
                         string outputTemp = Path.Combine(location, titlTemp);
                         if (File.Exists(outputTemp))
                         {
@@ -175,11 +194,47 @@ namespace VK_UI3.DownloadTrack
                         }
                         if (!Directory.Exists(location)) Directory.CreateDirectory(location);
 
-                        // Используем FFmpeg.Autogen для загрузки и конвертации
-                        await FFMediaToolkit.FFmpegLoader.DownloadAndConvertWithFFmpegAutogen(input, outputTemp);
+                        // Собираем опции перекодирования: кодек из настроек + сетевые настройки FFMPEG.
+                        var encodeOptions = new FFMediaToolkit.FFmpegLoader.AudioEncodeOptions
+                        {
+                            EncoderName = formatInfo.EncoderName,
+                            BitrateKbps = formatInfo.DefaultBitrateKbps,
+                            ContainerFormat = formatInfo.ContainerFormat,
+                            NetworkOptions = BuildDownloadNetworkOptions()
+                        };
+
+                        // Обновляем название текущего трека и сбрасываем прогресс.
+                        currentTrackName = $"{a.Artist} - {a.Title}";
+                        currentTrackPercent = 0;
+                        dispatcherQueue.TryEnqueue(() => TrackProgressUpdate());
+
+                        // Прогресс обработки трека (0.0–1.0) -> проценты для UI.
+                        var trackProgress = new Progress<double>(fraction =>
+                        {
+                            int percent = (int)Math.Round(fraction * 100);
+                            if (percent != currentTrackPercent)
+                            {
+                                currentTrackPercent = percent;
+                                dispatcherQueue.TryEnqueue(() => TrackProgressUpdate());
+                            }
+                        });
+
+                        // Используем FFmpeg.Autogen для загрузки и конвертации.
+                        // Передаём токен отмены, чтобы «Отмена» прерывала текущий трек сразу.
+                        await FFMediaToolkit.FFmpegLoader.DownloadAndConvertWithFFmpegAutogen(input, outputTemp, encodeOptions, trackProgress, cts.Token);
+
+                        // Если во время конвертации пришла отмена — не сохраняем файл.
+                        if (cts.Token.IsCancellationRequested)
+                        {
+                            TryDeleteFile(outputTemp);
+                            break;
+                        }
 
                         MakeTags(outputTemp, a);
                         File.Move(outputTemp, output);
+
+                        currentTrackPercent = 100;
+                        dispatcherQueue.TryEnqueue(() => TrackProgressUpdate());
 
                         downloaded++;
 
@@ -206,6 +261,11 @@ namespace VK_UI3.DownloadTrack
                             EndAllDownload();
                     });
                 }
+                catch (OperationCanceledException)
+                {
+                    // Отмена пользователем — не ошибка, просто прекращаем задачу.
+                    System.Diagnostics.Debug.WriteLine("[PlayListDownload] Download cancelled by user");
+                }
                 catch (Exception ex)
                 {
                     this.error = true;
@@ -215,6 +275,22 @@ namespace VK_UI3.DownloadTrack
                     });
                 }
             }, cts.Token);
+        }
+
+        /// <summary>
+        /// Удаляет файл, игнорируя ошибки (например, если он ещё занят FFmpeg).
+        /// </summary>
+        private static void TryDeleteFile(string filePath)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                    File.Delete(filePath);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[PlayListDownload] Failed to delete temp file '{filePath}': {ex.Message}");
+            }
         }
 
         
@@ -238,6 +314,24 @@ namespace VK_UI3.DownloadTrack
         }
 
 
+
+        /// <summary>
+        /// Собирает сетевые опции демуксера FFmpeg для скачивания из раздела
+        /// «Настройки FFMPEG» (единый источник настроек с воспроизведением).
+        /// </summary>
+        private static Dictionary<string, string> BuildDownloadNetworkOptions()
+        {
+            try
+            {
+                var settings = Services.FfmpegSettingsManager.GetSettingsDictionary();
+                return new Dictionary<string, string>(settings);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[PlayListDownload] Failed to read FFmpeg settings: {ex.Message}");
+                return null;
+            }
+        }
 
         public string MakeTags(string filePath, Audio audio)
         {
@@ -263,7 +357,9 @@ namespace VK_UI3.DownloadTrack
 
                 audioFile.Save();
 
-                string newFileName = $"{audio.Artist} - {audio.Title}.mp3";
+                // Сохраняем фактическое расширение файла (mp3/m4a/flac).
+                string extension = Path.GetExtension(filePath);
+                string newFileName = $"{audio.Artist} - {audio.Title}{extension}";
                 string folderPath = Path.GetDirectoryName(filePath);
                 string newFilePath = System.IO.Path.Combine(folderPath, newFileName);
 

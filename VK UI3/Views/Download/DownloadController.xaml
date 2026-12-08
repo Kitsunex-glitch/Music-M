@@ -32,6 +32,12 @@
                     Grid.Column="0"
                     Text="" />
                 <TextBlock x:Name="pathText" Opacity="0.5" />
+                <TextBlock
+                    x:Name="trackProgressText"
+                    FontSize="12"
+                    Opacity="0.7"
+                    Text=""
+                    TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <TextBlock
                 x:Name="dx"

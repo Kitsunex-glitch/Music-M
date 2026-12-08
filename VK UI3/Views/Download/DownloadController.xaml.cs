@@ -33,6 +33,7 @@ namespace VK_UI3.Views.Download
             {
                 playListDownload.OnTrackDownloaded -= (OnTrackDownloaded_Event);
                 playListDownload.onStatusUpdate -= (OnTrackDownloaded_Event);
+                playListDownload.onTrackProgressUpdate -= (OnTrackProgressUpdate_Event);
 
             }
         }
@@ -53,6 +54,7 @@ namespace VK_UI3.Views.Download
             {
                 playListDownload.OnTrackDownloaded -= (OnTrackDownloaded_Event);
                 playListDownload.onStatusUpdate -= (OnTrackDownloaded_Event);
+                playListDownload.onTrackProgressUpdate -= (OnTrackProgressUpdate_Event);
             }
             playListDownload = (DataContext as PlayListDownload);
             if (playListDownload?.iVKGetAudio == null)
@@ -67,6 +69,7 @@ namespace VK_UI3.Views.Download
 
             playListDownload.OnTrackDownloaded += (OnTrackDownloaded_Event);
             playListDownload.onStatusUpdate += (OnTrackDownloaded_Event);
+            playListDownload.onTrackProgressUpdate += (OnTrackProgressUpdate_Event);
 
             string original = playListDownload.path;
             if (original.Length > 20)
@@ -80,6 +83,32 @@ namespace VK_UI3.Views.Download
         private void OnTrackDownloaded_Event(object sender, EventArgs e)
         {
             updateUI();
+        }
+
+        private void OnTrackProgressUpdate_Event(object sender, EventArgs e)
+        {
+            updateTrackProgressUI();
+        }
+
+        private void updateTrackProgressUI()
+        {
+            this.DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    if (playListDownload == null || trackProgressText == null)
+                        return;
+
+                    if (string.IsNullOrEmpty(playListDownload.currentTrackName))
+                    {
+                        trackProgressText.Text = "";
+                        return;
+                    }
+
+                    trackProgressText.Text = $"{playListDownload.currentTrackName} — {playListDownload.currentTrackPercent}%";
+                }
+                catch { }
+            });
         }
 
         private void updateUI()
@@ -162,9 +191,53 @@ namespace VK_UI3.Views.Download
             }
         }
 
+        private Flyout cancelConfirmFlyout;
+
         private void Cancel_clicked(object sender, RoutedEventArgs e)
         {
-            playListDownload.Cancel();
+            if (playListDownload == null)
+                return;
+
+            // Показываем всплывающее подтверждение отмены загрузки.
+            cancelConfirmFlyout ??= BuildCancelConfirmFlyout();
+
+            if (sender is FrameworkElement target)
+                cancelConfirmFlyout.ShowAt(target);
+        }
+
+        private Flyout BuildCancelConfirmFlyout()
+        {
+            var textBlock = new TextBlock
+            {
+                Text = "Отменить загрузку этого плейлиста? Текущий трек будет остановлен сразу.",
+                MaxWidth = 300,
+                TextWrapping = TextWrapping.Wrap
+            };
+
+            AutomationProperties.SetName(textBlock, "Подтверждение отмены загрузки");
+            AutomationProperties.SetHelpText(textBlock, "Отменить загрузку этого плейлиста? Текущий трек будет остановлен сразу.");
+
+            var panel = new StackPanel();
+            panel.Children.Add(textBlock);
+
+            var confirmButton = new Button
+            {
+                Margin = new Thickness(0, 15, 0, 0),
+                Content = "Да, отменить"
+            };
+
+            AutomationProperties.SetName(confirmButton, "Подтвердить отмену загрузки");
+            AutomationProperties.SetHelpText(confirmButton, "Подтверждает отмену загрузки плейлиста и немедленно останавливает текущий трек.");
+
+            confirmButton.Click += (s, args) =>
+            {
+                cancelConfirmFlyout?.Hide();
+                playListDownload?.Cancel();
+            };
+
+            panel.Children.Add(confirmButton);
+
+            return new Flyout { Content = panel };
         }
 
         private void PlayPause_clicked(object sender, RoutedEventArgs e)

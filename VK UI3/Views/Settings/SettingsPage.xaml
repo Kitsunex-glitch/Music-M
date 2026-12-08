@@ -160,6 +160,9 @@
                         VerticalAlignment="Stretch"
                         Spacing="8">
                         <Border>
+                            <local:DownloadFormatSetting AutomationProperties.HelpText="Выбор кодека для скачиваемых треков: MP3, AAC (M4A), FLAC или как в источнике" AutomationProperties.Name="Формат скачиваемых треков" />
+                        </Border>
+                        <Border>
                             <local:DownloadAllSetting AutomationProperties.HelpText="Автоматически запускает параллельное скачивание всех плейлистов" AutomationProperties.Name="Запускать параллельное скачивание автоматически" />
                         </Border>
                         <Border>
