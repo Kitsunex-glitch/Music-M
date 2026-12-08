@@ -70,11 +70,25 @@
                                                 <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
 
-                                            <!--  Ключ настройки  -->
-                                            <TextBlock
-                                                VerticalAlignment="Center"
-                                                FontWeight="SemiBold"
-                                                Text="{x:Bind Key}" />
+                                            <!--  Ключ настройки и тип значения  -->
+                                            <StackPanel
+                                                Orientation="Horizontal"
+                                                Spacing="8">
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    FontWeight="SemiBold"
+                                                    Text="{x:Bind Key}" />
+                                                <Border
+                                                    Padding="6,2"
+                                                    VerticalAlignment="Center"
+                                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                    CornerRadius="4">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{x:Bind TypeDisplayName}" />
+                                                </Border>
+                                            </StackPanel>
 
                                             <!--  Описание  -->
                                             <TextBlock
@@ -174,11 +188,12 @@
                 </Grid>
             </Grid>
 
-            <StackPanel Orientation="Horizontal">
+            <StackPanel
+                Orientation="Horizontal"
+                Spacing="8">
                 <!--  Кнопка сброса  -->
                 <Button
                     x:Name="ResetButton"
-                    Margin="12,0,12,0"
                     Click="ResetToDefaults_Click"
                     Content="Сбросить к стандартным"
                     Style="{StaticResource DefaultButtonStyle}"
@@ -186,11 +201,38 @@
                 <!--  Кнопка сохранения  -->
                 <Button
                     x:Name="SaveButton"
-                    Margin="10,0,0,0"
                     Click="SaveAllSettings_Click"
                     Content="Сохранить все"
                     Style="{StaticResource AccentButtonStyle}"
                     ToolTipService.ToolTip="Сохранить все изменения" />
+                <!--  Кнопка копирования в буфер обмена  -->
+                <Button
+                    x:Name="CopyButton"
+                    Click="CopyToClipboard_Click"
+                    Style="{StaticResource DefaultButtonStyle}"
+                    ToolTipService.ToolTip="Скопировать все настройки в буфер обмена в формате key=value">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="14"
+                            Glyph="&#xE8C8;" />
+                        <TextBlock VerticalAlignment="Center" Text="Копировать в буфер" />
+                    </StackPanel>
+                </Button>
+                <!--  Кнопка применения из буфера обмена  -->
+                <Button
+                    x:Name="PasteButton"
+                    Click="ApplyFromClipboard_Click"
+                    Style="{StaticResource DefaultButtonStyle}"
+                    ToolTipService.ToolTip="Применить настройки из буфера обмена (формат key=value, по одной на строку)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="14"
+                            Glyph="&#xE77F;" />
+                        <TextBlock VerticalAlignment="Center" Text="Применить из буфера" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
 
             <!--  Информационное сообщение  -->

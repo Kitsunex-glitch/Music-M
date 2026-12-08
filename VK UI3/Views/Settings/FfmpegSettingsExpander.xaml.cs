@@ -136,6 +136,7 @@ namespace VK_UI3.Views.Settings
                             Category = item.Category,
                             IsCustom = item.IsCustom,
                             Description = item.Description,
+                            Type = item.Type,
                         })
                     )
                 })
@@ -190,6 +191,111 @@ namespace VK_UI3.Views.Settings
             finally
             {
                 SaveButton.IsEnabled = true;
+            }
+        }
+
+        private async void CopyToClipboard_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                CopyButton.IsEnabled = false;
+
+                // Собираем актуальные настройки из UI (учитывая несохраненные правки).
+                var allSettings = SettingsByCategory
+                    .SelectMany(g => g.Settings)
+                    .ToList();
+
+                var text = FfmpegSettingsManager.ExportToText(allSettings);
+
+                var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dataPackage.SetText(text);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dataPackage);
+
+                await ShowMessageAsync($"Скопировано настроек: {allSettings.Count}", "Буфер обмена");
+            }
+            catch (Exception ex)
+            {
+                await ShowMessageAsync($"Ошибка копирования в буфер обмена: {ex.Message}", "Ошибка");
+                System.Diagnostics.Debug.WriteLine($"[FfmpegSettingsExpander] Copy error: {ex}");
+            }
+            finally
+            {
+                CopyButton.IsEnabled = true;
+            }
+        }
+
+        private async void ApplyFromClipboard_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                PasteButton.IsEnabled = false;
+
+                var dataPackageView = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+                if (!dataPackageView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                {
+                    await ShowMessageAsync("В буфере обмена нет текста", "Ошибка");
+                    return;
+                }
+
+                var text = await dataPackageView.GetTextAsync();
+
+                var import = FfmpegSettingsManager.ParseFromText(text);
+
+                if (!import.HasSettings && !import.HasErrors)
+                {
+                    await ShowMessageAsync("В буфере обмена нет настроек для применения", "Ошибка");
+                    return;
+                }
+
+                if (import.HasErrors)
+                {
+                    var errorText = string.Join(Environment.NewLine, import.Errors.Take(10));
+                    if (import.Errors.Count > 10)
+                        errorText += $"{Environment.NewLine}... и ещё {import.Errors.Count - 10}";
+
+                    var dialog = new ContentDialog
+                    {
+                        Title = "Найдены некорректные настройки",
+                        Content = $"Будут применены только корректные настройки ({import.Settings.Count}).{Environment.NewLine}{Environment.NewLine}Ошибки:{Environment.NewLine}{errorText}",
+                        PrimaryButtonText = "Продолжить",
+                        CloseButtonText = "Отмена",
+                        XamlRoot = this.XamlRoot
+                    };
+
+                    var result = await dialog.ShowAsync();
+                    if (result != ContentDialogResult.Primary)
+                        return;
+                }
+
+                // Применяем к БД в фоне.
+                var applied = await Task.Run(() => FfmpegSettingsManager.ApplyImportedSettings(import.Settings));
+
+                // Обновляем UI: перезагружаем настройки из хранилища.
+                var settings = await Task.Run(() => FfmpegSettingsManager.LoadAllSettings(forceReload: true));
+
+                await this.DispatcherQueue.EnqueueAsync(() =>
+                {
+                    var grouped = GroupSettings(settings);
+
+                    SettingsByCategory.Clear();
+                    foreach (var group in grouped)
+                    {
+                        SettingsByCategory.Add(group);
+                    }
+
+                    BuildCategoryLookup();
+                });
+
+                await ShowMessageAsync($"Применено настроек: {applied}", "Буфер обмена");
+            }
+            catch (Exception ex)
+            {
+                await ShowMessageAsync($"Ошибка применения из буфера обмена: {ex.Message}", "Ошибка");
+                System.Diagnostics.Debug.WriteLine($"[FfmpegSettingsExpander] Paste error: {ex}");
+            }
+            finally
+            {
+                PasteButton.IsEnabled = true;
             }
         }
 
@@ -271,6 +377,21 @@ namespace VK_UI3.Views.Settings
                 return;
             }
 
+            // Проверяем, не совпадает ли ключ со стандартной настройкой
+            if (FfmpegSettingsManager.DefaultSettings.ContainsKey(key))
+            {
+                await ShowMessageAsync($"Настройка '{key}' уже существует как стандартная. Отредактируйте ее значение в списке.", "Ошибка");
+                return;
+            }
+
+            // Валидируем значение до сохранения
+            if (!FfmpegSettingsManager.ValidateSettingValue(key, value))
+            {
+                var type = FfmpegSettingItem.GetTypeForKey(key, isCustom: true);
+                await ShowMessageAsync($"Некорректное значение для настройки '{key}': {value}. Ожидаемый тип: {FfmpegSettingItem.GetTypeDisplayName(type)}", "Ошибка");
+                return;
+            }
+
             try
             {
                 AddButton.IsEnabled = false;
@@ -282,7 +403,7 @@ namespace VK_UI3.Views.Settings
                     Value = value,
                     Category = "Пользовательские",
                     IsCustom = true,
-                    Description = "Пользовательская настройка"
+                    Description = FfmpegSettingItem.GetDefaultDescription(key)
                 };
 
                 // Сохраняем в фоне

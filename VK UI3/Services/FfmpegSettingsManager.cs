@@ -11,25 +11,16 @@ namespace VK_UI3.Services
         private const string SettingsPrefix = "ffmpeg_";
         private static Dictionary<string, FfmpegSettingItem> _cachedSettings;
 
-        public static Dictionary<string, string> DefaultSettings { get; } = new Dictionary<string, string>
-        {
-            ["http_persistent"] = "false",
-            ["reconnect"] = "1",
-            ["reconnect_streamed"] = "1",
-            ["reconnect_on_network_error"] = "1",
-            ["reconnect_delay_max"] = "5",
-            ["reconnect_on_http_error"] = "4xx,5xx",
-            ["stimeout"] = "10000000",
-            ["timeout"] = "10000000",
-            ["rw_timeout"] = "10000000",
-            ["avioflags"] = "direct",
-            ["multiple_requests"] = "1",
-            ["buffer_size"] = "1024000",
-            ["max_delay"] = "500000",
-            ["fflags"] = "+nobuffer+fastseek",
-            ["http_proxy"] = "",
-            ["user_agent"] = "MusicM Player"
-        };
+        /// <summary>
+        /// Стандартные значения настроек FFMPEG. Формируется из единого реестра
+        /// <see cref="FfmpegSettingItem.Registry"/>, чтобы значения по умолчанию,
+        /// описания и типы всегда совпадали.
+        /// </summary>
+        public static Dictionary<string, string> DefaultSettings { get; } =
+            FfmpegSettingItem.Registry.ToDictionary(
+                kvp => kvp.Key,
+                kvp => kvp.Value.DefaultValue,
+                StringComparer.OrdinalIgnoreCase);
 
 
         public static List<FfmpegSettingItem> LoadAllSettings(bool forceReload = false)
@@ -69,20 +60,23 @@ namespace VK_UI3.Services
             try
             {
                 var allSettings = DatabaseHandler.getConnect().Query<SettingsTable>("SELECT * FROM SettingsTable WHERE settingName LIKE 'ffmpeg_custom_%'");
-                
+
                 foreach (var setting in allSettings)
                 {
                     var key = setting.settingName.Replace(SettingsPrefix + "custom_", "");
+                    if (string.IsNullOrWhiteSpace(key))
+                        continue;
+
                     if (!_cachedSettings.ContainsKey(key))
                     {
                         var settingItem = new FfmpegSettingItem(
                             key: key,
                             value: setting.settingValue,
-                            description: "Пользовательская настройка FFMPEG",
-                            category: "Пользовательские",
+                            description: FfmpegSettingItem.GetDefaultDescription(key),
+                            category: FfmpegSettingItem.GetDefaultCategory(key),
                             isCustom: true
                         );
-                        
+
                         _cachedSettings[key] = settingItem;
                     }
                 }
@@ -171,7 +165,19 @@ namespace VK_UI3.Services
         public static Dictionary<string, string> GetSettingsDictionary()
         {
             var settings = LoadAllSettings();
-            return settings.ToDictionary(s => s.Key, s => s.Value);
+
+            // Используем регистронезависимый словарь и защищаемся от возможных
+            // дубликатов ключей (стандартная + пользовательская настройка).
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var setting in settings)
+            {
+                if (!string.IsNullOrWhiteSpace(setting.Key))
+                {
+                    result[setting.Key] = setting.Value;
+                }
+            }
+
+            return result;
         }
 
         public static FfmpegSettingItem GetSetting(string key)
@@ -209,11 +215,15 @@ namespace VK_UI3.Services
             if (string.IsNullOrWhiteSpace(key) || DefaultSettings.ContainsKey(key))
                 return;
 
+            // Не допускаем добавление настройки с невалидным значением.
+            if (!ValidateSettingValue(key, value))
+                return;
+
             var settingItem = new FfmpegSettingItem(
                 key: key,
                 value: value,
-                description: "Пользовательская настройка FFMPEG",
-                category: "Пользовательские",
+                description: FfmpegSettingItem.GetDefaultDescription(key),
+                category: FfmpegSettingItem.GetDefaultCategory(key),
                 isCustom: true
             );
 
@@ -237,43 +247,147 @@ namespace VK_UI3.Services
             return settings.Select(s => s.Category).Distinct().ToList();
         }
 
+        /// <summary>
+        /// Валидирует значение настройки с учетом ее типа.
+        /// Тип берется из <see cref="FfmpegSettingItem.Registry"/> для стандартных
+        /// настроек; для пользовательских применяется строковый тип.
+        /// </summary>
         public static bool ValidateSettingValue(string key, string value)
         {
-            if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(value))
+            if (string.IsNullOrWhiteSpace(key))
                 return false;
 
-            // Базовая валидация в зависимости от типа настройки
-            switch (key)
-            {
-                case "http_persistent":
-                case "reconnect":
-                case "reconnect_at_eof":
-                case "reconnect_streamed":
-                case "reconnect_on_network_error":
-                case "tcp_nodelay":
-                    return value == "0" || value == "1";
-
-                case "reconnect_delay_max":
-                    return int.TryParse(value, out int delay) && delay >= 0 && delay <= 60;
-
-                case "buffer_size":
-                case "max_buffer_size":
-                case "probesize":
-                case "analyzeduration":
-                    return int.TryParse(value, out int size) && size >= 0;
-
-                case "reconnect_on_http_error":
-                    // Проверяем формат типа "4xx,5xx"
-                    return !string.IsNullOrWhiteSpace(value) && value.Length <= 50;
-
-                case "fflags":
-                case "user_agent":
-                    return !string.IsNullOrWhiteSpace(value) && value.Length <= 500;
-
-                default:
-                    // Для пользовательских настроек
-                    return !string.IsNullOrWhiteSpace(value) && value.Length <= 1000;
-            }
+            var type = FfmpegSettingItem.GetTypeForKey(key);
+            return FfmpegSettingItem.ValidateValue(type, value);
         }
+
+        /// <summary>
+        /// Экспортирует все настройки FFMPEG в текстовый формат "key=value"
+        /// (по одной настройке на строку) для копирования в буфер обмена.
+        /// </summary>
+        public static string ExportToText(IEnumerable<FfmpegSettingItem> settings)
+        {
+            if (settings == null)
+                return string.Empty;
+
+            return string.Join(Environment.NewLine,
+                settings
+                    .Where(s => s != null && !string.IsNullOrWhiteSpace(s.Key))
+                    .OrderBy(s => s.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(s => $"{s.Key}={s.Value}"));
+        }
+
+        /// <summary>
+        /// Разбирает текст формата "key=value" (по одной настройке на строку)
+        /// в набор валидных настроек. Строки, начинающиеся с '#' и пустые строки,
+        /// игнорируются. Некорректные строки и значения попадают в
+        /// <see cref="ImportResult.Errors"/> и не применяются.
+        /// </summary>
+        public static ImportResult ParseFromText(string text)
+        {
+            var result = new ImportResult();
+
+            if (string.IsNullOrWhiteSpace(text))
+                return result;
+
+            var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var rawLine in lines)
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith("#"))
+                    continue;
+
+                var separatorIndex = line.IndexOf('=');
+                if (separatorIndex <= 0)
+                {
+                    result.Errors.Add($"Строка без разделителя '=': \"{line}\"");
+                    continue;
+                }
+
+                var key = line.Substring(0, separatorIndex).Trim();
+                var value = line.Substring(separatorIndex + 1).Trim();
+
+                if (key.Length == 0)
+                {
+                    result.Errors.Add($"Пустой ключ в строке: \"{line}\"");
+                    continue;
+                }
+
+                if (!seen.Add(key))
+                {
+                    result.Errors.Add($"Дублирующийся ключ: '{key}'");
+                    continue;
+                }
+
+                if (!ValidateSettingValue(key, value))
+                {
+                    var type = FfmpegSettingItem.GetTypeForKey(key);
+                    result.Errors.Add($"Некорректное значение для '{key}': \"{value}\" (ожидается: {FfmpegSettingItem.GetTypeDisplayName(type)})");
+                    continue;
+                }
+
+                result.Settings.Add(new FfmpegSettingItem(
+                    key: key,
+                    value: value,
+                    description: FfmpegSettingItem.GetDefaultDescription(key),
+                    category: FfmpegSettingItem.GetDefaultCategory(key),
+                    isCustom: !DefaultSettings.ContainsKey(key)));
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Применяет разобранные из буфера обмена настройки: обновляет существующие
+        /// (стандартные) и добавляет/обновляет пользовательские, затем сохраняет их в БД.
+        /// Возвращает количество примененных настроек.
+        /// </summary>
+        public static int ApplyImportedSettings(IEnumerable<FfmpegSettingItem> imported)
+        {
+            if (imported == null)
+                return 0;
+
+            int applied = 0;
+
+            foreach (var setting in imported)
+            {
+                if (setting == null || string.IsNullOrWhiteSpace(setting.Key))
+                    continue;
+
+                if (DefaultSettings.ContainsKey(setting.Key))
+                {
+                    // Стандартная настройка — обновляем значение.
+                    setting.IsCustom = false;
+                    setting.Category = FfmpegSettingItem.GetDefaultCategory(setting.Key);
+                    setting.Description = FfmpegSettingItem.GetDefaultDescription(setting.Key);
+                }
+                else
+                {
+                    // Пользовательская настройка.
+                    setting.IsCustom = true;
+                    setting.Category = FfmpegSettingItem.GetDefaultCategory(setting.Key);
+                    setting.Description = FfmpegSettingItem.GetDefaultDescription(setting.Key);
+                }
+
+                SaveSetting(setting);
+                applied++;
+            }
+
+            return applied;
+        }
+    }
+
+    /// <summary>
+    /// Результат разбора настроек из текста: валидные настройки и список ошибок.
+    /// </summary>
+    public sealed class ImportResult
+    {
+        public List<FfmpegSettingItem> Settings { get; } = new List<FfmpegSettingItem>();
+        public List<string> Errors { get; } = new List<string>();
+
+        public bool HasErrors => Errors.Count > 0;
+        public bool HasSettings => Settings.Count > 0;
     }
 }

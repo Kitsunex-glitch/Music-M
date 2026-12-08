@@ -168,38 +168,31 @@ public abstract class MediaSourceBase : ITrackMediaSource
     }
 
     [Obsolete("Используйте GetMediaOptions() для получения настроек с учетом пользовательских конфигураций")]
-    protected static readonly MediaOptions MediaOptions = new()
+    protected static readonly MediaOptions MediaOptions = CreateDefaultMediaOptions();
+
+    private static MediaOptions CreateDefaultMediaOptions()
     {
-        StreamsToLoad = MediaMode.Audio,
-        AudioSampleFormat = SampleFormat.SignedWord,
-        DemuxerOptions =
+        var options = new MediaOptions
         {
-            FlagDiscardCorrupt = false,
-            FlagEnableFastSeek = true,
-            SeekToAny = true,
-            PrivateOptions =
+            StreamsToLoad = MediaMode.Audio,
+            AudioSampleFormat = SampleFormat.SignedWord,
+            DemuxerOptions =
             {
-                ["http_persistent"] = "false",
-                ["reconnect"] = "1",
-                ["reconnect_streamed"] = "1",
-                ["reconnect_on_network_error"] = "1",
-                ["reconnect_delay_max"] = "5",
-                ["reconnect_on_http_error"] = "4xx,5xx",
-                ["stimeout"] = "10000000",
-                ["timeout"] = "10000000",
-                ["rw_timeout"] = "10000000",
-                ["avioflags"] = "direct",
-                ["multiple_requests"] = "1",
-                ["buffer_size"] = "1024000",
-                ["max_delay"] = "500000",
-                ["fflags"] = "+nobuffer+fastseek",
-                ["http_proxy"] = "",
-                ["user_agent"] = "MusicM Player"
+                FlagDiscardCorrupt = false,
+                FlagEnableFastSeek = true,
+                SeekToAny = true,
+                PrivateOptions = new System.Collections.Generic.Dictionary<string, string>()
             }
+        };
 
-
+        // Единый источник значений по умолчанию — FfmpegSettingsManager.DefaultSettings.
+        foreach (var defaultSetting in FfmpegSettingsManager.DefaultSettings)
+        {
+            options.DemuxerOptions.PrivateOptions[defaultSetting.Key] = defaultSetting.Value;
         }
-    };
+
+        return options;
+    }
 
     public abstract Task<bool> OpenWithMediaPlayerAsync(MediaPlayer player, Audio track, CancellationToken cancellationToken = default, AudioEqualizer equalizer = null);
 
