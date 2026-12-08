@@ -21,7 +21,6 @@ namespace VkNet.Exception
 			}
 
 			Sid = response.CaptchaSid;
-			Img = response.CaptchaImg;
 			RedirectUri = response.RedirectUri;
 			Remixstlid = response.Remixstlid;
 		}
@@ -31,11 +30,8 @@ namespace VkNet.Exception
 		/// </summary>
 		public ulong Sid { get; }
 
-		/// <summary>
-		/// Uri-адрес изображения с капчей
-		/// </summary>
-		public Uri Img { get; }
-		      public Uri RedirectUri { get; }
+
+		public Uri RedirectUri { get; }
 
 		/// <summary>
 		/// Временный идентификатор для server-to-server капчи VK ID.

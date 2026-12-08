@@ -85,7 +85,7 @@ namespace VkNet.Utils
 			}
 
 			captchaSidTemp = captchaNeededException.Sid;
-			captchaKeyTemp = _captchaSolver?.Solve(captchaNeededException.Img?.AbsoluteUri);
+			captchaKeyTemp = _captchaSolver?.Solve(null);
 			numberOfRemainingAttemptsToSolveCaptcha--;
 		}
 	}

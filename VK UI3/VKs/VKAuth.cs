@@ -771,8 +771,8 @@ namespace VK_UI3.VKs
 
         public async Task Vk2FaCompleteAsync(string? arg)
         {
-            if (string.IsNullOrEmpty(arg) || !int.TryParse(arg, out _) || arg.Length < Vk2FaResponse?.CodeLength)
-                return;
+            if (string.IsNullOrEmpty(arg) || !int.TryParse(arg, out _))
+                    return;
 
             // Если код запрошен самим VkNet (через ActionRequestedAsync), то ожидающий
             // _codeTask нужно завершить в первую очередь. Иначе, когда _grantType совпадёт
