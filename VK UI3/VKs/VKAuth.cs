@@ -276,6 +276,10 @@ namespace VK_UI3.VKs
                 return;
             }
 
+            // Запоминаем, откуда пришёл запрос: если это страница ввода кода —
+            // при ошибке остаёмся на ней и показываем сообщение там же.
+            var otpPage = login?.Frame?.Content as OtpCode;
+
             _ = login.Frame.Navigate(typeof(waitPage), null, new DrillInNavigationTransitionInfo());
 
             try
@@ -306,6 +310,26 @@ namespace VK_UI3.VKs
             {
                 System.Diagnostics.Debug.WriteLine(
                     $"[VKAuth] Ошибка получения способов подтверждения: {ex.GetType().Name}: {ex.Message}");
+
+                // Если запрос пришёл со страницы ввода кода — возвращаемся на неё
+                // и показываем ошибку прямо там («попробуйте позже»), не выкидывая
+                // пользователя на логин. Иначе — прежнее поведение.
+                if (otpPage is not null)
+                {
+                    login?.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (login?.Frame?.Content is not OtpCode)
+                        {
+                            _ = login.Frame.Navigate(typeof(OtpCode), otpPage,
+                                new DrillInNavigationTransitionInfo());
+                        }
+
+                        if (login?.Frame?.Content is OtpCode currentOtp)
+                            currentOtp.ShowError(ex.Message);
+                    });
+                    return;
+                }
+
                 FailToLogin(ex.Message);
             }
         }
@@ -546,8 +570,14 @@ namespace VK_UI3.VKs
                 }
                 catch (Exception ex)
                 {
+                    // Если VK не отдал список способов подтверждения — НЕ прерываем вход:
+                    // код двухфакторки мог прийти и без этого списка (например, по SMS).
+                    // Страницу ввода кода открываем в любом случае, а кнопку «Другие
+                    // варианты входа» оставляем видимой — по нажатию запрос повторится,
+                    // и там же покажется ошибка, если VK снова откажет.
                     System.Diagnostics.Debug.WriteLine(
                         $"[VKAuth] OpenOtpPage: не удалось получить способы подтверждения: {ex.GetType().Name}: {ex.Message}");
+                    hasAnotherMethods = true;
                 }
 
                 login?.DispatcherQueue.TryEnqueue(() =>

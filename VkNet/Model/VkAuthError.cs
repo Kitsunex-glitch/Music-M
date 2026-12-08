@@ -38,5 +38,15 @@ namespace VkNet.Model
 		/// </summary>
 		[JsonProperty("captcha_img")]
 		public Uri CaptchaImg { get; set; }
+
+		/// <summary>
+		/// Ссылка на веб-капчу VK ID (redirect_uri).
+		/// <para>
+		/// Актуальный формат капчи VK ID: вместо устаревшей картинки
+		/// (<c>captcha_img</c>) VK присылает redirect-uri на веб-капчу.
+		/// </para>
+		/// </summary>
+		[JsonProperty("redirect_uri")]
+		public Uri RedirectUri { get; set; }
 	}
 }

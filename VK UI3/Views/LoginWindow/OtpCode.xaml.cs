@@ -117,6 +117,8 @@ namespace VK_UI3.Views.LoginWindow
 
         private void ShowAnotherVerificationMethodsButton_Click(object sender, RoutedEventArgs e)
         {
+            // Перед повторным запросом прячем прошлую ошибку.
+            HideError();
             vk.ShowAnotherVerificationMethodsAsync();
         }
 
@@ -138,28 +140,51 @@ namespace VK_UI3.Views.LoginWindow
 
             System.Diagnostics.Debug.WriteLine($"[OtpCode] Ошибка: {argSender.ErrorText}");
 
-            // Своего блока ошибки на странице нет — показываем диалог,
-            // чтобы пользователь не остался без обратной связи.
-            _ = ShowErrorAsync(argSender.ErrorText);
+            ShowError(argSender.ErrorText);
         }
 
-        private async Task ShowErrorAsync(string message)
+        /// <summary>
+        /// Публичный показ ошибки на странице ввода кода. Используется, когда
+        /// запрос списка способов подтверждения (кнопка «Другие варианты входа»)
+        /// вернул ошибку — сообщение остаётся здесь же, без ухода на логин.
+        /// <para>
+        /// Показываем текст прямо в элементе страницы, а не через ContentDialog:
+        /// при навигации XamlRoot у страницы может быть ещё не установлен, и
+        /// диалог падает с "This element does not have a XamlRoot".
+        /// </para>
+        /// </summary>
+        public void ShowError(string message)
         {
+            if (string.IsNullOrEmpty(message))
+                return;
+
             try
             {
-                var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+                if (errorTextBlock != null)
                 {
-                    XamlRoot = this.XamlRoot,
-                    Title = "Ошибка входа",
-                    Content = message,
-                    CloseButtonText = "Ок"
-                };
-
-                await dialog.ShowAsync();
+                    errorTextBlock.Text = message;
+                    errorTextBlock.Visibility = Visibility.Visible;
+                }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[OtpCode] Не удалось показать ошибку: {ex.Message}");
+            }
+        }
+
+        private void HideError()
+        {
+            try
+            {
+                if (errorTextBlock != null)
+                {
+                    errorTextBlock.Text = string.Empty;
+                    errorTextBlock.Visibility = Visibility.Collapsed;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[OtpCode] Не удалось скрыть ошибку: {ex.Message}");
             }
         }
     }
