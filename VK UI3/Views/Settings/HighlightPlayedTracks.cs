@@ -1,3 +1,4 @@
+using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
@@ -11,21 +12,28 @@ namespace VK_UI3.Views.Settings
     {
         public HighlightPlayedTracks()
         {
-            this.Content = "Выделять полностью прослушанные треки";
+            // Конструктор не должен бросать исключение: иначе не создастся вся
+            // страница настроек.
+            try
+            {
+                this.Content = "Выделять полностью прослушанные треки";
 
-            this.Checked += HighlightPlayedTracks_Checked;
-            this.Unchecked += HighlightPlayedTracks_Unchecked;
-            this.Loaded += HighlightPlayedTracks_Loaded;
+                this.Checked += HighlightPlayedTracks_Checked;
+                this.Unchecked += HighlightPlayedTracks_Unchecked;
+                this.Loaded += HighlightPlayedTracks_Loaded;
 
-            // Получение стиля из ресурсов
-            Style style = Application.Current.Resources["DefaultCheckBoxStyle"] as Style;
-            
-            // Установка стиля
-            this.Style = style;
-            
-            // Добавляем свойства доступности для экранного диктера
-            AutomationProperties.SetName(this, "Выделять полностью прослушанные треки");
-            AutomationProperties.SetHelpText(this, "Выделяет цветом треки, которые были полностью прослушаны");
+                // Получение стиля из ресурсов (безопасно, если ресурса нет)
+                if (Application.Current.Resources.TryGetValue("DefaultCheckBoxStyle", out object style))
+                    this.Style = style as Style;
+
+                // Добавляем свойства доступности для экранного диктера
+                AutomationProperties.SetName(this, "Выделять полностью прослушанные треки");
+                AutomationProperties.SetHelpText(this, "Выделяет цветом треки, которые были полностью прослушаны");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[HighlightPlayedTracks] Init failed: {ex.Message}");
+            }
         }
 
         private void HighlightPlayedTracks_Loaded(object sender, RoutedEventArgs e)

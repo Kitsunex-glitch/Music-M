@@ -13,14 +13,24 @@ namespace VK_UI3.Views.Settings
     {
         public DeleteAllAudioProfile()
         {
-            this.CornerRadius = new CornerRadius(8);
-            Click += DeleteAllAudioProfile_Click;
-            Style style = Application.Current.Resources["DefaultButtonStyle"] as Style;
-            this.Content = "Удалить все аудио из профиля";
-            
-            // Добавляем свойства доступности для экранного диктера
-            AutomationProperties.SetName(this, "Удалить все аудио из профиля");
-            AutomationProperties.SetHelpText(this, "Удаляет все аудиозаписи из вашего профиля ВКонтакте");
+            // Конструктор не должен бросать исключение: иначе не создастся вся
+            // страница настроек.
+            try
+            {
+                this.CornerRadius = new CornerRadius(8);
+                Click += DeleteAllAudioProfile_Click;
+                if (Application.Current.Resources.TryGetValue("DefaultButtonStyle", out object style))
+                    this.Style = style as Style;
+                this.Content = "Удалить все аудио из профиля";
+
+                // Добавляем свойства доступности для экранного диктера
+                AutomationProperties.SetName(this, "Удалить все аудио из профиля");
+                AutomationProperties.SetHelpText(this, "Удаляет все аудиозаписи из вашего профиля ВКонтакте");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[DeleteAllAudioProfile] Init failed: {ex.Message}");
+            }
         }
         Flyout myFlyout = new Flyout();
         private async void DeleteAllAudioProfile_Click(object sender, RoutedEventArgs e)

@@ -1154,6 +1154,16 @@ namespace VK_UI3.Views
 
         private void NavWiv_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
+            // Встроенная кнопка «Параметры» (IsSettingsVisible="True") поднимает ItemInvoked
+            // без выбранного контейнера: InvokedItemContainer == null. Без этой ветки
+            // fallback в navigateInvoke() принудительно выбирал первый пункт меню
+            // («Моя музыка»), из-за чего настройки не открывались.
+            if (args.InvokedItemContainer == null && args.InvokedItem == null)
+            {
+                OpenSettingsTab();
+                return;
+            }
+
             // Итоги года — мини-приложение https://vk.ru/music{год}.
             if (args.InvokedItemContainer is NavigationViewItem yearItem &&
                 yearItem.Tag as string == YearResultsTag)
@@ -1482,12 +1492,48 @@ namespace VK_UI3.Views
         /// </summary>
         private void navigateInvoke()
         {
-            var invokedItem = NavWiv.SelectedItem as NavigationViewItem;
+            // Пункты меню бывают двух видов: статические NavigationViewItem
+            // (Моя музыка, Плейлисты, …) и динамические NavMenuController
+            // (разделы каталога VK). Раньше учитывался только первый тип, из-за чего
+            // клик по динамическому разделу ошибочно попадал в fallback ниже.
+            var selected = NavWiv.SelectedItem;
+            var invokedItem = selected as NavigationViewItem;
+            var invokedMenu = selected as NavMenuController;
 
-            if (invokedItem == null)
+            if (invokedItem == null && invokedMenu == null)
             {
+                // Ничего осмысленного не выбрано — это инициализация (первый запуск).
+                // Принудительно открываем первый пункт, но только если он существует.
+                if (NavWiv.MenuItems.Count == 0)
+                    return;
+
                 NavWiv.SelectedItem = NavWiv.MenuItems[0];
-                invokedItem = NavWiv.SelectedItem as NavigationViewItem;
+                selected = NavWiv.SelectedItem;
+                invokedItem = selected as NavigationViewItem;
+                invokedMenu = selected as NavMenuController;
+            }
+
+            // Динамический раздел VK открывается по своим данным (id/название/иконка).
+            if (invokedMenu != null)
+            {
+                if (invokedMenu.navSettings == null)
+                    return;
+
+                var menuSectionId = invokedMenu.navSettings.section?.Id ?? invokedMenu.Content?.ToString();
+                if (string.IsNullOrWhiteSpace(menuSectionId))
+                    return;
+
+                navToAnotherPage = true;
+
+                OpenSection(
+                    menuSectionId,
+                    SectionType.None,
+                    invokedMenu.navSettings.MyMusicItem,
+                    invokedMenu.navSettings.Icon);
+
+                ActiveTab?.ContentFrame?.ClearBackStack();
+                MainWindow.mainWindow?.backBTNHide();
+                return;
             }
 
             if (invokedItem == null || invokedItem.Content == null)
@@ -1560,8 +1606,24 @@ namespace VK_UI3.Views
         /// <summary>Открывает настройки отдельной вкладкой (или активирует её).</summary>
         private void OpenSettingsTab()
         {
-            hideSearch();
-            OpenInTab(TabContentFactory.Settings(), IsForceNewTab());
+            // Диагностируем сбой навигации: иначе исключение при создании страницы
+            // настроек выглядело бы как «клик проигнорирован».
+            try
+            {
+                hideSearch();
+
+                // Как и обычный пункт меню: помечаем переход «на другой раздел», чтобы
+                // UpdateChromeForTab не показал кнопку «Назад», и очищаем стек навигации
+                // после открытия. Иначе настройки ложились «поверх» предыдущего экрана,
+                // появлялась кнопка «Назад», и она возвращала назад вместо раздела.
+                navToAnotherPage = true;
+                OpenInTab(TabContentFactory.Settings(), IsForceNewTab());
+                ActiveTab?.ContentFrame?.ClearBackStack();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[MainView] OpenSettingsTab failed: {ex}");
+            }
         }
 
         /// <summary>
@@ -1571,7 +1633,14 @@ namespace VK_UI3.Views
         public static void OpenSettings()
         {
             CloseNowPlayingPanel();
+
+            // Как и обычный пункт меню: помечаем переход «на другой раздел», чтобы
+            // не показывалась кнопка «Назад», и очищаем стек навигации.
+            if (mainView != null)
+                mainView.navToAnotherPage = true;
+
             OpenInTab(TabContentFactory.Settings(), IsForceNewTab());
+            ActiveTab?.ContentFrame?.ClearBackStack();
         }
 
         /// <summary>Описание раздела VK для повторения в другом меню (окно плеера).</summary>

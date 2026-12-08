@@ -15,14 +15,24 @@ namespace VK_UI3.Views.Settings
     {
         public ArchivateTracks()
         {
-            this.CornerRadius = new CornerRadius(8);
-            Click += ArchivateTracks_Click;
-            Style style = Application.Current.Resources["DefaultButtonStyle"] as Style;
-            this.Content = "Заархивировать треки профиля";
-            
-            // Добавляем свойства доступности для экранного диктера
-            AutomationProperties.SetName(this, "Заархивировать треки профиля");
-            AutomationProperties.SetHelpText(this, "Архивирует все аудиозаписи в вашем профиле, перенося их в автоматически созданные плейлисты");
+            // Конструктор не должен бросать исключение: иначе не создастся вся
+            // страница настроек.
+            try
+            {
+                this.CornerRadius = new CornerRadius(8);
+                Click += ArchivateTracks_Click;
+                if (Application.Current.Resources.TryGetValue("DefaultButtonStyle", out object style))
+                    this.Style = style as Style;
+                this.Content = "Заархивировать треки профиля";
+
+                // Добавляем свойства доступности для экранного диктера
+                AutomationProperties.SetName(this, "Заархивировать треки профиля");
+                AutomationProperties.SetHelpText(this, "Архивирует все аудиозаписи в вашем профиле, перенося их в автоматически созданные плейлисты");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ArchivateTracks] Init failed: {ex.Message}");
+            }
         }
         Flyout myFlyout = new Flyout();
         private async void ArchivateTracks_Click(object sender, RoutedEventArgs e)
