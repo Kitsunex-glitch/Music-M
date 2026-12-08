@@ -113,7 +113,19 @@ namespace VK_UI3.Views.LoginWindow
 
         private void sumbit()
         {
-            vk.AuthAsync(passText.Password);
+            var password = passText.Password;
+
+            // Без проверки пустой пароль уходил в PasswordAuthorizationFlow,
+            // который бросал "Password is required for this flow type".
+            if (string.IsNullOrEmpty(password))
+            {
+                errorTextBlock.Text = "Введите пароль";
+                errorTextBlock.Visibility = Visibility.Visible;
+                return;
+            }
+
+            errorTextBlock.Visibility = Visibility.Collapsed;
+            vk.AuthAsync(password);
         }
 
         public void SendArgs(ArgSender argSender)

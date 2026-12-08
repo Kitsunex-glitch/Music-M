@@ -15,7 +15,13 @@ internal class PasswordAuthorizationFlow : VkAndroidAuthorizationBase
 {
     protected override Task<AuthorizationResult> AuthorizeAsync(AndroidApiAuthParams authParams)
     {
-        if (string.IsNullOrEmpty(authParams.Password) && !authParams.IsAnonymous)
+        // Пароль обязателен ТОЛЬКО для чистого password-флоу.
+        // Этот же класс зарегистрирован и для AndroidGrantType.PhoneConfirmationSid
+        // (см. AudioBypassServiceCollection): в сценарии подтверждения по телефону
+        // пароль не передаётся, поэтому проверка для него не должна срабатывать.
+        var isPasswordFlow = authParams.AndroidGrantType == AndroidGrantType.Password;
+
+        if (isPasswordFlow && string.IsNullOrEmpty(authParams.Password) && !authParams.IsAnonymous)
             throw new ArgumentException("Password is required for this flow type", nameof(authParams));
         
         return AuthAsync(authParams);
