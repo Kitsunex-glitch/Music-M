@@ -198,6 +198,10 @@ namespace VK_UI3.VKs
 
                 if (nextStep is null || nextStep.VerificationMethod == LoginWay.Password)
                 {
+                    // Явно выставляем password-флоу: _grantType — поле класса, и если
+                    // ранее в сессии был установлен PhoneConfirmationSid/WithoutPassword,
+                    // то без сброса запрос пароля ушёл бы не тем флоу.
+                    _grantType = AndroidGrantType.Password;
 
                     Profile = new EcosystemProfile("Незнакомец", string.Empty, llogin, false, false, "https://vk.ru/images/camera_200.png");
 
