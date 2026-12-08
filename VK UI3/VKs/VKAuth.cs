@@ -171,6 +171,7 @@ namespace VK_UI3.VKs
                     LoginWay.Codegen, LoginWay.Email, LoginWay.Passkey
                 });
 
+                HasAnotherVerificationMethods = nextStep?.HasAnotherVerificationMethods ?? false;
 
                 _ = PInvoke.WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable(out var authenticatorAvailable);
                 uint? authenticatorVersion = authenticatorAvailable ? PInvoke.WebAuthNGetApiVersionNumber() : null;
@@ -220,7 +221,6 @@ namespace VK_UI3.VKs
                 VerificationMethods.ReplaceRange(response.Methods.Where(b => !string.IsNullOrEmpty(b.Name?.ToString())).OrderBy(b => b.Priority));
 
 
-                HasAnotherVerificationMethods = nextStep?.HasAnotherVerificationMethods ?? false;
 
                 if (flowNames.Any(b => b == AuthType.Passkey))
                 {
@@ -456,24 +456,23 @@ namespace VK_UI3.VKs
 
         private ValueTask<string> ActionRequestedAsync(LoginWay requestedLoginWay, AuthState state)
         {
+            // SID, полученный на этапе ValidateAccountAsync, нужно сохранить: иначе
+            // GetVerificationMethodsAsync в OpenOtpPage не сможет получить список
+            // доступных способов подтверждения и кнопка «Другой способ» будет скрыта.
+            var currentSid = Vk2FaResponse?.Sid ?? Sid;
+
             if (state is TwoFactorAuthState twoFactorAuthState)
             {
-                Vk2FaResponse = new(twoFactorAuthState.IsSms ? LoginWay.Sms : LoginWay.CallReset, LoginWay.None, null, 0,
+                Vk2FaResponse = new(twoFactorAuthState.IsSms ? LoginWay.Sms : LoginWay.CallReset, LoginWay.None, currentSid, 0,
                     twoFactorAuthState.CodeLength, true, twoFactorAuthState.PhoneMask);
             }
             else
             {
-                if (requestedLoginWay == LoginWay.TwoFactorCallReset)
-                    requestedLoginWay = LoginWay.CallReset;
-                else if (requestedLoginWay == LoginWay.TwoFactorSms)
-                    requestedLoginWay = LoginWay.Sms;
-                else if (requestedLoginWay == LoginWay.TwoFactorPush)
-                    requestedLoginWay = LoginWay.Push;
-                else if (requestedLoginWay == LoginWay.TwoFactorEmail)
-                    requestedLoginWay = LoginWay.Email;
-                //  else _logger.Error("Unknown login way {LoginWay}", requestedLoginWay);
+                // Разворачиваем «сырые» двухфакторные типы (2fa_sms/2fa_push/...) в обычные,
+                // чтобы страница OTP корректно понимала способ подтверждения.
+                requestedLoginWay = UnwrapTwoFactorWay(requestedLoginWay);
 
-                Vk2FaResponse = new(requestedLoginWay, LoginWay.None, null, 0, 8, false, llogin);
+                Vk2FaResponse = new(requestedLoginWay, LoginWay.None, currentSid, 0, 8, false, llogin);
             }
 
             _codeTask = new();
@@ -496,8 +495,17 @@ namespace VK_UI3.VKs
         /// через <see cref="DispatcherQueue"/>. Без этого метода <c>_codeTask.Task</c>
         /// не завершится и авторизация зависнет навсегда.
         /// </para>
+        /// <para>
+        /// Флаг <c>HasAnotherVerificationMethods</c> в этой ветке не приходит из
+        /// <c>ValidateAccountAsync</c>: в сценарии «сначала пароль, потом OTP»
+        /// на этапе валидации была ветка Password и <c>nextStep</c> флаг не несёт.
+        /// Поэтому список доступных способов запрашивается напрямую у VK через
+        /// <see cref="IEcosystemCategory.GetVerificationMethodsAsync"/> по актуальному
+        /// <c>Sid</c>. Кнопка «Другой способ» показывается, если доступно больше
+        /// одного метода или текущего метода нет в списке.
+        /// </para>
         /// </summary>
-        private void OpenOtpPage()
+        private async void OpenOtpPage()
         {
             try
             {
@@ -505,6 +513,42 @@ namespace VK_UI3.VKs
                     return;
 
                 var response = Vk2FaResponse;
+
+                // Определяем, есть ли альтернативные способы подтверждения.
+                // В сценарии «сначала пароль, потом OTP» флаг из ValidateAccountAsync
+                // (nextStep) не заполняется вообще — на этапе валидации была ветка Password.
+                // Поэтому единственный надёжный источник — список методов из ecosystem,
+                // запрашиваемый по актуальному Sid сессии валидации.
+                bool hasAnotherMethods = false;
+                try
+                {
+                    if (!string.IsNullOrEmpty(Sid))
+                    {
+                        var methodsResponse = await _ecosystemCategory.GetVerificationMethodsAsync(Sid);
+                        var methods = methodsResponse?.Methods?
+                            .Where(b => !string.IsNullOrEmpty(b.Name?.ToString()))
+                            .ToList();
+
+                        if (methods is { Count: > 0 })
+                        {
+                            // Текущий метод приводим к «развёрнутому» виду, т.к. в списке
+                            // методы приходят уже обычными (sms/push/callreset/...).
+                            var currentWay = UnwrapTwoFactorWay(response.ValidationType);
+
+                            // Доступно больше одного способа — есть куда переключаться.
+                            hasAnotherMethods = methods.Count > 1;
+
+                            // Если текущего метода нет в списке — точно есть альтернатива.
+                            if (methods.All(m => m.Name != currentWay))
+                                hasAnotherMethods = true;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[VKAuth] OpenOtpPage: не удалось получить способы подтверждения: {ex.GetType().Name}: {ex.Message}");
+                }
 
                 login?.DispatcherQueue.TryEnqueue(() =>
                 {
@@ -517,8 +561,8 @@ namespace VK_UI3.VKs
                         var otpCodee = new OtpCode
                         {
                             Info = response.Phone,
-                            loginWay = response.ValidationType,
-                            HasAnotherVerificationMethods = HasAnotherVerificationMethods,
+                            loginWay = UnwrapTwoFactorWay(response.ValidationType),
+                            HasAnotherVerificationMethods = hasAnotherMethods,
                             CodeLength = response.CodeLength,
                             vk = this
                         };
