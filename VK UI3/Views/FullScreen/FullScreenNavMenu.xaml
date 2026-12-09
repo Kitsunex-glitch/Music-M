@@ -61,7 +61,10 @@
                     Click="PaneToggleButton_Click"
                     ToolTipService.ToolTip="Свернуть или развернуть меню (Alt+M)">
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <FontIcon FontSize="16" Glyph="&#xE700;" />
+                        <FontIcon
+                            x:Name="PaneToggleIcon"
+                            FontSize="16"
+                            Glyph="&#xE700;" />
                     </StackPanel>
                 </Button>
 
@@ -77,7 +80,10 @@
                     ToolTipService.ToolTip="Поиск">
 
                     <StackPanel Orientation="Horizontal" Spacing="0">
-                        <FontIcon FontSize="14" Glyph="&#xE721;" />
+                        <FontIcon
+                            x:Name="SearchToggleIcon"
+                            FontSize="14"
+                            Glyph="&#xE721;" />
                         <TextBlock x:Name="SearchToggleText" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
