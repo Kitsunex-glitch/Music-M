@@ -30,6 +30,13 @@ namespace VK_UI3.DB
 
             internal void Update()
             {
+                // id == 0 — это «черновая» запись до заполнения профиля (см. activeAccount:
+                // new Accounts() имеет id=0 и Name="Добавить"). Сохранять её нельзя:
+                // иначе в списке профилей появляется пустая запись «Добавить» с токенами,
+                // а после заполнения профиля создаётся ещё и корректная запись.
+                if (id <= 0)
+                    return;
+
                 if (GetAccountsByID(id) == null)
                 {
                     DatabaseHandler.getConnect().Insert(this);

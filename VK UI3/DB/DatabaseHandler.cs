@@ -51,6 +51,9 @@ namespace VK_UI3.DB
                     _db.CreateTable<SurveyResponse>();
                     _db.CreateTable<TwitchNotifHistory>();
 
+                    // Удаляем «мусорные» аккаунты с id=0 — это черновые записи
+                    // («Добавить»), которые вставлялись до заполнения профиля.
+                    _db.Execute("DELETE FROM Accounts WHERE id <= 0");
                 }
                 catch (SQLiteException ex)
                 {
