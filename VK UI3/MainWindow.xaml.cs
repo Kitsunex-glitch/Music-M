@@ -416,11 +416,6 @@ namespace VK_UI3
             // Освобождаем соединение с виджетом Game Bar.
             try { _gameBarIntegration?.Dispose(); } catch { /* ignore */ }
 
-            // Сохраняем открытые вкладки перед закрытием/скрытием, чтобы восстановить при запуске.
-
-            // Диагностический лог BetterLyric пишет асинхронно (фоновый поток) —
-            // при выходе дописываем накопленное, иначе хвост лога теряется.
-            VK_UI3.Controls.BetterLyric.BetterLyricDebugLog.Flush();
 
             // Если включено скрытие в трей, сразу прячем окно и не проверяем активные загрузки.
             var hideTray = DB.SettingsTable.GetSetting("hideTray");

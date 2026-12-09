@@ -35,6 +35,12 @@ internal partial class LyricsRenderer : BreathingRendererBase, IDisposable
     private Matrix4x4 _threeDimMatrix = Matrix4x4.Identity;
     private EdgeFadeMaskRenderer _edgeFadeMaskRenderer = new();
 
+    /// <summary>
+    /// Текущая 3D-матрица (с перспективой), применяемая к тексту при отрисовке.
+    /// Нужна хит-тесту мыши, чтобы область наведения совпадала с видимым текстом.
+    /// </summary>
+    public Matrix4x4 ThreeDimMatrix => _threeDimMatrix;
+
     public int MouseHoverLineIndex { get; set; } = -1;
     public bool IsMousePressing { get; set; } = false;
 

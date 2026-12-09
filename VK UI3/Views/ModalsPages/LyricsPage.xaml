@@ -111,11 +111,6 @@
                 </Border>
 
                 <StackPanel VerticalAlignment="Center" Spacing="2">
-                    <TextBlock
-                        FontSize="11"
-                        Opacity="0.6"
-                        Style="{ThemeResource CaptionTextBlockStyle}"
-                        Text="Источник" />
                     <ComboBox
                         x:Name="GeniusToggle"
                         MinWidth="130"
@@ -123,6 +118,35 @@
                         AutomationProperties.Name="Выбор источника текста песни"
                         SelectionChanged="GeniusToggle_SelectionChanged" />
                 </StackPanel>
+
+                <!--
+                    Индикатор источника текста: показывает, из какого сервиса
+                    фактически загружен текст (VK / Genius / LRCLib) и есть ли тайминги.
+                -->
+                <Border
+                    x:Name="SourceIndicator"
+                    Padding="10,4"
+                    VerticalAlignment="Center"
+                    Background="#22000000"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    ToolTipService.ToolTip="Источник, из которого загружен текст песни"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE774;" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind SourceName, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+
 
             </StackPanel>
 
@@ -341,12 +365,10 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Spacing="2">
+                                                <TextBlock FontFamily="{ThemeResource VKSansRegular}" Text="Цвета по обложке трека" />
                                                 <TextBlock
-                                                    FontFamily="{ThemeResource VKSansRegular}"
-                                                    Text="Цвета по обложке трека" />
-                                                <TextBlock
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                     FontSize="12"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                     Text="В полноэкранном режиме текст подстраивается под обложку"
                                                     TextWrapping="Wrap" />
                                             </StackPanel>

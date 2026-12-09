@@ -359,6 +359,21 @@ public partial class BetterLyric
         }
     }
 
+    /// <summary>
+    /// Параметры трансформаций, которые рендерер применяет к строкам при отрисовке
+    /// (масштаб, веер/fan, 3D). Хит-тест должен использовать те же трансформации,
+    /// иначе область наведения мыши не совпадает с видимым текстом.
+    /// </summary>
+    internal readonly struct MouseHitTransformParams
+    {
+        public bool IsFanEnabled { get; init; }
+        public float FanLyricsAngle { get; init; }
+        public bool Is3DEnabled { get; init; }
+        public Matrix4x4 ThreeDimMatrix { get; init; }
+        public double LyricsX { get; init; }
+        public double LyricsWidth { get; init; }
+    }
+
     internal static int FindMouseHoverLineIndex(
         IList<RenderLyricsLine>? lines,
         bool isMouseInLyricsArea,
@@ -367,41 +382,220 @@ public partial class BetterLyric
         double lyricsHeight,
         double playingLineTopOffsetFactor
     )
+        => FindMouseHoverLineIndex(
+            lines,
+            isMouseInLyricsArea,
+            mousePosition,
+            currentScrollOffset,
+            lyricsHeight,
+            playingLineTopOffsetFactor,
+            default);
+
+    internal static int FindMouseHoverLineIndex(
+        IList<RenderLyricsLine>? lines,
+        bool isMouseInLyricsArea,
+        Point mousePosition,
+        double currentScrollOffset,
+        double lyricsHeight,
+        double playingLineTopOffsetFactor,
+        MouseHitTransformParams transform
+    )
     {
         if (!isMouseInLyricsArea) return -1;
 
         if (lines == null || lines.Count == 0) return -1;
 
-        double yOffset = currentScrollOffset + lyricsHeight * playingLineTopOffsetFactor;
+        double yOffsetBase = currentScrollOffset + lyricsHeight * playingLineTopOffsetFactor;
 
-        int left = 0, right = lines.Count - 1, result = -1;
-        while (left <= right)
+        // Трансформации не заданы (fan и 3D выключены): поведение прежнее —
+        // бинарный поиск по «сырому» Y и проверка «сырого» прямоугольника.
+        bool hasTransform = transform.IsFanEnabled || transform.Is3DEnabled;
+        if (!hasTransform)
         {
-            int mid = (left + right) / 2;
-            var line = lines[mid];
-            if (line.PrimaryTextLayout == null) break;
-            double lineBottomY = yOffset + line.BottomRightPosition.Y;
-            if (lineBottomY >= mousePosition.Y)
+            int left = 0, right = lines.Count - 1, result = -1;
+            while (left <= right)
             {
-                result = mid;
-                right = mid - 1;
+                int mid = (left + right) / 2;
+                var line = lines[mid];
+                if (line.PrimaryTextLayout == null) break;
+                double lineBottomY = yOffsetBase + line.BottomRightPosition.Y;
+                if (lineBottomY >= mousePosition.Y)
+                {
+                    result = mid;
+                    right = mid - 1;
+                }
+                else { left = mid + 1; }
             }
-            else { left = mid + 1; }
+
+            if (result != -1)
+            {
+                var line = lines[result];
+                double lineLeftX = line.TopLeftPosition.X;
+                double lineRightX = line.BottomRightPosition.X;
+                double lineTopY = yOffsetBase + line.TopLeftPosition.Y;
+                if (mousePosition.X < lineLeftX || mousePosition.X > lineRightX || mousePosition.Y < lineTopY)
+                {
+                    result = -1;
+                }
+            }
+
+            return result;
         }
 
-        if (result != -1)
+        // Есть трансформации: экранный Y строки больше не монотонен относительно
+        // «сырого», поэтому бинарный поиск неприменим — идём линейно и проверяем
+        // трансформированный (видимый) прямоугольник каждой строки.
+        int bestIndex = -1;
+        // Для выбора при наложении используем площадь наклонного четырёхугольника.
+        double bestArea = double.MaxValue;
+
+        Span<Vector2> quad = stackalloc Vector2[4];
+
+        for (int i = 0; i < lines.Count; i++)
         {
-            var line = lines[result];
-            double lineLeftX = line.TopLeftPosition.X;
-            double lineRightX = line.BottomRightPosition.X;
-            double lineTopY = yOffset + line.TopLeftPosition.Y;
-            if (mousePosition.X < lineLeftX || mousePosition.X > lineRightX || mousePosition.Y < lineTopY)
+            var line = lines[i];
+            if (line == null || line.PrimaryTextLayout == null) continue;
+            if (line.PrimaryTextLayout.LayoutBounds.Width <= 0) continue;
+
+            // 4 трансформированных (видимых) угла строки.
+            GetTransformedLineCorners(line, yOffsetBase, transform, quad);
+
+            // Проверяем попадание в САМ наклонный четырёхугольник, а не в его
+            // прямоугольную оболочку (AABB). Иначе при веере/3D наведение
+            // срабатывало бы в «мёртвых» углах вокруг текста.
+            if (IsPointInQuad(mousePosition.X, mousePosition.Y, quad))
             {
-                result = -1;
+                double area = QuadArea(quad);
+                if (area < bestArea)
+                {
+                    bestArea = area;
+                    bestIndex = i;
+                }
             }
         }
 
-        return result;
+        return bestIndex;
+    }
+
+    /// <summary>
+    /// Вычисляет 4 экранных угла строки (TL, TR, BR, BL), повторяя ту же цепочку
+    /// трансформаций, что и <c>LyricsRenderer.DrawLyrics</c>:
+    /// масштаб вокруг центра → поворот веера → сдвиг → (опционально) 3D-матрица
+    /// с перспективным делением. Именно эти углы образуют видимый наклонный
+    /// четырёхугольник строки, по которому и надо проверять наведение мыши.
+    /// </summary>
+    private static void GetTransformedLineCorners(
+        RenderLyricsLine line, double yOffsetBase, MouseHitTransformParams transform, Span<Vector2> result)
+    {
+        var topLeft = line.TopLeftPosition;
+        var bottomRight = line.BottomRightPosition;
+        var center = line.CenterPosition;
+
+        // 4 угла «сырого» прямоугольника строки (в координатах раскладки).
+        Span<Vector2> corners =
+        [
+            new Vector2(topLeft.X, topLeft.Y),
+            new Vector2(bottomRight.X, topLeft.Y),
+            new Vector2(bottomRight.X, bottomRight.Y),
+            new Vector2(topLeft.X, bottomRight.Y),
+        ];
+
+        double xOffset = transform.LyricsX;
+        // yOffsetBase = currentScrollOffset + lyricsHeight * playingLineTopOffsetFactor
+        // (та же модель, что у «сырого» хит-теста: сырая позиция + скролл).
+        double yOffset = yOffsetBase;
+
+        // rotationX и добавка к xOffset для веера — точно как в рендерере.
+        double rotationX = transform.FanLyricsAngle < 0 ? transform.LyricsWidth : 0;
+        rotationX += transform.LyricsWidth / 2 * (transform.FanLyricsAngle < 0 ? 1 : -1);
+
+        if (transform.IsFanEnabled)
+        {
+            xOffset += Math.Abs(line.AngleTransition.Value) / (Math.PI / 2) * transform.LyricsWidth / 2
+                * (transform.FanLyricsAngle < 0 ? 1 : -1);
+        }
+
+        // Матрица 2D-трансформации: масштаб вокруг центра → поворот веера → сдвиг.
+        var m = Matrix3x2.CreateScale((float)line.ScaleTransition.Value, center);
+        if (transform.IsFanEnabled)
+        {
+            m *= Matrix3x2.CreateRotation((float)line.AngleTransition.Value, new Vector2((float)rotationX, center.Y));
+        }
+        m *= Matrix3x2.CreateTranslation((float)xOffset, (float)yOffset);
+
+        for (int c = 0; c < corners.Length; c++)
+        {
+            var p = Vector2.Transform(corners[c], m);
+
+            if (transform.Is3DEnabled)
+            {
+                p = TransformPoint3D(p, transform.ThreeDimMatrix);
+            }
+
+            result[c] = p;
+        }
+    }
+
+    /// <summary>
+    /// Проверка попадания точки в четырёхугольник (в порядке TL, TR, BR, BL).
+    /// Разбиваем на два треугольника и проверяем поочерёдно — устойчиво как к
+    /// выпуклым, так и к слегка невыпуклым (при перспективе) четырёхугольникам.
+    /// </summary>
+    private static bool IsPointInQuad(double x, double y, ReadOnlySpan<Vector2> quad)
+    {
+        return IsPointInTriangle(x, y, quad[0], quad[1], quad[2])
+            || IsPointInTriangle(x, y, quad[0], quad[2], quad[3]);
+    }
+
+    private static bool IsPointInTriangle(double x, double y, Vector2 a, Vector2 b, Vector2 c)
+    {
+        double d1 = Sign(x, y, a, b);
+        double d2 = Sign(x, y, b, c);
+        double d3 = Sign(x, y, c, a);
+
+        bool hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+        bool hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+
+        return !(hasNeg && hasPos);
+    }
+
+    private static double Sign(double x, double y, Vector2 p1, Vector2 p2)
+    {
+        return (x - p2.X) * (p1.Y - p2.Y) - (p1.X - p2.X) * (y - p2.Y);
+    }
+
+    /// <summary>
+    /// Площадь четырёхугольника (сумма площадей двух треугольников).
+    /// </summary>
+    private static double QuadArea(ReadOnlySpan<Vector2> quad)
+    {
+        return Math.Abs(TriangleArea(quad[0], quad[1], quad[2]))
+            + Math.Abs(TriangleArea(quad[0], quad[2], quad[3]));
+    }
+
+    private static double TriangleArea(Vector2 a, Vector2 b, Vector2 c)
+    {
+        return 0.5 * ((b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y));
+    }
+
+    /// <summary>
+    /// Применяет 3D-матрицу (с перспективой) к 2D-точке и проецирует обратно в 2D.
+    /// Повторяет эффект <c>Transform3DEffect</c> из рендерера: точка (x, y, 0)
+    /// умножается на матрицу, результат делится на w.
+    /// </summary>
+    private static Vector2 TransformPoint3D(Vector2 point, Matrix4x4 matrix)
+    {
+        var v = new Vector4(point.X, point.Y, 0f, 1f);
+        var r = Vector4.Transform(v, matrix);
+
+        // Перспективное деление. При w <= 0 точка за камерой — считаем её далеко,
+        // чтобы не давать ложных попаданий.
+        if (Math.Abs(r.W) < 1e-6f)
+        {
+            return new Vector2(float.MaxValue, float.MaxValue);
+        }
+
+        return new Vector2(r.X / r.W, r.Y / r.W);
     }
 
     /// <summary>
