@@ -1,0 +1,81 @@
+using System;
+
+namespace VkNet.AudioBypassService.Utils;
+
+/// <summary>
+/// Единый конфиг авторизации, значения которого взяты строго из декомпилированного
+/// официального Android-приложения VK (см. C:\MediaGet\vkdek\VK_AUTH_FLOW.md).
+///
+/// Источники значений:
+///  - api_id / client_id  = 2274003            -> AndroidManifest.xml (meta-data api_id / com.vk.sdk.APP_ID)
+///  - client_secret       = hHbZxrka2uZ6jB1inYsH -> AndroidManifest.xml (meta-data api_secret)
+///  - api version         = 5.291               -> xsna/d14.d(), xsna/v350.d(), xsna/t350.d()
+///  - oauth host          = api.vk.ru           -> xsna/l0q.b()
+///  - token endpoint      = https://api.vk.ru/token      -> xsna/k46 (super(xgb.b("https://", str, "/token"), ...))
+///  - oauth2 endpoint     = https://id.vk.ru/oauth2/auth -> xsna/b06, xsna/cp (f0t0)
+///  - anonym token        = https://api.vk.ru/oauth/get_anonym_token -> xsna/zi3
+///  - redirect scheme     = vk2274003           -> AndroidManifest.xml
+/// </summary>
+public static class VkAuthConfig
+{
+    /// <summary>app_id / client_id / api_id официального Android-клиента VK.</summary>
+    public const ulong AppId = 2274003;
+
+    /// <summary>app_id / client_id / api_id официального Android-клиента VK (строкой).</summary>
+    public const string AppIdString = "2274003";
+
+    /// <summary>client_secret / api_secret официального Android-клиента VK.</summary>
+    public const string ClientSecret = "hHbZxrka2uZ6jB1inYsH";
+
+    /// <summary>Версия API, используемая рантаймом приложения VK.</summary>
+    public const string ApiVersion = "5.291";
+
+    /// <summary>Версия API, зашитая в VKApiConfig SDK (для методов через SDK).</summary>
+    public const string SdkApiVersion = "5.131";
+
+    /// <summary>Базовый домен.</summary>
+    public const string BaseDomain = "vk.ru";
+
+    /// <summary>Хост API.</summary>
+    public const string ApiHost = "api.vk.ru";
+
+    /// <summary>Хост OAuth (старый).</summary>
+    public const string OAuthHost = "api.vk.ru/oauth";
+
+    /// <summary>Схема редиректа (custom tab scheme) официального клиента.</summary>
+    public const string RedirectScheme = "vk2274003";
+
+    /// <summary>redirect_uri официального Android-клиента.</summary>
+    public const string RedirectUri = "vk2274003://vk.ru/blank.html";
+
+    // -------- Endpoints --------
+
+    /// <summary>Основной auth-endpoint мобильного приложения (обмен пароля/внешнего кода).</summary>
+    public const string TokenEndpoint = "https://api.vk.ru/token";
+
+    /// <summary>VK ID OAuth2 endpoint (authorization_code / refresh_token / PKCE).</summary>
+    public const string OAuth2Endpoint = "https://id.vk.ru/oauth2/auth";
+
+    /// <summary>VK ID web-auth endpoint (Passkey / WebAuthn).</summary>
+    public const string VkIdAuthEndpoint = "https://id.vk.ru/auth";
+
+    /// <summary>Получение анонимного токена.</summary>
+    public const string AnonymTokenEndpoint = "https://api.vk.ru/oauth/get_anonym_token";
+
+    /// <summary>Endpoint обновления токенов (мобильный flow).</summary>
+    public const string RefreshTokenEndpoint = "https://api.vk.ru/oauth/token";
+
+    // -------- Вспомогательные --------
+
+    /// <summary>URI основного auth-endpoint.</summary>
+    public static Uri TokenUri => new(TokenEndpoint);
+
+    /// <summary>URI VK ID OAuth2 endpoint.</summary>
+    public static Uri OAuth2Uri => new(OAuth2Endpoint);
+
+    /// <summary>URI получения анонимного токена.</summary>
+    public static Uri AnonymTokenUri => new(AnonymTokenEndpoint);
+
+    /// <summary>URI обновления токенов.</summary>
+    public static Uri RefreshTokenUri => new(RefreshTokenEndpoint);
+}
