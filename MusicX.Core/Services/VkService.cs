@@ -14,6 +14,7 @@ using VkNet.Abstractions;
 using VkNet.Abstractions.Core;
 using VkNet.Abstractions.Utils;
 using VkNet.AudioBypassService.Abstractions;
+using VkNet.AudioBypassService.Utils;
 using VkNet.Enums.Filters;
 using VkNet.Exception;
 using VkNet.Extensions.DependencyInjection;
@@ -30,7 +31,9 @@ namespace MusicX.Core.Services
         public readonly IVkApiCategories vkApi;
         private readonly IVkApiInvoke apiInvoke;
         private readonly Logger logger;
-        private readonly string vkApiVersion = "10.0";
+        // Версия API берётся строго из декомпилированного официального приложения VK
+        // (VK_AUTH_FLOW.md -> xsna/d14.d() = "5.291"), единый источник — VkAuthConfig.
+        private readonly string vkApiVersion = VkAuthConfig.ApiVersion;
 
         public bool IsAuth = false;
         private readonly IVkTokenStore tokenStore;
