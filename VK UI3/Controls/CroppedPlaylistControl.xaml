@@ -19,14 +19,17 @@
     </UserControl.Shadow>
 
     <Grid CornerRadius="10">
-        <Border
-            CornerRadius="10"
-            Clip="M0,0 L300,0 L300,60 L0,60 Z"
-            PointerPressed="OpenFullPlaylist">
+        <Border CornerRadius="10" PointerPressed="OpenFullPlaylist">
+            <Border.Clip>
+                <RectangleGeometry Rect="0,0,300,60" />
+            </Border.Clip>
             <Grid CornerRadius="10">
 
                 <!--  Обложка плейлиста на всю плашку  -->
-                <Grid x:Name="fadeOp" CornerRadius="10" Opacity="0">
+                <Grid
+                    x:Name="fadeOp"
+                    CornerRadius="10"
+                    Opacity="0">
                     <Image
                         x:Name="CoverImage"
                         Opacity="0.9"
@@ -36,7 +39,7 @@
                 </Grid>
 
                 <!--  Заглушка, пока нет обложки  -->
-                <FontIcon Glyph="&#xE90B;" Foreground="White" />
+                <FontIcon Foreground="White" Glyph="&#xE90B;" />
 
                 <!--  Название плейлиста  -->
                 <TextBlock
@@ -44,11 +47,11 @@
                     Margin="10,0,0,0"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
+                    AutomationProperties.Name="{x:Bind Title.Text, Mode=OneWay}"
                     FontFamily="{ThemeResource VKSansMedium}"
                     FontSize="19"
                     Foreground="White"
-                    TextTrimming="CharacterEllipsis"
-                    AutomationProperties.Name="{x:Bind Title.Text, Mode=OneWay}" />
+                    TextTrimming="CharacterEllipsis" />
 
                 <!--  Кнопка воспроизведения  -->
                 <Border

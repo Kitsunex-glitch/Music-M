@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using VkNet.Abstractions.Utils;
 using VkNet.AudioBypassService.Abstractions.Categories;
+using VkNet.AudioBypassService.Utils;
 using VkNet.Extensions.DependencyInjection;
 using VkNet.Utils;
 
@@ -28,7 +29,7 @@ public class LoginCategory : ILoginCategory
         {
             { "uuid", uuid },
             { "version", 1 },
-            { "app_id", 7913379 }
+            { "app_id", VkAuthConfig.AppId }
         };
         
         var response = await _restClient.PostAsync(new("https://login.vk.ru/?act=connect_internal"), parameters, Encoding.UTF8);
@@ -48,7 +49,7 @@ public class LoginCategory : ILoginCategory
         {
             { "uuid", uuid },
             { "version", 1 },
-            { "app_id", 7913379 },
+            { "app_id", VkAuthConfig.AppId },
             { "token", token }
         };
         

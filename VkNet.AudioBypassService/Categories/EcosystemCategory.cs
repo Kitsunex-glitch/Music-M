@@ -10,6 +10,7 @@ using VkNet.AudioBypassService.Abstractions;
 using VkNet.AudioBypassService.Abstractions.Categories;
 using VkNet.AudioBypassService.Models.Auth;
 using VkNet.AudioBypassService.Models.Ecosystem;
+using VkNet.AudioBypassService.Utils;
 using VkNet.Extensions.DependencyInjection;
 
 namespace VkNet.AudioBypassService.Categories;
@@ -34,7 +35,7 @@ public class EcosystemCategory : IEcosystemCategory
         return _invoke.CallAsync<EcosystemSendOtpResponse>("ecosystem.sendOtpSms", new()
         {
             { "sid", sid },
-            { "api_id", 2274003 }
+            { "api_id", VkAuthConfig.AppId }
         });
     }
     
@@ -43,7 +44,7 @@ public class EcosystemCategory : IEcosystemCategory
         return _invoke.CallAsync<EcosystemSendOtpResponse>("ecosystem.sendOtpPush", new()
         {
             { "sid", sid },
-            { "api_id", 2274003 }
+            { "api_id", VkAuthConfig.AppId }
         });
     }
     
@@ -52,7 +53,7 @@ public class EcosystemCategory : IEcosystemCategory
         return _invoke.CallAsync<EcosystemSendOtpResponse>("ecosystem.sendOtpCallReset", new()
         {
             { "sid", sid },
-            { "api_id", 2274003 }
+            { "api_id", VkAuthConfig.AppId }
         });
     }
 
@@ -61,7 +62,7 @@ public class EcosystemCategory : IEcosystemCategory
         return _invoke.CallAsync<EcosystemCheckOtpResponse>("ecosystem.checkOtp", new()
         {
             { "sid", sid },
-            { "api_id", 2274003 },
+            { "api_id", VkAuthConfig.AppId },
             { "verification_method", verificationMethod },
             { "code", code }
         });
@@ -71,7 +72,7 @@ public class EcosystemCategory : IEcosystemCategory
     {
         // Точное воспроизведение эталонного запроса оригинального клиента VK:
         //
-        //   POST https://api.vk.ru/method/ecosystem.getVerificationMethods?v=5.280&client_id=7913379
+        //   POST https://api.vk.ru/method/ecosystem.getVerificationMethods?v=5.291&client_id=2274003
         //   Content-Type: application/x-www-form-urlencoded
         //
         //   body: sid=<sid>&device_id=<device_id>&anonymous_token=<anonymous_token>
@@ -81,8 +82,8 @@ public class EcosystemCategory : IEcosystemCategory
         //
         // Поэтому здесь мы НЕ используем _invoke (он бы добавил в тело v, lang,
         // device_id, access_token), а делаем прямой POST через IRestClient.
-        const string methodUrl =
-            "https://api.vk.ru/method/ecosystem.getVerificationMethods?v=5.280&client_id=7913379";
+        var methodUrl =
+            $"https://api.vk.ru/method/ecosystem.getVerificationMethods?v={VkAuthConfig.ApiVersion}&client_id={VkAuthConfig.AppIdString}";
 
         var deviceId = await _deviceIdStore.GetDeviceIdAsync();
 

@@ -14,6 +14,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using VK_UI3.DB;
 using VK_UI3.Helpers;
@@ -40,6 +41,15 @@ namespace VK_UI3.VKs
         protected readonly IEcosystemCategory _ecosystemCategory = App._host.Services.GetRequiredService<IEcosystemCategory>();
         protected TaskCompletionSource<string>? _codeTask;
         protected readonly IVkApiAuthAsync _vkApiAuth = App._host.Services.GetRequiredService<IVkApiAuthAsync>();
+        protected readonly VkNet.Extensions.DependencyInjection.IVkTokenStore _tokenStore =
+            App._host.Services.GetRequiredService<VkNet.Extensions.DependencyInjection.IVkTokenStore>();
+
+        /// <summary>
+        /// Ожидание кода, который пользователь вводит на странице <c>OtpCode</c>
+        /// в режиме QR-входа. <see cref="WaitQrConfirmAsync"/> ждёт этот код, а
+        /// <see cref="SubmitQrCode"/> его устанавливает.
+        /// </summary>
+        private TaskCompletionSource<string>? _qrCodeTask;
 
         public VKAuth(Login login) : base ()
         {
@@ -268,6 +278,210 @@ namespace VK_UI3.VKs
                 FailToLogin(ex.Message);
             }
         }
+
+        #region Вход по QR
+
+        /// <summary>
+        /// Запускает вход по QR-коду. Возвращает ответ с <c>auth_url</c> (ссылка для QR),
+        /// <c>auth_hash</c> (для поллинга) и anonymous-токеном. QR-изображение и поллинг
+        /// состояния выполняет вызывающая страница (<c>QrAuthPage</c>).
+        /// <para>
+        /// Значения app_id/client_id/version/secret внутри запроса берутся из
+        /// <c>VkAuthConfig</c> (декомпилированное официальное приложение VK).
+        /// </para>
+        /// </summary>
+        public async Task<AuthCodeResponse> StartQrLoginAsync(bool forceRegenerate = false)
+        {
+            return await _authCategory.GetAuthCodeAsync("Music M Player", forceRegenerate);
+        }
+
+        /// <summary>
+        /// Ожидает подтверждения QR-входа на телефоне: периодически опрашивает
+        /// <c>auth.checkAuthCode</c> (веб-поток, доступный неавторизованному клиенту).
+        /// При статусе <see cref="Statuses.Ok"/> завершает вход (<see cref="LoggedInAsync"/>),
+        /// что даёт доступ к музыке через exchange-токен.
+        /// <para>
+        /// <c>auth.getAuthCodeStatus</c> здесь не подходит: он требует уже авторизованного
+        /// клиента (в оригинале вызывается через API супер-приложения) и возвращает
+        /// "Access denied" для гостя.
+        /// </para>
+        /// </summary>
+        /// <param name="authHash"><c>auth_hash</c> из ответа <c>auth.getAuthCode</c>.</param>
+        /// <param name="authId"><c>auth_id</c> (uuid) из ответа <c>auth.getAuthCode</c> —
+        /// нужен для финального обмена <c>connect_code_auth</c>.</param>
+        /// <returns>true — вход выполнен; false — истёк срок/отмена.</returns>
+        public async Task<bool> WaitQrConfirmAsync(string authHash, string? authId,
+            TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            var startedAt = DateTime.UtcNow;
+
+            while (DateTime.UtcNow - startedAt < timeout)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+
+                try
+                {
+                    System.Diagnostics.Debug.WriteLine($"[VKAuth] QR poll: auth.checkAuthCode (auth_hash={authHash})…");
+
+                    // Веб-поток: auth.checkAuthCode(auth_hash) + anonymous_token + web_auth=1.
+                    var response = await _authCategory.CheckAuthCodeAsync(authHash, null);
+
+                    System.Diagnostics.Debug.WriteLine($"[VKAuth] QR poll result: status={response?.Status} " +
+                                      $"super_app_token={(string.IsNullOrEmpty(response?.super_app_token) ? "нет" : "есть")}, " +
+                                      $"user_id={response?.userID}");
+
+                    if (response is not null && response.Status == Statuses.Ok)
+                    {
+                        // QR подтверждён на телефоне (status=2). VK вернул super_app_token —
+                        // его нужно обменять на настоящий access_token через
+                        // login.vk.ru/?act=connect_code_auth (как это делает веб-клиент).
+                        if (string.IsNullOrEmpty(response.super_app_token))
+                        {
+                            System.Diagnostics.Debug.WriteLine(
+                                "[VKAuth] checkAuthCode вернул Ok без super_app_token");
+                            return false;
+                        }
+
+                        var accessToken = await _authCategory.connect_code_auth(
+                            response.super_app_token, authId ?? string.Empty);
+
+                        if (string.IsNullOrEmpty(accessToken))
+                        {
+                            System.Diagnostics.Debug.WriteLine(
+                                "[VKAuth] connect_code_auth не вернул access_token");
+                            return false;
+                        }
+
+                        await _tokenStore.SetAsync(accessToken);
+
+                        // Завершаем вход (профиль + exchange-токен → доступ к музыке).
+                        await LoggedInAsync();
+                        return true;
+                    }
+
+                    // status == 5 (Scanned): QR отсканирован, но нужно ввести код на отдельной
+                    // странице OtpCode. Показываем её один раз и ждём ввод кода.
+                    if (response is not null && response.Status == Statuses.Scanned && _qrCodeTask is null)
+                    {
+                        var code = await RequestQrCodeFromUserAsync(authHash, cancellationToken);
+
+                        // Сбрасываем ожидание, чтобы при неверном коде можно было ввести снова.
+                        _qrCodeTask = null;
+
+                        if (string.IsNullOrEmpty(code))
+                            return false;
+
+                        // Отправляем код на проверку; при ошибке продолжаем поллинг
+                        // (пользователь вернётся на OtpCode и введёт код снова).
+                        var accepted = await ValidateQrCodeAsync(authHash, code);
+
+                        if (!accepted)
+                        {
+                            System.Diagnostics.Debug.WriteLine("[VKAuth] QR: введён неверный код");
+                            login?.DispatcherQueue.TryEnqueue(() =>
+                            {
+                                if (login?.Frame?.Content is OtpCode otp)
+                                    otp.ShowError("Неверный код. Введите код с телефона ещё раз.");
+                            });
+                        }
+                    }
+
+                    if (response is not null && response.Status == Statuses.Expired)
+                        return false;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[VKAuth] Ошибка поллинга QR: {ex.GetType().Name}: {ex.Message}");
+                }
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Отправляет введённый пользователем код (с телефона) на проверку
+        /// (<c>auth.validateAuthCode</c>). После успеха вызывающая страница
+        /// продолжает поллинг <see cref="WaitQrConfirmAsync"/>, который при
+        /// <see cref="Statuses.Ok"/> обменяет super_app_token на access_token.
+        /// </summary>
+        /// <returns>true — код принят; false — неверный код/ошибка.</returns>
+        public async Task<bool> ValidateQrCodeAsync(string authHash, string code)
+        {
+            if (string.IsNullOrWhiteSpace(authHash) || string.IsNullOrWhiteSpace(code))
+                return false;
+
+            try
+            {
+                var response = await _authCategory.ValidateAuthCodeAsync(authHash, code.Trim());
+
+                // status == 0 (Continue) — код принят; 1 (ConfirmOnPhone) — неверный код.
+                return response is not null && response.Status == Statuses.Continue;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"[VKAuth] Ошибка validateAuthCode: {ex.GetType().Name}: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Показывает страницу <see cref="OtpCode"/> (в режиме QR) и ждёт, пока
+        /// пользователь введёт код, показанный на телефоне. Код возвращается
+        /// через <see cref="SubmitQrCode"/>.
+        /// </summary>
+        private async Task<string?> RequestQrCodeFromUserAsync(string authHash, CancellationToken cancellationToken)
+        {
+            _qrCodeTask = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            // Навигация на страницу ввода кода (в UI-потоке).
+            login?.DispatcherQueue.TryEnqueue(() =>
+            {
+                var page = new OtpCode
+                {
+                    vk = this,
+                    IsQrMode = true,
+                    CodeLength = 6,
+                    Info = "Введите код, показанный на телефоне после сканирования QR."
+                };
+
+                _ = login.Frame.Navigate(typeof(OtpCode), page, new DrillInNavigationTransitionInfo());
+            });
+
+            // Ждём ввод кода (или отмену).
+            using var registration = cancellationToken.Register(() => _qrCodeTask.TrySetCanceled());
+
+            try
+            {
+                return await _qrCodeTask.Task;
+            }
+            catch (TaskCanceledException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Вызывается со страницы <see cref="OtpCode"/> (режим QR), когда пользователь
+        /// ввёл код. Пробуждает ожидающий поллинг <see cref="WaitQrConfirmAsync"/>.
+        /// </summary>
+        public void SubmitQrCode(string code)
+        {
+            _qrCodeTask?.TrySetResult(code);
+        }
+
+        #endregion
 
         public async Task ShowAnotherVerificationMethodsAsync()
         {
@@ -798,11 +1012,25 @@ namespace VK_UI3.VKs
         {
             try
             {
-                var (token, profile) = await _authCategory.GetExchangeToken();
+                // Exchange-токен нужен для Boom. Для токена VK ID (vk1.a..., полученного
+                // через QR-веб-поток) execute.getUserInfo недоступен, поэтому шаг
+                // не должен прерывать вход — как и в LoginWithTokenAsync.
+                try
+                {
+                    var (token, _) = await _authCategory.GetExchangeToken();
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        AccountsDB.activeAccount.ExchangeToken = token;
+                        AccountsDB.activeAccount.Update();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[VKAuth] Exchange token недоступен: {ex.GetType().Name}: {ex.Message}");
+                }
 
-                AccountsDB.activeAccount.ExchangeToken = token;
-
-                profile = (await api.Users.GetAsync(new List<long> { }, ProfileFields.PhotoMax)).FirstOrDefault();
+                var profile = (await api.Users.GetAsync(new List<long> { }, ProfileFields.PhotoMax)).FirstOrDefault();
 
 
                 AccountsDB.activeAccount.id = profile.Id;

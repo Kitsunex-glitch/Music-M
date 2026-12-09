@@ -24,6 +24,13 @@ namespace VK_UI3.Views.LoginWindow
         public LoginWay loginWay { get; set; } = LoginWay.None;
         public bool HasAnotherVerificationMethods { get; set; }
 
+        /// <summary>
+        /// true — страница используется для ввода кода QR-входа (веб-поток VK ID).
+        /// В этом режиме код передаётся в <see cref="VKAuth.SubmitQrCode"/>,
+        /// а не в обычный 2FA-флоу.
+        /// </summary>
+        public bool IsQrMode { get; set; }
+
 
 
 
@@ -55,6 +62,23 @@ namespace VK_UI3.Views.LoginWindow
                 CodeLength = (int)viewModel.CodeLength;
                 Info = viewModel.Info;
                 loginWay = viewModel.loginWay;
+                IsQrMode = viewModel.IsQrMode;
+
+                // vk нужно установить ДО возможного раннего return в QR-режиме,
+                // иначе sumbit() упадёт с NullReferenceException.
+                this.vk = viewModel.vk;
+
+                // В режиме QR-входа показываем свою инструкцию и скрываем обычные
+                // варианты (список способов подтверждения относится к 2FA-флоу).
+                if (IsQrMode)
+                {
+                    passpey.Text = string.IsNullOrEmpty(Info)
+                        ? "Введите код, показанный на телефоне после сканирования QR."
+                        : Info;
+                    goAnotherBTN.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
                 var txt = "Вам был отправлен код авторизации.";
 
                 if (loginWay == LoginWay.Codegen)
@@ -85,12 +109,6 @@ namespace VK_UI3.Views.LoginWindow
                 HasAnotherVerificationMethods = viewModel.HasAnotherVerificationMethods;
 
                 if (!HasAnotherVerificationMethods) goAnotherBTN.Visibility = Visibility.Collapsed;
-
-
-
-                this.vk = viewModel.vk;
-
-
             }
 
 
@@ -109,6 +127,14 @@ namespace VK_UI3.Views.LoginWindow
 
         private void sumbit()
         {
+            // Режим QR-входа: просто передаём код в ожидающий поллинг VKAuth,
+            // который сам вызовет auth.validateAuthCode и завершит вход.
+            if (IsQrMode)
+            {
+                vk.SubmitQrCode(CodeBox.Text ?? string.Empty);
+                return;
+            }
+
             // Код проверяется в фоне: ошибка вернётся сюда через SendArgs,
             // а не потеряется в необработанном исключении.
             _ = vk.Vk2FaCompleteAsync(CodeBox.Text);

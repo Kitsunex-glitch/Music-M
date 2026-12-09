@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using JetBrains.Annotations;
 using Newtonsoft.Json;
 using VkNet.Enums.Filters;
+using VkNet.AudioBypassService.Utils;
 using VkNet.Enums.SafetyEnums;
 using VkNet.Model;
 using VkNet.Utils.JsonConverter;
@@ -21,7 +22,8 @@ public record AndroidApiAuthParams(string Login, string Sid, ActionRequestedDele
         IsAnonymous = true;
     }
     
-    public ulong ApplicationId { get; set; } = 2274003;
+    // app_id / api_id официального Android-клиента VK (VK_AUTH_FLOW.md: AndroidManifest meta-data api_id).
+    public ulong ApplicationId { get; set; } = VkAuthConfig.AppId;
     [CanBeNull] public string Login { get; set; } = Login;
     [CanBeNull] public string Password { get; set; } = Password;
     public Settings Settings { get; set; }
@@ -43,7 +45,8 @@ public record AndroidApiAuthParams(string Login, string Sid, ActionRequestedDele
     [Obsolete($"Use {nameof(Login)} instead", true)]
     public string Phone { get; set; } = Login;
 
-    public string ClientSecret { get; set; } = "hHbZxrka2uZ6jB1inYsH";
+    // api_secret официального Android-клиента VK (VK_AUTH_FLOW.md: AndroidManifest meta-data api_secret).
+    public string ClientSecret { get; set; } = VkAuthConfig.ClientSecret;
     public bool? ForceSms { get; set; }
     public Display Display { get; set; }
     public Uri RedirectUri { get; set; }
