@@ -159,7 +159,36 @@ namespace VK_UI3
         {
             if (VK_UI3.Views.MainView.mainView is VK_UI3.Views.Tabs.ITabShell shell)
                 VK_UI3.Views.Tabs.TabShellRegistry.Unregister(shell);
+
+            // Снимаем подписки на долгоживущие (статические) события, чтобы они не
+            // удерживали окно и его обработчики после закрытия.
+            try
+            {
+                PlayListDownload.OnEndAllDownload -= OnEndAllDownload_Event;
+                VK_UI3.Views.Tasks.TaskAction.tasks.CollectionChanged -= Tasks_CollectionChanged;
+                VK_UI3.Views.Notification.Notification.Notifications.CollectionChanged -= Notifications_CollectionChanged;
+                UploadTrack.UploadsTracks.CollectionChanged -= UploadsTracks_CollectionChanged;
+
+                AnimatedButton.AnimationCompleted -= ResizeTabBar;
+                DownLoadBTN.AnimationCompleted -= ResizeTabBar;
+                BackBTN.AnimationCompleted -= ResizeTabBar;
+                ProfilesBTN.AnimationCompleted -= ResizeTabBar;
+                UploadBTN.AnimationCompleted -= ResizeTabBar;
+
+                updateMica -= OnUpdateMica;
+
+                // UISettings — системный объект, живущий дольше окна. Без отписки он
+                // держал бы обработчик окна (утечка).
+                if (_uiSettings != null)
+                {
+                    _uiSettings.ColorValuesChanged -= UI_ColorValuesChanged;
+                    _uiSettings = null;
+                }
+            }
+            catch { /* ignore */ }
         }
+
+        private UISettings _uiSettings;
 
         // Win32 API функции
         [DllImport("user32.dll")]
@@ -352,8 +381,8 @@ namespace VK_UI3
             m_TitleBar.ButtonForegroundColor = (Application.Current.RequestedTheme == ApplicationTheme.Dark)
                 ? Colors.White : Colors.Black;
 
-            UISettings uI = new();
-            uI.ColorValuesChanged += UI_ColorValuesChanged;
+            _uiSettings = new UISettings();
+            _uiSettings.ColorValuesChanged += UI_ColorValuesChanged;
         }
 
         private void InitializeSystemIntegration()

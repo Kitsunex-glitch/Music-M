@@ -114,6 +114,9 @@ namespace VK_UI3.SnowFlake
 
             if (AutoStart)
             {
+                // Снимаем прежнюю подписку, если шаблон применяется повторно —
+                // иначе LayoutUpdated накапливал бы обработчики (утечка).
+                LayoutUpdated -= SnowFlakeEffect_LayoutUpdated;
                 LayoutUpdated += SnowFlakeEffect_LayoutUpdated;
             }
         }
@@ -130,6 +133,9 @@ namespace VK_UI3.SnowFlake
             Stop();
             SizeChanged -= OnSizeChanged;
             Unloaded -= OnUnLoaded;
+            // Подписка на LayoutUpdated снимается в самом обработчике, но если Start()
+            // так и не был вызван — снимаем здесь, чтобы не терять ссылку.
+            LayoutUpdated -= SnowFlakeEffect_LayoutUpdated;
         }
 
         public void Start()
@@ -142,8 +148,16 @@ namespace VK_UI3.SnowFlake
 
         public void Stop()
         {
+            // Отписываемся от кадрового цикла всегда — иначе обработчик остаётся
+            // подписанным на CompositionTarget.Rendering после остановки (утечка:
+            // статическое событие удерживает контрол и продолжает дергать UpdateSnowFlakes).
+            CompositionTarget.Rendering -= UpdateSnowFlakes;
+
             if (_canvas == null)
+            {
+                _isRunning = false;
                 return;
+            }
 
             ClearSnowFlakes();
             _canvas.Children.Clear();

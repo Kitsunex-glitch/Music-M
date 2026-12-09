@@ -47,7 +47,10 @@ namespace VK_UI3.Views.Tasks
         ObservableCollection<TaskAction> tasks = new ObservableCollection<TaskAction>();
         private void DownloadsList_Unloaded(object sender, RoutedEventArgs e)
         {
-           
+            // Статическая коллекция tasks живёт всё время работы приложения. Без отписки
+            // она удерживала бы каждую выгруженную TaskList (утечка на каждом открытии
+            // панели задач).
+            TaskAction.tasks.CollectionChanged -= Tasks_CollectionChanged;
         }
 
         private void DownloadsList_Loading(FrameworkElement sender, object args)

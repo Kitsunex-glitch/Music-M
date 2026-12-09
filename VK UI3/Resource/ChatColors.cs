@@ -29,7 +29,7 @@ namespace VK_UI3.Resource
             }
             else
             {
-                throw new ArgumentException("Invalid color number");
+                return colors[0];
             }
         }
         public Windows.UI.Color GetColorByText(string text)

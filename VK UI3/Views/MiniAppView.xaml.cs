@@ -1238,8 +1238,24 @@ if (window.chrome && window.chrome.webview) {
 
             try
             {
-                if (WebView?.CoreWebView2 != null)
-                    WebView.CoreWebView2.NewWindowRequested -= CoreWebView2_NewWindowRequested;
+                WebView.CoreWebView2Initialized -= WebView_CoreWebView2Initialized;
+            }
+            catch { }
+
+            try
+            {
+                // Снимаем ВСЕ подписки на CoreWebView2: он живёт дольше страницы
+                // (общий процесс WebView2), и оставленные обработчики удерживали бы
+                // MiniAppView в памяти после закрытия вкладки — утечка на каждую вкладку.
+                var core = WebView?.CoreWebView2;
+                if (core != null)
+                {
+                    core.NewWindowRequested -= CoreWebView2_NewWindowRequested;
+                    core.WebMessageReceived -= CoreWebView2_WebMessageReceived;
+                    core.SourceChanged -= CoreWebView2_SourceChanged;
+                    core.FrameNavigationCompleted -= CoreWebView2_FrameNavigationCompleted;
+                    core.ProcessFailed -= CoreWebView2_ProcessFailed;
+                }
             }
             catch { }
         }

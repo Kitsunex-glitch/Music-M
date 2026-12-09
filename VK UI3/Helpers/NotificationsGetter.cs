@@ -43,10 +43,11 @@ namespace VK_UI3.Helpers
         public int? MaxLength { get; set; }
     }
 
-    internal class NotificationsGetter
+    internal class NotificationsGetter : IDisposable
     {
         private const string NotificationsUrl = "https://vkm.example.com/notifications.json";
-        private HttpClient _client;
+        private readonly HttpClient _client;
+        private bool _disposed;
 
         public NotificationsGetter()
         {
@@ -265,6 +266,9 @@ namespace VK_UI3.Helpers
         // Очистка ресурсов
         public void Dispose()
         {
+            if (_disposed)
+                return;
+            _disposed = true;
             _client?.Dispose();
         }
     }
