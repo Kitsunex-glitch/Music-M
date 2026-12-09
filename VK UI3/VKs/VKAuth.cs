@@ -1045,14 +1045,16 @@ namespace VK_UI3.VKs
                 // Exchange-токен нужен для Boom. Для токена VK ID (vk1.a..., полученного
                 // через QR-веб-поток) execute.getUserInfo недоступен, поэтому шаг
                 // не должен прерывать вход — как и в LoginWithTokenAsync.
+                //
+                // ВАЖНО: получаем токен здесь, но сохраняем его в аккаунт ПОСЛЕ
+                // заполнения профиля (ниже). Иначе он пишется в «черновую» запись
+                // activeAccount с id=0 и в БД остаётся пустая запись «Добавить».
+                string exchangeToken = null;
                 try
                 {
                     var (token, _) = await _authCategory.GetExchangeToken();
                     if (!string.IsNullOrEmpty(token))
-                    {
-                        AccountsDB.activeAccount.ExchangeToken = token;
-                        AccountsDB.activeAccount.Update();
-                    }
+                        exchangeToken = token;
                 }
                 catch (Exception ex)
                 {
@@ -1104,6 +1106,12 @@ namespace VK_UI3.VKs
                 AccountsDB.activeAccount.UserPhoto =
                     (photo ?? new Uri("https://vk.ru/images/camera_200.png")).ToString();
                 AccountsDB.activeAccount.Active = true;
+
+                // Теперь, когда id аккаунта известен, запись сохраняется корректно
+                // (id > 0). Пишем сюда и exchange-токен (нужен для Boom).
+                if (!string.IsNullOrEmpty(exchangeToken))
+                    AccountsDB.activeAccount.ExchangeToken = exchangeToken;
+
                 AccountsDB.activeAccount.Update();
 
                 // Делаем запись активной, чтобы она не висела как пустая «Добавить».
