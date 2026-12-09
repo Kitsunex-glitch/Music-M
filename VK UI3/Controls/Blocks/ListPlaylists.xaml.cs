@@ -106,8 +106,13 @@ namespace VK_UI3.Controls.Blocks
 
                 switch (localBlock.Layout.Name)
                 {
+                    // Плейлисты с несколькими обложками (как CroppedPlaylistTemplate в MusicX-WPF):
+                    // компактная горизонтальная плашка 300x60 с большой обложкой и кнопкой Play.
                     case "list":
+                    case "entity_double_grid":
                         myControl.disableLoadMode = true;
+                        myControl.ItemsPanelTemplate = this.Resources["croppedPanel"] as ItemsPanelTemplate;
+                        myControl.ItemTemplate = this.Resources["cropped"] as DataTemplate;
                         break;
                     default:
                         myControl.loadMore = load;
@@ -116,14 +121,17 @@ namespace VK_UI3.Controls.Blocks
                         break;
                 }
 
-                if (block.Meta != null && (block.Meta.anchor == "vibes" || block.Meta.anchor == "genres"))
+                if (localBlock.Layout.Name != "list" && localBlock.Layout.Name != "entity_double_grid")
+                {
+                    if (block.Meta != null && (block.Meta.anchor == "vibes" || block.Meta.anchor == "genres"))
 
-                {
-                    myControl.ItemTemplate = this.Resources["compact"] as DataTemplate;
-                }
-                else
-                {
-                    myControl.ItemTemplate = this.Resources["default"] as DataTemplate;
+                    {
+                        myControl.ItemTemplate = this.Resources["compact"] as DataTemplate;
+                    }
+                    else
+                    {
+                        myControl.ItemTemplate = this.Resources["default"] as DataTemplate;
+                    }
                 }
 
                 var pl = (DataContext as Block).Playlists;
