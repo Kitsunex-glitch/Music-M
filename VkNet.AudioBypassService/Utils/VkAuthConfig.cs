@@ -83,6 +83,30 @@ public static class VkAuthConfig
     /// <summary>Endpoint обновления токенов (мобильный flow).</summary>
     public const string RefreshTokenEndpoint = "https://api.vk.ru/oauth/token";
 
+    // -------- Идентификация клиента (User-Agent) --------
+    //
+    // VK отдаёт блоки каталога (catalog.getSection) или блок «приложение устарело»
+    // в зависимости от версии приложения в User-Agent. Значение берётся из
+    // com/vk/core/apps/BuildInfo (декомпиляция официального VK):
+    //   BuildInfo.a() == BuildInfo.d + '-' + BuildInfo.e
+    // где d — versionName, e — versionCode.
+    //
+    // versionCode 99999 — специальное значение «девелоперской» сборки: для него
+    // VK не считает клиент устаревшим (в оригинале BuildInfo.e == 99999 трактуется
+    // как debug/dev, см. xsna/hi3, xsna/vz0, xsna/yz3).
+
+    /// <summary>versionName официального клиента VK (BuildInfo.d).</summary>
+    public const string AppVersionName = "8.154";
+
+    /// <summary>versionCode официального клиента VK (BuildInfo.e).</summary>
+    public const int AppVersionCode = 99999;
+
+    /// <summary>
+    /// Полная строка версии клиента в формате VK: <c>versionName-versionCode</c>
+    /// (эквивалент <c>BuildInfo.a()</c>). Используется в User-Agent.
+    /// </summary>
+    public static string AppVersionString => $"{AppVersionName}-{AppVersionCode}";
+
     // -------- Вспомогательные --------
 
     /// <summary>URI основного auth-endpoint.</summary>
