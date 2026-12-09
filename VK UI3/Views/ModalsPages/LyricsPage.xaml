@@ -814,6 +814,197 @@
                                     </StackPanel>
                                 </Expander>
 
+                                <Expander Header="Искажение раскладки" Style="{StaticResource OptionGroupStyle}">
+                                    <StackPanel Style="{StaticResource OptionPanelStyle}">
+                                        <!--
+                                            Волна / дуга / зеркало: дополнительные «приколы»
+                                            к вееру и 3D. Волна и дуга смещают символы по Y,
+                                            зеркало отражает строку по горизонтали.
+                                        -->
+                                        <ComboBox
+                                            x:Name="DistortionCombo"
+                                            HorizontalAlignment="Stretch"
+                                            Header="Режим искажения"
+                                            SelectionChanged="DistortionCombo_SelectionChanged" />
+                                        <Slider
+                                            x:Name="WaveAmplitudeSlider"
+                                            Header="Амплитуда волны"
+                                            IsEnabled="{x:Bind IsWaveEnabled, Mode=OneWay}"
+                                            Maximum="80"
+                                            Minimum="0"
+                                            StepFrequency="1"
+                                            ValueChanged="WaveAmplitudeSlider_ValueChanged"
+                                            Value="12" />
+                                        <Slider
+                                            x:Name="WaveLengthSlider"
+                                            Header="Длина волны"
+                                            IsEnabled="{x:Bind IsWaveEnabled, Mode=OneWay}"
+                                            Maximum="800"
+                                            Minimum="40"
+                                            StepFrequency="10"
+                                            ValueChanged="WaveLengthSlider_ValueChanged"
+                                            Value="220" />
+                                        <Slider
+                                            x:Name="WaveSpeedSlider"
+                                            Header="Скорость волны"
+                                            IsEnabled="{x:Bind IsWaveEnabled, Mode=OneWay}"
+                                            Maximum="400"
+                                            Minimum="0"
+                                            StepFrequency="5"
+                                            ValueChanged="WaveSpeedSlider_ValueChanged"
+                                            Value="60" />
+                                        <Slider
+                                            x:Name="CurveAmountSlider"
+                                            Header="Степень изгиба дуги"
+                                            IsEnabled="{x:Bind IsCurveEnabled, Mode=OneWay}"
+                                            Maximum="100"
+                                            Minimum="0"
+                                            StepFrequency="1"
+                                            ValueChanged="CurveAmountSlider_ValueChanged"
+                                            Value="30" />
+                                        <Slider
+                                            x:Name="CurveRadiusSlider"
+                                            Header="Радиус дуги"
+                                            IsEnabled="{x:Bind IsCurveEnabled, Mode=OneWay}"
+                                            Maximum="2000"
+                                            Minimum="100"
+                                            StepFrequency="50"
+                                            ValueChanged="CurveRadiusSlider_ValueChanged"
+                                            Value="600" />
+                                        <ToggleSwitch
+                                            x:Name="MirrorToggle"
+                                            Header="Зеркало (отражение по горизонтали)"
+                                            Toggled="MirrorToggle_Toggled" />
+                                    </StackPanel>
+                                </Expander>
+
+                                <Expander Header="Шлейф" Style="{StaticResource OptionGroupStyle}">
+                                    <StackPanel Style="{StaticResource OptionPanelStyle}">
+                                        <ToggleSwitch
+                                            x:Name="TrailToggle"
+                                            Header="Шлейф строки"
+                                            Toggled="TrailToggle_Toggled" />
+                                        <Slider
+                                            x:Name="TrailLengthSlider"
+                                            Header="Количество копий"
+                                            IsEnabled="{x:Bind IsTrailEnabled, Mode=OneWay}"
+                                            Maximum="8"
+                                            Minimum="1"
+                                            StepFrequency="1"
+                                            ValueChanged="TrailLengthSlider_ValueChanged"
+                                            Value="3" />
+                                        <Slider
+                                            x:Name="TrailOffsetSlider"
+                                            Header="Смещение копий"
+                                            IsEnabled="{x:Bind IsTrailEnabled, Mode=OneWay}"
+                                            Maximum="40"
+                                            Minimum="1"
+                                            StepFrequency="1"
+                                            ValueChanged="TrailOffsetSlider_ValueChanged"
+                                            Value="6" />
+                                        <Slider
+                                            x:Name="TrailOpacitySlider"
+                                            Header="Непрозрачность, %"
+                                            IsEnabled="{x:Bind IsTrailEnabled, Mode=OneWay}"
+                                            Maximum="100"
+                                            Minimum="0"
+                                            StepFrequency="5"
+                                            ValueChanged="TrailOpacitySlider_ValueChanged"
+                                            Value="30" />
+                                    </StackPanel>
+                                </Expander>
+
+                                <Expander Header="Караоке-волна" Style="{StaticResource OptionGroupStyle}">
+                                    <StackPanel Style="{StaticResource OptionPanelStyle}">
+                                        <ToggleSwitch
+                                            x:Name="KaraokeWaveToggle"
+                                            Header="Бегущая волна по символам"
+                                            Toggled="KaraokeWaveToggle_Toggled" />
+                                        <Slider
+                                            x:Name="KaraokeWaveWidthSlider"
+                                            Header="Ширина волны"
+                                            IsEnabled="{x:Bind IsKaraokeWaveEnabled, Mode=OneWay}"
+                                            Maximum="1"
+                                            Minimum="0.05"
+                                            StepFrequency="0.05"
+                                            ValueChanged="KaraokeWaveWidthSlider_ValueChanged"
+                                            Value="0.35" />
+                                        <Slider
+                                            x:Name="KaraokeWaveBoostSlider"
+                                            Header="Усиление масштаба"
+                                            IsEnabled="{x:Bind IsKaraokeWaveEnabled, Mode=OneWay}"
+                                            Maximum="2"
+                                            Minimum="1"
+                                            StepFrequency="0.05"
+                                            ValueChanged="KaraokeWaveBoostSlider_ValueChanged"
+                                            Value="1.35" />
+                                    </StackPanel>
+                                </Expander>
+
+                                <Expander Header="Тень текста" Style="{StaticResource OptionGroupStyle}">
+                                    <StackPanel Style="{StaticResource OptionPanelStyle}">
+                                        <ToggleSwitch
+                                            x:Name="ShadowEffectToggle"
+                                            Header="Тень"
+                                            IsOn="False"
+                                            Toggled="ShadowEffectToggle_Toggled" />
+                                        <Slider
+                                            x:Name="ShadowBlurSlider"
+                                            Header="Размытие"
+                                            IsEnabled="{x:Bind IsShadowEffectEnabled, Mode=OneWay}"
+                                            Maximum="40"
+                                            Minimum="0"
+                                            StepFrequency="1"
+                                            ValueChanged="ShadowBlurSlider_ValueChanged"
+                                            Value="4" />
+                                        <Slider
+                                            x:Name="ShadowOffsetXSlider"
+                                            Header="Смещение X"
+                                            IsEnabled="{x:Bind IsShadowEffectEnabled, Mode=OneWay}"
+                                            Maximum="40"
+                                            Minimum="-40"
+                                            StepFrequency="1"
+                                            ValueChanged="ShadowOffsetXSlider_ValueChanged"
+                                            Value="0" />
+                                        <Slider
+                                            x:Name="ShadowOffsetYSlider"
+                                            Header="Смещение Y"
+                                            IsEnabled="{x:Bind IsShadowEffectEnabled, Mode=OneWay}"
+                                            Maximum="40"
+                                            Minimum="-40"
+                                            StepFrequency="1"
+                                            ValueChanged="ShadowOffsetYSlider_ValueChanged"
+                                            Value="2" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                FontFamily="{ThemeResource VKSansRegular}"
+                                                Text="Цвет тени" />
+                                            <Button
+                                                x:Name="ShadowColorButton"
+                                                Grid.Column="1"
+                                                Width="48"
+                                                Height="32"
+                                                Padding="0"
+                                                AutomationProperties.Name="Цвет тени текста песни"
+                                                Click="ShadowColorButton_Click">
+                                                <Border
+                                                    x:Name="ShadowColorSwatch"
+                                                    Width="26"
+                                                    Height="18"
+                                                    Background="#A0000000"
+                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4" />
+                                            </Button>
+                                        </Grid>
+                                    </StackPanel>
+                                </Expander>
+
                                 <Expander Header="Дыхание" Style="{StaticResource OptionGroupStyle}">
                                     <StackPanel Style="{StaticResource OptionPanelStyle}">
                                         <ToggleSwitch
@@ -829,6 +1020,46 @@
                                             StepFrequency="5"
                                             ValueChanged="BreathingIntensitySlider_ValueChanged"
                                             Value="80" />
+                                    </StackPanel>
+                                </Expander>
+
+                                <Expander Header="Оптимизация" Style="{StaticResource OptionGroupStyle}">
+                                    <StackPanel Style="{StaticResource OptionPanelStyle}">
+                                        <!--
+                                            Производительность и качество: motion blur на быстром
+                                            скролле, supersampling для 3D и кэш хит-теста мыши.
+                                        -->
+                                        <ToggleSwitch
+                                            x:Name="MotionBlurToggle"
+                                            Header="Motion blur на скролле"
+                                            Toggled="MotionBlurToggle_Toggled" />
+                                        <Slider
+                                            x:Name="MotionBlurAmountSlider"
+                                            Header="Сила смаза"
+                                            IsEnabled="{x:Bind IsMotionBlurEnabled, Mode=OneWay}"
+                                            Maximum="20"
+                                            Minimum="0"
+                                            StepFrequency="1"
+                                            ValueChanged="MotionBlurAmountSlider_ValueChanged"
+                                            Value="6" />
+                                        <ToggleSwitch
+                                            x:Name="ThreeDSupersamplingToggle"
+                                            Header="Анти-алиасинг 3D (supersampling)"
+                                            Toggled="ThreeDSupersamplingToggle_Toggled" />
+                                        <Slider
+                                            x:Name="ThreeDSupersamplingScaleSlider"
+                                            Header="Кратность supersampling"
+                                            IsEnabled="{x:Bind Is3DSupersamplingEnabled, Mode=OneWay}"
+                                            Maximum="4"
+                                            Minimum="2"
+                                            StepFrequency="1"
+                                            ValueChanged="ThreeDSupersamplingScaleSlider_ValueChanged"
+                                            Value="2" />
+                                        <ToggleSwitch
+                                            x:Name="MouseHitCacheToggle"
+                                            Header="Кэш хит-теста (только видимые строки)"
+                                            IsOn="True"
+                                            Toggled="MouseHitCacheToggle_Toggled" />
                                     </StackPanel>
                                 </Expander>
 

@@ -50,11 +50,74 @@ internal partial class LyricsLineRenderer
     public Color LyricsGlowColor { get; set; } = Colors.White;
     public bool IsLyricsScaleEffectEnabled { get; set; }
     public bool IsRightToLeft { get; set; }
+
+    // ---- Новые эффекты ----
+
+    /// <summary>Текущая фаза бега волны (радианы), рассчитывается в аниматоре.</summary>
+    public double WavePhase { get; set; }
+    /// <summary>Амплитуда волны, px.</summary>
+    public double WaveAmplitude { get; set; }
+    /// <summary>Длина волны, px.</summary>
+    public double WaveLength { get; set; } = 220;
+
+    /// <summary>Степень изгиба дуги (0..100).</summary>
+    public double CurveAmount { get; set; }
+    /// <summary>Радиус дуги, px.</summary>
+    public double CurveRadius { get; set; } = 600;
+
+    /// <summary>Искажение раскладки (волна / дуга).</summary>
+    public LyricsDistortionMode DistortionMode { get; set; } = LyricsDistortionMode.None;
+
+    /// <summary>Шлейф: количество копий.</summary>
+    public bool IsTrailEnabled { get; set; }
+    public int TrailLength { get; set; } = 3;
+    public double TrailOffset { get; set; } = 6;
+    public double TrailOpacity { get; set; } = 0.3;
+
+    /// <summary>Караоке-волна по символам.</summary>
+    public bool IsKaraokeWaveEnabled { get; set; }
+    public double KaraokeWaveWidth { get; set; } = 0.35;
+    public double KaraokeWaveBoost { get; set; } = 1.35;
+
+    /// <summary>Тень текста.</summary>
+    public bool IsShadowEnabled { get; set; }
+    public double ShadowBlur { get; set; } = 4;
+    public double ShadowOffsetX { get; set; }
+    public double ShadowOffsetY { get; set; } = 2;
+    public Color ShadowColor { get; set; } = Color.FromArgb(160, 0, 0, 0);
+
     public void Draw(ICanvasResourceCreator resourceCreator, CanvasDrawingSession ds)
     {
         DrawTertiaryText(ds);
         DrawPrimaryText(resourceCreator, ds);
         DrawSecondaryText(ds);
+    }
+
+    /// <summary>
+    /// Смещение символа по Y для эффектов «волна» и «дуга».
+    /// X-координата берётся относительно центра строки, чтобы волна/дуга
+    /// симметрично расходились от середины.
+    /// </summary>
+    private double GetDistortionYOffset(double charCenterX)
+    {
+        if (DistortionMode == LyricsDistortionMode.Wave)
+        {
+            double length = Math.Max(1.0, WaveLength);
+            return Math.Sin((charCenterX / length) * Math.PI * 2 + WavePhase) * WaveAmplitude;
+        }
+
+        if (DistortionMode == LyricsDistortionMode.Curve)
+        {
+            double radius = Math.Max(1.0, CurveRadius);
+            double halfWidth = Math.Max(1.0, LyricsWidth / 2);
+            // Нормируем X в диапазон [-1..1] относительно центра строки.
+            double nx = Math.Clamp((charCenterX - halfWidth) / halfWidth, -1.0, 1.0);
+            // Параболическая аппроксимация дуги: поднимаем края на CurveAmount.
+            double amount = CurveAmount / 100.0 * radius * 0.15;
+            return (1.0 - nx * nx) * amount - amount * 0.5;
+        }
+
+        return 0;
     }
 
     private void DrawTertiaryText(CanvasDrawingSession ds)
@@ -269,7 +332,16 @@ internal partial class LyricsLineRenderer
             finalOutputImage = region.CombinedEffect!;
         }
 
-        if (!IsLyricsFloatAnimationEnabled && !IsLyricsGlowEffectEnabled && !IsLyricsScaleEffectEnabled)
+        // Per-char отрисовка нужна, если включён любой из эффектов, работающих по символам.
+        bool needsPerChar =
+            IsLyricsFloatAnimationEnabled ||
+            IsLyricsGlowEffectEnabled ||
+            IsLyricsScaleEffectEnabled ||
+            IsKaraokeWaveEnabled ||
+            IsTrailEnabled ||
+            DistortionMode is LyricsDistortionMode.Wave or LyricsDistortionMode.Curve;
+
+        if (!needsPerChar)
         {
             ds.DrawImage(finalOutputImage);
         }
@@ -312,11 +384,61 @@ internal partial class LyricsLineRenderer
         double glow = renderChar.GlowTransition.Value;
         double floatOffset = renderChar.FloatTransition.Value;
 
-        var destCharRect = sourceCharRect.Scale(scale).AddY(floatOffset);
+        // Искажение раскладки (волна / дуга): смещение символа по Y.
+        // Центр символа берём в координатах раскладки (до сдвига строки).
+        double distortionY = 0;
+        if (DistortionMode is LyricsDistortionMode.Wave or LyricsDistortionMode.Curve)
+        {
+            distortionY = GetDistortionYOffset(rect.X + rect.Width / 2);
+        }
+
+        // Караоке-волна: бегущая волна яркости/масштаба по символам.
+        if (IsKaraokeWaveEnabled && Line.PrimaryText.Length > 0)
+        {
+            double charPos = (double)charIndex / Math.Max(1, Line.PrimaryText.Length - 1);
+            double head = (CurrentProgressMs <= 0 || Line.EndMs <= Line.StartMs)
+                ? 0
+                : Math.Clamp((CurrentProgressMs - Line.StartMs) / (double)(Line.EndMs - Line.StartMs), 0, 1);
+            double width = Math.Clamp(KaraokeWaveWidth, 0.01, 1.0);
+            double dist = Math.Abs(charPos - head);
+            double bump = Math.Max(0.0, 1.0 - dist / width);
+            scale *= 1.0 + (KaraokeWaveBoost - 1.0) * bump;
+        }
+
+        var destCharRect = sourceCharRect.Scale(scale).AddY(floatOffset + distortionY);
 
         if (!AutoWrap)
         {
             destCharRect = destCharRect.AddX(Line.PrimaryXOffsetTransition.Value);
+        }
+
+        // Тень текста (рисуется под свечением и текстом).
+        // Эффекты переиспользуются из renderChar — без аллокации на каждый кадр.
+        if (IsShadowEnabled && ShadowColor.A > 0)
+        {
+            renderChar.ShadowCrop.Source = source;
+            renderChar.ShadowCrop.SourceRectangle = sourceCharRect;
+            renderChar.ShadowBlur.BlurAmount = (float)Math.Max(0, ShadowBlur);
+            renderChar.ShadowTint.Color = ShadowColor;
+            renderChar.ShadowOpacity.Opacity = ShadowColor.A / 255f;
+
+            var shadowRect = destCharRect.AddX(ShadowOffsetX).AddY(ShadowOffsetY);
+            ds.DrawImage(renderChar.ShadowOpacity, shadowRect.Extend(destCharRect.Height), sourceCharRect.Extend(sourceCharRect.Height));
+        }
+
+        // Шлейф: несколько полупрозрачных копий со сдвигом вверх (по движению строки).
+        if (IsTrailEnabled && TrailLength > 0 && TrailOpacity > 0)
+        {
+            int copies = Math.Clamp(TrailLength, 1, 8);
+            for (int t = copies; t >= 1; t--)
+            {
+                double factor = (double)t / copies;
+                double offset = TrailOffset * t;
+                var trailRect = destCharRect.AddY(offset);
+                renderChar.TrailOpacity.Source = source;
+                renderChar.TrailOpacity.Opacity = (float)(TrailOpacity * (1.0 - factor) + 0.02);
+                ds.DrawImage(renderChar.TrailOpacity, trailRect, sourceCharRect);
+            }
         }
 
         // Draw glow

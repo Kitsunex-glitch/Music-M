@@ -27,15 +27,6 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace VK_UI3.Views.ModalsPages
 {
-    public class ArgsSeconds : EventArgs
-    {
-        public ArgsSeconds(int mssecond)
-        {
-            this.mssecond = mssecond;
-        }
-
-        public int mssecond { get; set; }
-    }
 
     /// <summary>
     /// Страница текста песни на основе DevWinUI <see cref="BetterLyric"/>.
@@ -1118,7 +1109,12 @@ namespace VK_UI3.Views.ModalsPages
             bool Breathing,
             bool ThreeD,
             bool Fan,
-            bool FadeOut);
+            bool FadeOut,
+            LyricsDistortionMode Distortion,
+            bool Mirror,
+            bool Trail,
+            bool KaraokeWave,
+            bool Shadow);
 
         private static TimedEffectProfile CaptureTimedProfile(BetterLyric v) => new(
             v.WordByWordEffectMode,
@@ -1130,7 +1126,12 @@ namespace VK_UI3.Views.ModalsPages
             v.IsLyricsBrethingEffectEnabled,
             v.Is3DLyricsEnabled,
             v.IsFanLyricsEnabled,
-            v.IsLyricsFadeOutEffectEnabled);
+            v.IsLyricsFadeOutEffectEnabled,
+            v.LyricsDistortionMode,
+            v.IsLyricsMirrorEnabled,
+            v.IsLyricsTrailEffectEnabled,
+            v.IsLyricsKaraokeWaveEnabled,
+            v.IsLyricsShadowEffectEnabled);
 
         private static void ApplyTimedProfile(BetterLyric v, in TimedEffectProfile p)
         {
@@ -1144,6 +1145,11 @@ namespace VK_UI3.Views.ModalsPages
             v.Is3DLyricsEnabled = p.ThreeD;
             v.IsFanLyricsEnabled = p.Fan;
             v.IsLyricsFadeOutEffectEnabled = p.FadeOut;
+            v.LyricsDistortionMode = p.Distortion;
+            v.IsLyricsMirrorEnabled = p.Mirror;
+            v.IsLyricsTrailEffectEnabled = p.Trail;
+            v.IsLyricsKaraokeWaveEnabled = p.KaraokeWave;
+            v.IsLyricsShadowEffectEnabled = p.Shadow;
         }
 
         /// <summary>Текущий текст отображается без таймингов.</summary>
@@ -2111,6 +2117,13 @@ namespace VK_UI3.Views.ModalsPages
         public bool IsFanEnabled => LyricsView.IsFanLyricsEnabled;
         public bool Is3DEnabled => LyricsView.Is3DLyricsEnabled;
         public bool IsBreathingEnabled => LyricsView.IsLyricsBrethingEffectEnabled;
+        public bool IsWaveEnabled => LyricsView.LyricsDistortionMode == LyricsDistortionMode.Wave;
+        public bool IsCurveEnabled => LyricsView.LyricsDistortionMode == LyricsDistortionMode.Curve;
+        public bool IsTrailEnabled => LyricsView.IsLyricsTrailEffectEnabled;
+        public bool IsKaraokeWaveEnabled => LyricsView.IsLyricsKaraokeWaveEnabled;
+        public bool IsShadowEffectEnabled => LyricsView.IsLyricsShadowEffectEnabled;
+        public bool IsMotionBlurEnabled => LyricsView.IsMotionBlurEnabled;
+        public bool Is3DSupersamplingEnabled => LyricsView.Is3DSupersamplingEnabled;
 
         private void RefreshDependentBindings()
         {
@@ -2386,6 +2399,7 @@ namespace VK_UI3.Views.ModalsPages
             GlowScopeCombo.ItemsSource = Enum.GetValues<LyricEffectScope>();
             EasingTypeCombo.ItemsSource = Enum.GetValues<AnimationEasingType>();
             EasingModeCombo.ItemsSource = Enum.GetValues<AnimationEaseMode>();
+            DistortionCombo.ItemsSource = Enum.GetValues<LyricsDistortionMode>();
 
             // Пока страница не загружена, шаблон контрола ещё не применён (нет Canvas),
             // поэтому настройки раскладываются в OnLoaded — иначе изменения теряются.
@@ -2500,6 +2514,33 @@ namespace VK_UI3.Views.ModalsPages
                 v.IsLyricsShadowEffectEnabled = false;
                 v.PositionOffset = 0;
                 v.IsScrollViewerEnabled = true;
+
+                // ---- Новые эффекты ----
+                v.LyricsDistortionMode = LyricsDistortionMode.None;
+                v.LyricsWaveAmplitude = 12;
+                v.LyricsWaveLength = 220;
+                v.LyricsWaveSpeed = 60;
+                v.LyricsCurveAmount = 30;
+                v.LyricsCurveRadius = 600;
+                v.IsLyricsMirrorEnabled = false;
+                v.IsLyricsTrailEffectEnabled = false;
+                v.LyricsTrailLength = 3;
+                v.LyricsTrailOffset = 6;
+                v.LyricsTrailOpacity = 30;
+                v.IsLyricsKaraokeWaveEnabled = false;
+                v.LyricsKaraokeWaveWidth = 0.35;
+                v.LyricsKaraokeWaveBoost = 1.35;
+                v.LyricsShadowBlur = 4;
+                v.LyricsShadowOffsetX = 0;
+                v.LyricsShadowOffsetY = 2;
+                v.LyricsShadowColor = Windows.UI.Color.FromArgb(160, 0, 0, 0);
+
+                // ---- Оптимизации ----
+                v.IsMotionBlurEnabled = false;
+                v.MotionBlurAmount = 6;
+                v.Is3DSupersamplingEnabled = false;
+                v.Lyrics3DSupersamplingScale = 2;
+                v.IsMouseHitCacheEnabled = true;
             }
             finally
             {
@@ -2723,6 +2764,84 @@ namespace VK_UI3.Views.ModalsPages
 
             BreathingIntensitySlider.Value = ApplyNumber("breathingIntensity", LyricSettingsDefaults.BreathingIntensity,
                 x => v.LyricsBreathingIntensity = (int)x);
+
+            // ---- Искажение раскладки ----
+            DistortionCombo.SelectedItem = ApplyEnum("distortionMode", LyricSettingsDefaults.DistortionMode,
+                x => v.LyricsDistortionMode = x);
+
+            WaveAmplitudeSlider.Value = ApplyNumber("waveAmplitude", LyricSettingsDefaults.WaveAmplitude,
+                x => v.LyricsWaveAmplitude = x);
+
+            WaveLengthSlider.Value = ApplyNumber("waveLength", LyricSettingsDefaults.WaveLength,
+                x => v.LyricsWaveLength = x);
+
+            WaveSpeedSlider.Value = ApplyNumber("waveSpeed", LyricSettingsDefaults.WaveSpeed,
+                x => v.LyricsWaveSpeed = x);
+
+            CurveAmountSlider.Value = ApplyNumber("curveAmount", LyricSettingsDefaults.CurveAmount,
+                x => v.LyricsCurveAmount = x);
+
+            CurveRadiusSlider.Value = ApplyNumber("curveRadius", LyricSettingsDefaults.CurveRadius,
+                x => v.LyricsCurveRadius = x);
+
+            MirrorToggle.IsOn = ApplyBool("mirror", LyricSettingsDefaults.Mirror,
+                x => v.IsLyricsMirrorEnabled = x);
+
+            // ---- Шлейф ----
+            TrailToggle.IsOn = ApplyBool("trail", LyricSettingsDefaults.Trail,
+                x => v.IsLyricsTrailEffectEnabled = x);
+
+            TrailLengthSlider.Value = ApplyNumber("trailLength", LyricSettingsDefaults.TrailLength,
+                x => v.LyricsTrailLength = (int)x);
+
+            TrailOffsetSlider.Value = ApplyNumber("trailOffset", LyricSettingsDefaults.TrailOffset,
+                x => v.LyricsTrailOffset = x);
+
+            TrailOpacitySlider.Value = ApplyNumber("trailOpacity", LyricSettingsDefaults.TrailOpacity,
+                x => v.LyricsTrailOpacity = x);
+
+            // ---- Караоке-волна ----
+            KaraokeWaveToggle.IsOn = ApplyBool("karaokeWave", LyricSettingsDefaults.KaraokeWave,
+                x => v.IsLyricsKaraokeWaveEnabled = x);
+
+            KaraokeWaveWidthSlider.Value = ApplyNumber("karaokeWaveWidth", LyricSettingsDefaults.KaraokeWaveWidth,
+                x => v.LyricsKaraokeWaveWidth = x);
+
+            KaraokeWaveBoostSlider.Value = ApplyNumber("karaokeWaveBoost", LyricSettingsDefaults.KaraokeWaveBoost,
+                x => v.LyricsKaraokeWaveBoost = x);
+
+            // ---- Тень текста (расширенная) ----
+            ShadowEffectToggle.IsOn = ApplyBool("shadowEffect", LyricSettingsDefaults.ShadowEffect,
+                x => v.IsLyricsShadowEffectEnabled = x);
+
+            ShadowBlurSlider.Value = ApplyNumber("shadowBlur", LyricSettingsDefaults.ShadowBlur,
+                x => v.LyricsShadowBlur = x);
+
+            ShadowOffsetXSlider.Value = ApplyNumber("shadowOffsetX", LyricSettingsDefaults.ShadowOffsetX,
+                x => v.LyricsShadowOffsetX = x);
+
+            ShadowOffsetYSlider.Value = ApplyNumber("shadowOffsetY", LyricSettingsDefaults.ShadowOffsetY,
+                x => v.LyricsShadowOffsetY = x);
+
+            var shadowColor = ApplyColor("shadowColor", LyricSettingsDefaults.ShadowColor,
+                x => v.LyricsShadowColor = x);
+            SetSwatch(ShadowColorSwatch, shadowColor);
+
+            // ---- Оптимизация ----
+            MotionBlurToggle.IsOn = ApplyBool("motionBlur", LyricSettingsDefaults.MotionBlur,
+                x => v.IsMotionBlurEnabled = x);
+
+            MotionBlurAmountSlider.Value = ApplyNumber("motionBlurAmount", LyricSettingsDefaults.MotionBlurAmount,
+                x => v.MotionBlurAmount = x);
+
+            ThreeDSupersamplingToggle.IsOn = ApplyBool("threeDSupersampling", LyricSettingsDefaults.ThreeDSupersampling,
+                x => v.Is3DSupersamplingEnabled = x);
+
+            ThreeDSupersamplingScaleSlider.Value = ApplyNumber("threeDSupersamplingScale", LyricSettingsDefaults.ThreeDSupersamplingScale,
+                x => v.Lyrics3DSupersamplingScale = (int)x);
+
+            MouseHitCacheToggle.IsOn = ApplyBool("mouseHitCache", LyricSettingsDefaults.MouseHitCache,
+                x => v.IsMouseHitCacheEnabled = x);
 
             RefreshDependentBindings();
         }
@@ -3276,6 +3395,240 @@ namespace VK_UI3.Views.ModalsPages
             SaveSetting("breathingIntensity", e.NewValue);
         }
 
+        // ---- Обработчики: Искажение раскладки ----
+
+        private void DistortionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_settingsInitialized || DistortionCombo.SelectedItem is not LyricsDistortionMode value)
+                return;
+
+            LyricsView.LyricsDistortionMode = value;
+            SaveSetting("distortionMode", value);
+            RefreshDependentBindings();
+        }
+
+        private void WaveAmplitudeSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsWaveAmplitude = e.NewValue;
+            SaveSetting("waveAmplitude", e.NewValue);
+        }
+
+        private void WaveLengthSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsWaveLength = e.NewValue;
+            SaveSetting("waveLength", e.NewValue);
+        }
+
+        private void WaveSpeedSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsWaveSpeed = e.NewValue;
+            SaveSetting("waveSpeed", e.NewValue);
+        }
+
+        private void CurveAmountSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsCurveAmount = e.NewValue;
+            SaveSetting("curveAmount", e.NewValue);
+        }
+
+        private void CurveRadiusSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsCurveRadius = e.NewValue;
+            SaveSetting("curveRadius", e.NewValue);
+        }
+
+        private void MirrorToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.IsLyricsMirrorEnabled = MirrorToggle.IsOn;
+            SaveSetting("mirror", MirrorToggle.IsOn);
+        }
+
+        // ---- Обработчики: Шлейф ----
+
+        private void TrailToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.IsLyricsTrailEffectEnabled = TrailToggle.IsOn;
+            SaveSetting("trail", TrailToggle.IsOn);
+            RefreshDependentBindings();
+        }
+
+        private void TrailLengthSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsTrailLength = (int)e.NewValue;
+            SaveSetting("trailLength", e.NewValue);
+        }
+
+        private void TrailOffsetSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsTrailOffset = e.NewValue;
+            SaveSetting("trailOffset", e.NewValue);
+        }
+
+        private void TrailOpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsTrailOpacity = e.NewValue;
+            SaveSetting("trailOpacity", e.NewValue);
+        }
+
+        // ---- Обработчики: Караоке-волна ----
+
+        private void KaraokeWaveToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.IsLyricsKaraokeWaveEnabled = KaraokeWaveToggle.IsOn;
+            SaveSetting("karaokeWave", KaraokeWaveToggle.IsOn);
+            RefreshDependentBindings();
+        }
+
+        private void KaraokeWaveWidthSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsKaraokeWaveWidth = e.NewValue;
+            SaveSetting("karaokeWaveWidth", e.NewValue);
+        }
+
+        private void KaraokeWaveBoostSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsKaraokeWaveBoost = e.NewValue;
+            SaveSetting("karaokeWaveBoost", e.NewValue);
+        }
+
+        // ---- Обработчики: Тень текста (расширенная) ----
+
+        private void ShadowEffectToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.IsLyricsShadowEffectEnabled = ShadowEffectToggle.IsOn;
+            SaveSetting("shadowEffect", ShadowEffectToggle.IsOn);
+            RefreshDependentBindings();
+        }
+
+        private void ShadowBlurSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsShadowBlur = e.NewValue;
+            SaveSetting("shadowBlur", e.NewValue);
+        }
+
+        private void ShadowOffsetXSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsShadowOffsetX = e.NewValue;
+            SaveSetting("shadowOffsetX", e.NewValue);
+        }
+
+        private void ShadowOffsetYSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.LyricsShadowOffsetY = e.NewValue;
+            SaveSetting("shadowOffsetY", e.NewValue);
+        }
+
+        private async void ShadowColorButton_Click(object sender, RoutedEventArgs e)
+        {
+            var picked = await PickColorAsync(LyricsView.LyricsShadowColor);
+            if (picked is not { } color)
+                return;
+
+            LyricsView.LyricsShadowColor = color;
+            SetSwatch(ShadowColorSwatch, color);
+            SaveSetting("shadowColor", ColorToSetting(color));
+        }
+
+        // ---- Обработчики: Оптимизация ----
+
+        private void MotionBlurToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.IsMotionBlurEnabled = MotionBlurToggle.IsOn;
+            SaveSetting("motionBlur", MotionBlurToggle.IsOn);
+            RefreshDependentBindings();
+        }
+
+        private void MotionBlurAmountSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.MotionBlurAmount = e.NewValue;
+            SaveSetting("motionBlurAmount", e.NewValue);
+        }
+
+        private void ThreeDSupersamplingToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.Is3DSupersamplingEnabled = ThreeDSupersamplingToggle.IsOn;
+            SaveSetting("threeDSupersampling", ThreeDSupersamplingToggle.IsOn);
+            RefreshDependentBindings();
+        }
+
+        private void ThreeDSupersamplingScaleSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.Lyrics3DSupersamplingScale = (int)e.NewValue;
+            SaveSetting("threeDSupersamplingScale", e.NewValue);
+        }
+
+        private void MouseHitCacheToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_settingsInitialized)
+                return;
+
+            LyricsView.IsMouseHitCacheEnabled = MouseHitCacheToggle.IsOn;
+            SaveSetting("mouseHitCache", MouseHitCacheToggle.IsOn);
+        }
+
         private void ResetSettingsButton_Click(object sender, RoutedEventArgs e)
         {
             foreach (var key in SettingsKeys)
@@ -3351,7 +3704,12 @@ namespace VK_UI3.Views.ModalsPages
             "scale", "scaleLongSyllable", "scaleAutoAmount", "scaleAmount",
             "easingType", "easingMode", "scrollDuration", "syncThreshold",
             "fan", "fanAngle", "threeD", "threeDX", "threeDY", "threeDZ", "threeDDepth", "threeDAutoFit",
-            "breathing", "breathingIntensity", "shadow", "positionOffset", "scrollViewer"
+            "breathing", "breathingIntensity", "shadow", "positionOffset", "scrollViewer",
+            "distortionMode", "waveAmplitude", "waveLength", "waveSpeed", "curveAmount", "curveRadius", "mirror",
+            "trail", "trailLength", "trailOffset", "trailOpacity",
+            "karaokeWave", "karaokeWaveWidth", "karaokeWaveBoost",
+            "shadowEffect", "shadowBlur", "shadowOffsetX", "shadowOffsetY", "shadowColor",
+            "motionBlur", "motionBlurAmount", "threeDSupersampling", "threeDSupersamplingScale", "mouseHitCache"
         };
 
         #endregion
@@ -3453,89 +3811,5 @@ namespace VK_UI3.Views.ModalsPages
 
         #endregion
 
-    }
-
-    public class LrcLibResponse
-    {
-        public string TrackName { get; set; }
-        public string ArtistName { get; set; }
-        public string AlbumName { get; set; }
-        public string PlainLyrics { get; set; }
-        public string SyncedLyrics { get; set; }
-    }
-
-    /// <summary>
-    /// Единственный источник дефолтов для настроек текста песни.
-    /// Используется и при первом запуске (нет записей в БД), и при сбросе.
-    /// </summary>
-    public static class LyricSettingsDefaults
-    {
-        public const LyricsTextAlignmentType Alignment = LyricsTextAlignmentType.Center;
-
-        public const string FontFamily = "Segoe UI";
-
-        public static readonly Windows.UI.Color TextColor = Microsoft.UI.Colors.White;
-        public static readonly Windows.UI.Color StrokeColor = Microsoft.UI.Colors.White;
-        public static readonly Windows.UI.Color GlowColor = Microsoft.UI.Colors.White;
-
-        public const LyricsContentOrientation Orientation = LyricsContentOrientation.Vertical;
-        public const bool AutoWrap = true;
-        public const double TopOffset = 45;
-        public const double OverallSpacing = 0.6;
-        public const double InnerSpacing = 0.1;
-
-        public const LyricFontWeight FontWeight = LyricFontWeight.SemiBold;
-        public const double FontSize = 24;
-        public const double TranslatedFontSize = 12;
-        public const bool DynamicFontSize = true;
-        public const double StrokeWidth = 0;
-        public const bool Rtl = false;
-
-        public const double PlayedOpacity = 100;
-        public const double UnplayedOpacity = 35;
-        public const double TranslatedOpacity = 70;
-
-        public const AnimationEasingType EasingType = AnimationEasingType.Quad;
-        public const AnimationEaseMode EasingMode = AnimationEaseMode.Out;
-        public const double ScrollDuration = 500;
-        public const double SyncThreshold = 150;
-
-        public const bool Shadow = false;
-        public const double PositionOffset = 0;
-        public const bool ScrollViewer = true;
-
-        public const LyricsWordByWordEffectMode WordByWord = LyricsWordByWordEffectMode.Auto;
-        public const bool Blur = true;
-        public const bool FadeOut = true;
-        public const bool OutOfSight = true;
-
-        public const bool Glow = true;
-        public const LyricEffectScope GlowScope = LyricEffectScope.LongDurationSyllable;
-        public const double GlowLongSyllable = 700;
-        public const bool GlowAutoAmount = true;
-        public const double GlowAmount = 8;
-
-        public const bool Scale = true;
-        public const double ScaleLongSyllable = 700;
-        public const bool ScaleAutoAmount = true;
-        public const double ScaleAmount = 115;
-
-        public const bool Float = true;
-        public const bool FloatAutoAmount = true;
-        public const double FloatAmount = 8;
-        public const double FloatDuration = 450;
-
-        public const bool Fan = false;
-        public const double FanAngle = 30;
-
-        public const bool ThreeD = false;
-        public const double ThreeDX = 30;
-        public const double ThreeDY = 0;
-        public const double ThreeDZ = 0;
-        public const double ThreeDDepth = 1000;
-        public const bool ThreeDAutoFit = false;
-
-        public const bool Breathing = false;
-        public const double BreathingIntensity = 80;
     }
 }

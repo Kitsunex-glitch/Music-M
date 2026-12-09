@@ -67,6 +67,30 @@ public partial class BetterLyric
     internal int lyrics3DDepth = 1000;
     internal bool isLyricsBrethingEffectEnabled = false;
     internal int lyricsBreathingIntensity = 80;
+    internal LyricsDistortionMode lyricsDistortionMode = LyricsDistortionMode.None;
+    internal double lyricsWaveAmplitude = 12;
+    internal double lyricsWaveLength = 220;
+    internal double lyricsWaveSpeed = 60;
+    internal double lyricsCurveAmount = 30;
+    internal double lyricsCurveRadius = 600;
+    internal bool isLyricsMirrorEnabled = false;
+    internal bool isLyricsTrailEffectEnabled = false;
+    internal int lyricsTrailLength = 3;
+    internal double lyricsTrailOffset = 6;
+    internal double lyricsTrailOpacity = 30;
+    internal bool isLyricsKaraokeWaveEnabled = false;
+    internal double lyricsKaraokeWaveWidth = 0.35;
+    internal double lyricsKaraokeWaveBoost = 1.35;
+    internal double lyricsShadowBlur = 4;
+    internal double lyricsShadowOffsetX = 0;
+    internal double lyricsShadowOffsetY = 2;
+    internal Color lyricsShadowColor = Color.FromArgb(160, 0, 0, 0);
+    // ---- Оптимизации/качество ----
+    internal bool isMotionBlurEnabled = false;
+    internal double motionBlurAmount = 6;
+    internal bool is3DSupersamplingEnabled = false;
+    internal int lyrics3DSupersamplingScale = 2;
+    internal bool isMouseHitCacheEnabled = true;
     public LyricsWordByWordEffectMode WordByWordEffectMode
     {
         get { return (LyricsWordByWordEffectMode)GetValue(WordByWordEffectModeProperty); }
@@ -655,4 +679,411 @@ public partial class BetterLyric
         var ctl = (BetterLyric)d;
         ctl.lyricsBreathingIntensity = (int)e.NewValue;
     }
+
+    #region Новые эффекты (искажение раскладки, шлейф, караоке-волна, тень)
+
+    /// <summary>
+    /// Дополнительное искажение раскладки строки (волна / дуга / зеркало).
+    /// Работает поверх веера и 3D и переиспользует хит-тест через
+    /// <c>GetTransformedLineCorners</c>.
+    /// </summary>
+    public LyricsDistortionMode LyricsDistortionMode
+    {
+        get { return (LyricsDistortionMode)GetValue(LyricsDistortionModeProperty); }
+        set { SetValue(LyricsDistortionModeProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsDistortionModeProperty =
+        DependencyProperty.Register(nameof(LyricsDistortionMode), typeof(LyricsDistortionMode), typeof(BetterLyric), new PropertyMetadata(LyricsDistortionMode.None, OnLyricsDistortionModeChanged));
+
+    private static void OnLyricsDistortionModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsDistortionMode = (LyricsDistortionMode)e.NewValue;
+        ctl.RequestRelayout();
+    }
+
+    /// <summary>Амплитуда волны (высота подъёма/спада), px.</summary>
+    public double LyricsWaveAmplitude
+    {
+        get { return (double)GetValue(LyricsWaveAmplitudeProperty); }
+        set { SetValue(LyricsWaveAmplitudeProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsWaveAmplitudeProperty =
+        DependencyProperty.Register(nameof(LyricsWaveAmplitude), typeof(double), typeof(BetterLyric), new PropertyMetadata(12.0, OnLyricsWaveAmplitudeChanged));
+
+    private static void OnLyricsWaveAmplitudeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsWaveAmplitude = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Длина волны (расстояние между гребнями), px.</summary>
+    public double LyricsWaveLength
+    {
+        get { return (double)GetValue(LyricsWaveLengthProperty); }
+        set { SetValue(LyricsWaveLengthProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsWaveLengthProperty =
+        DependencyProperty.Register(nameof(LyricsWaveLength), typeof(double), typeof(BetterLyric), new PropertyMetadata(220.0, OnLyricsWaveLengthChanged));
+
+    private static void OnLyricsWaveLengthChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsWaveLength = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Скорость бега волны, px/с.</summary>
+    public double LyricsWaveSpeed
+    {
+        get { return (double)GetValue(LyricsWaveSpeedProperty); }
+        set { SetValue(LyricsWaveSpeedProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsWaveSpeedProperty =
+        DependencyProperty.Register(nameof(LyricsWaveSpeed), typeof(double), typeof(BetterLyric), new PropertyMetadata(60.0, OnLyricsWaveSpeedChanged));
+
+    private static void OnLyricsWaveSpeedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsWaveSpeed = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Степень изгиба дуги (0 — плоско, 100 — сильный изгиб).</summary>
+    public double LyricsCurveAmount
+    {
+        get { return (double)GetValue(LyricsCurveAmountProperty); }
+        set { SetValue(LyricsCurveAmountProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsCurveAmountProperty =
+        DependencyProperty.Register(nameof(LyricsCurveAmount), typeof(double), typeof(BetterLyric), new PropertyMetadata(30.0, OnLyricsCurveAmountChanged));
+
+    private static void OnLyricsCurveAmountChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsCurveAmount = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Радиус дуги, px (больше — положе изгиб).</summary>
+    public double LyricsCurveRadius
+    {
+        get { return (double)GetValue(LyricsCurveRadiusProperty); }
+        set { SetValue(LyricsCurveRadiusProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsCurveRadiusProperty =
+        DependencyProperty.Register(nameof(LyricsCurveRadius), typeof(double), typeof(BetterLyric), new PropertyMetadata(600.0, OnLyricsCurveRadiusChanged));
+
+    private static void OnLyricsCurveRadiusChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsCurveRadius = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Зеркало: отражение текста по горизонтали (как «водоём»).</summary>
+    public bool IsLyricsMirrorEnabled
+    {
+        get { return (bool)GetValue(IsLyricsMirrorEnabledProperty); }
+        set { SetValue(IsLyricsMirrorEnabledProperty, value); }
+    }
+
+    public static readonly DependencyProperty IsLyricsMirrorEnabledProperty =
+        DependencyProperty.Register(nameof(IsLyricsMirrorEnabled), typeof(bool), typeof(BetterLyric), new PropertyMetadata(false, OnIsLyricsMirrorEnabledChanged));
+
+    private static void OnIsLyricsMirrorEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.isLyricsMirrorEnabled = (bool)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Шлейф: полупрозрачные копии предыдущих кадров строки.</summary>
+    public bool IsLyricsTrailEffectEnabled
+    {
+        get { return (bool)GetValue(IsLyricsTrailEffectEnabledProperty); }
+        set { SetValue(IsLyricsTrailEffectEnabledProperty, value); }
+    }
+
+    public static readonly DependencyProperty IsLyricsTrailEffectEnabledProperty =
+        DependencyProperty.Register(nameof(IsLyricsTrailEffectEnabled), typeof(bool), typeof(BetterLyric), new PropertyMetadata(false, OnIsLyricsTrailEffectEnabledChanged));
+
+    private static void OnIsLyricsTrailEffectEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.isLyricsTrailEffectEnabled = (bool)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Количество копий шлейфа.</summary>
+    public int LyricsTrailLength
+    {
+        get { return (int)GetValue(LyricsTrailLengthProperty); }
+        set { SetValue(LyricsTrailLengthProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsTrailLengthProperty =
+        DependencyProperty.Register(nameof(LyricsTrailLength), typeof(int), typeof(BetterLyric), new PropertyMetadata(3, OnLyricsTrailLengthChanged));
+
+    private static void OnLyricsTrailLengthChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsTrailLength = (int)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Смещение каждой копии шлейфа, px.</summary>
+    public double LyricsTrailOffset
+    {
+        get { return (double)GetValue(LyricsTrailOffsetProperty); }
+        set { SetValue(LyricsTrailOffsetProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsTrailOffsetProperty =
+        DependencyProperty.Register(nameof(LyricsTrailOffset), typeof(double), typeof(BetterLyric), new PropertyMetadata(6.0, OnLyricsTrailOffsetChanged));
+
+    private static void OnLyricsTrailOffsetChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsTrailOffset = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Непрозрачность первой копии шлейфа, %.</summary>
+    public double LyricsTrailOpacity
+    {
+        get { return (double)GetValue(LyricsTrailOpacityProperty); }
+        set { SetValue(LyricsTrailOpacityProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsTrailOpacityProperty =
+        DependencyProperty.Register(nameof(LyricsTrailOpacity), typeof(double), typeof(BetterLyric), new PropertyMetadata(30.0, OnLyricsTrailOpacityChanged));
+
+    private static void OnLyricsTrailOpacityChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsTrailOpacity = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Караоке-волна: бегущая волна яркости/масштаба по символам.</summary>
+    public bool IsLyricsKaraokeWaveEnabled
+    {
+        get { return (bool)GetValue(IsLyricsKaraokeWaveEnabledProperty); }
+        set { SetValue(IsLyricsKaraokeWaveEnabledProperty, value); }
+    }
+
+    public static readonly DependencyProperty IsLyricsKaraokeWaveEnabledProperty =
+        DependencyProperty.Register(nameof(IsLyricsKaraokeWaveEnabled), typeof(bool), typeof(BetterLyric), new PropertyMetadata(false, OnIsLyricsKaraokeWaveEnabledChanged));
+
+    private static void OnIsLyricsKaraokeWaveEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.isLyricsKaraokeWaveEnabled = (bool)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Ширина караоке-волны в долях от строки (0..1).</summary>
+    public double LyricsKaraokeWaveWidth
+    {
+        get { return (double)GetValue(LyricsKaraokeWaveWidthProperty); }
+        set { SetValue(LyricsKaraokeWaveWidthProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsKaraokeWaveWidthProperty =
+        DependencyProperty.Register(nameof(LyricsKaraokeWaveWidth), typeof(double), typeof(BetterLyric), new PropertyMetadata(0.35, OnLyricsKaraokeWaveWidthChanged));
+
+    private static void OnLyricsKaraokeWaveWidthChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsKaraokeWaveWidth = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Во сколько раз волна усиливает масштаб символа.</summary>
+    public double LyricsKaraokeWaveBoost
+    {
+        get { return (double)GetValue(LyricsKaraokeWaveBoostProperty); }
+        set { SetValue(LyricsKaraokeWaveBoostProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsKaraokeWaveBoostProperty =
+        DependencyProperty.Register(nameof(LyricsKaraokeWaveBoost), typeof(double), typeof(BetterLyric), new PropertyMetadata(1.35, OnLyricsKaraokeWaveBoostChanged));
+
+    private static void OnLyricsKaraokeWaveBoostChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsKaraokeWaveBoost = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Размытие тени текста, px.</summary>
+    public double LyricsShadowBlur
+    {
+        get { return (double)GetValue(LyricsShadowBlurProperty); }
+        set { SetValue(LyricsShadowBlurProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsShadowBlurProperty =
+        DependencyProperty.Register(nameof(LyricsShadowBlur), typeof(double), typeof(BetterLyric), new PropertyMetadata(4.0, OnLyricsShadowBlurChanged));
+
+    private static void OnLyricsShadowBlurChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsShadowBlur = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Смещение тени по X, px.</summary>
+    public double LyricsShadowOffsetX
+    {
+        get { return (double)GetValue(LyricsShadowOffsetXProperty); }
+        set { SetValue(LyricsShadowOffsetXProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsShadowOffsetXProperty =
+        DependencyProperty.Register(nameof(LyricsShadowOffsetX), typeof(double), typeof(BetterLyric), new PropertyMetadata(0.0, OnLyricsShadowOffsetXChanged));
+
+    private static void OnLyricsShadowOffsetXChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsShadowOffsetX = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Смещение тени по Y, px.</summary>
+    public double LyricsShadowOffsetY
+    {
+        get { return (double)GetValue(LyricsShadowOffsetYProperty); }
+        set { SetValue(LyricsShadowOffsetYProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsShadowOffsetYProperty =
+        DependencyProperty.Register(nameof(LyricsShadowOffsetY), typeof(double), typeof(BetterLyric), new PropertyMetadata(2.0, OnLyricsShadowOffsetYChanged));
+
+    private static void OnLyricsShadowOffsetYChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsShadowOffsetY = (double)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Цвет тени текста.</summary>
+    public Color LyricsShadowColor
+    {
+        get { return (Color)GetValue(LyricsShadowColorProperty); }
+        set { SetValue(LyricsShadowColorProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsShadowColorProperty =
+        DependencyProperty.Register(nameof(LyricsShadowColor), typeof(Color), typeof(BetterLyric),
+            new PropertyMetadata(Color.FromArgb(160, 0, 0, 0), OnLyricsShadowColorChanged));
+
+    private static void OnLyricsShadowColorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsShadowColor = (Color)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>
+    /// Motion blur: временно усиливать размытие строк на быстром скролле —
+    /// имитация смаза при быстром движении полотна.
+    /// </summary>
+    public bool IsMotionBlurEnabled
+    {
+        get { return (bool)GetValue(IsMotionBlurEnabledProperty); }
+        set { SetValue(IsMotionBlurEnabledProperty, value); }
+    }
+
+    public static readonly DependencyProperty IsMotionBlurEnabledProperty =
+        DependencyProperty.Register(nameof(IsMotionBlurEnabled), typeof(bool), typeof(BetterLyric), new PropertyMetadata(false, OnIsMotionBlurEnabledChanged));
+
+    private static void OnIsMotionBlurEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.isMotionBlurEnabled = (bool)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Величина motion blur на пике скорости скролла.</summary>
+    public double MotionBlurAmount
+    {
+        get { return (double)GetValue(MotionBlurAmountProperty); }
+        set { SetValue(MotionBlurAmountProperty, value); }
+    }
+
+    public static readonly DependencyProperty MotionBlurAmountProperty =
+        DependencyProperty.Register(nameof(MotionBlurAmount), typeof(double), typeof(BetterLyric), new PropertyMetadata(6.0, OnMotionBlurAmountChanged));
+
+    private static void OnMotionBlurAmountChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.motionBlurAmount = (double)e.NewValue;
+    }
+
+    /// <summary>
+    /// Анти-алиасинг для 3D: рендер слоя в увеличенном масштабе с последующим
+    /// уменьшением (supersampling) — сглаживает края текста при перспективе.
+    /// </summary>
+    public bool Is3DSupersamplingEnabled
+    {
+        get { return (bool)GetValue(Is3DSupersamplingEnabledProperty); }
+        set { SetValue(Is3DSupersamplingEnabledProperty, value); }
+    }
+
+    public static readonly DependencyProperty Is3DSupersamplingEnabledProperty =
+        DependencyProperty.Register(nameof(Is3DSupersamplingEnabled), typeof(bool), typeof(BetterLyric), new PropertyMetadata(false, OnIs3DSupersamplingEnabledChanged));
+
+    private static void OnIs3DSupersamplingEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.is3DSupersamplingEnabled = (bool)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>Кратность supersampling для 3D (2 = 2x2, 3 = 3x3).</summary>
+    public int Lyrics3DSupersamplingScale
+    {
+        get { return (int)GetValue(Lyrics3DSupersamplingScaleProperty); }
+        set { SetValue(Lyrics3DSupersamplingScaleProperty, value); }
+    }
+
+    public static readonly DependencyProperty Lyrics3DSupersamplingScaleProperty =
+        DependencyProperty.Register(nameof(Lyrics3DSupersamplingScale), typeof(int), typeof(BetterLyric), new PropertyMetadata(2, OnLyrics3DSupersamplingScaleChanged));
+
+    private static void OnLyrics3DSupersamplingScaleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyrics3DSupersamplingScale = (int)e.NewValue;
+        ctl.RequestAnimationRefresh();
+    }
+
+    /// <summary>
+    /// Кэш трансформированных углов для хит-теста: ограничивать перебор строк
+    /// видимым диапазоном вместо всех строк (ускоряет наведение при большом тексте).
+    /// </summary>
+    public bool IsMouseHitCacheEnabled
+    {
+        get { return (bool)GetValue(IsMouseHitCacheEnabledProperty); }
+        set { SetValue(IsMouseHitCacheEnabledProperty, value); }
+    }
+
+    public static readonly DependencyProperty IsMouseHitCacheEnabledProperty =
+        DependencyProperty.Register(nameof(IsMouseHitCacheEnabled), typeof(bool), typeof(BetterLyric), new PropertyMetadata(true, OnIsMouseHitCacheEnabledChanged));
+
+    private static void OnIsMouseHitCacheEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.isMouseHitCacheEnabled = (bool)e.NewValue;
+    }
+
+    #endregion
 }

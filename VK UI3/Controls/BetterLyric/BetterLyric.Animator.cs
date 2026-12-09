@@ -109,6 +109,22 @@ public partial class BetterLyric
         bool isFloatEnabled = isLyricsFloatAnimationEnabled;
         bool isScaleEnabled = isLyricsScaleEffectEnabled;
 
+        // Motion blur: чем быстрее едет полотно (больше разница между текущим и
+        // целевым скроллом при активном переходе), тем сильнее смаз строк.
+        // Дополнительно учитываем пользовательский скролл колесом.
+        double motionBlurBoost = 0;
+        if (isMotionBlurEnabled && motionBlurAmount > 0)
+        {
+            double scrollVelocity = canvasYScrollTransition.IsTransitioning
+                ? Math.Abs(canvasYScrollTransition.TargetValue - canvasYScrollTransition.Value)
+                : 0;
+            // Нормируем к высоте текста: 0..1.
+            double velocityFactor = lyricsHeight > 0
+                ? Math.Clamp(scrollVelocity / lyricsHeight, 0, 1)
+                : 0;
+            motionBlurBoost = motionBlurAmount * velocityFactor;
+        }
+
         int safeStart = Math.Max(0, startIndex);
         int safeEnd = Math.Min(lines.Count - 1, endIndex + 1);
 
@@ -214,7 +230,7 @@ public partial class BetterLyric
                 line.BlurAmountTransition.SetDelay(yScrollDelay);
                 line.BlurAmountTransition.Start(
                     (isMouseScrolling || isLineHighlighted) ? 0 :
-                    (isBlurEnabled ? (5 * distanceFactor) : 0));
+                    (isBlurEnabled ? (5 * distanceFactor) : 0) + motionBlurBoost);
 
                 line.ScaleTransition.SetDuration(yScrollDuration);
                 line.ScaleTransition.SetDelay(yScrollDelay);

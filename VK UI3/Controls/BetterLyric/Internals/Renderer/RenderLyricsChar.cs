@@ -44,6 +44,16 @@ internal partial class RenderLyricsChar : BaseRenderLyrics
     /// <summary>Окрашивает размытие свечения в заданный пользователем цвет.</summary>
     public TintEffect GlowTint { get; }
 
+    // ---- Переиспользуемые эффекты тени (создаются один раз, чтобы не
+    // аллоцировать 4 эффекта на каждый символ каждый кадр) ----
+    public CropEffect ShadowCrop { get; }
+    public GaussianBlurEffect ShadowBlur { get; }
+    public TintEffect ShadowTint { get; }
+    public OpacityEffect ShadowOpacity { get; }
+
+    /// <summary>Переиспользуемый эффект прозрачности для копий шлейфа.</summary>
+    public OpacityEffect TrailOpacity { get; }
+
     public double ProgressPlayed { get; set; } = 0; // 0~1
 
     public RenderLyricsChar(BaseLyric lyricsChars, Rect layoutRect) : base(lyricsChars)
@@ -67,6 +77,12 @@ internal partial class RenderLyricsChar : BaseRenderLyrics
         Crop = new CropEffect { BorderMode = EffectBorderMode.Hard };
         Glow = new GaussianBlurEffect { Source = Crop, BorderMode = EffectBorderMode.Soft };
         GlowTint = new TintEffect { Source = Glow, Color = Colors.White };
+
+        ShadowCrop = new CropEffect { BorderMode = EffectBorderMode.Hard };
+        ShadowBlur = new GaussianBlurEffect { Source = ShadowCrop, BorderMode = EffectBorderMode.Soft };
+        ShadowTint = new TintEffect { Source = ShadowBlur, Color = Colors.White };
+        ShadowOpacity = new OpacityEffect { Source = ShadowTint, Opacity = 1f };
+        TrailOpacity = new OpacityEffect { Source = Crop, Opacity = 1f };
     }
 
     public void Update(TimeSpan elapsedTime)
@@ -81,6 +97,11 @@ internal partial class RenderLyricsChar : BaseRenderLyrics
         Crop?.Dispose();
         Glow?.Dispose();
         GlowTint?.Dispose();
+        ShadowCrop?.Dispose();
+        ShadowBlur?.Dispose();
+        ShadowTint?.Dispose();
+        ShadowOpacity?.Dispose();
+        TrailOpacity?.Dispose();
     }
 
 }

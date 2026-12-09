@@ -46,5 +46,28 @@ internal record class LyricsRenderConfig(
     float Lyrics3DYAngle,
     float Lyrics3DZAngle,
     float Lyrics3DDepth,
-    Color LyricsGlowColor
+    Color LyricsGlowColor,
+    // ---- Новые эффекты ----
+    LyricsDistortionMode LyricsDistortionMode,
+    double LyricsWaveAmplitude,
+    double LyricsWaveLength,
+    double LyricsWaveSpeed,
+    double LyricsCurveAmount,
+    double LyricsCurveRadius,
+    bool IsLyricsMirrorEnabled,
+    bool IsLyricsTrailEffectEnabled,
+    int LyricsTrailLength,
+    double LyricsTrailOffset,
+    double LyricsTrailOpacity,
+    bool IsLyricsKaraokeWaveEnabled,
+    double LyricsKaraokeWaveWidth,
+    double LyricsKaraokeWaveBoost,
+    bool IsLyricsShadowEffectEnabled,
+    double LyricsShadowBlur,
+    double LyricsShadowOffsetX,
+    double LyricsShadowOffsetY,
+    Color LyricsShadowColor,
+    // ---- Оптимизации/качество ----
+    bool Is3DSupersamplingEnabled,
+    int Lyrics3DSupersamplingScale
 );
