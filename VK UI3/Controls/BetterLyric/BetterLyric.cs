@@ -60,7 +60,6 @@ public partial class BetterLyric : Control
 
     private readonly LyricsSynchronizer _synchronizer = new();
     private readonly LyricsRenderer _lyricsRenderer = new();
-    private readonly EdgeFadeMaskRenderer _edgeFadeMaskRenderer = new();
 
     private readonly ValueTransition<Color> _immersiveBgColorTransition = new(
         initialValue: Colors.Black,
@@ -87,6 +86,9 @@ public partial class BetterLyric : Control
 
     private TimeSpan _songPositionWithOffset;
     private TimeSpan _songPosition;
+
+    /// <summary>Накопленная фаза бега волны (радианы) для эффекта «волна».</summary>
+    private double _wavePhase;
 
     
     private int _mouseHoverLineIndex = -1;
@@ -338,6 +340,16 @@ public partial class BetterLyric : Control
     /// </summary>
     private MouseHitTransformParams BuildMouseHitTransformParams()
     {
+        // Оптимизация: если включён кэш видимого диапазона, хит-тест перебирает
+        // только видимые строки (плюс запас), а не весь текст.
+        int visibleStart = -1;
+        int visibleEnd = -1;
+        if (isMouseHitCacheEnabled)
+        {
+            visibleStart = _visibleRange.Start;
+            visibleEnd = _visibleRange.End;
+        }
+
         return new MouseHitTransformParams
         {
             IsFanEnabled = isFanLyricsEnabled,
@@ -345,7 +357,16 @@ public partial class BetterLyric : Control
             Is3DEnabled = is3DLyricsEnabled,
             ThreeDimMatrix = _lyricsRenderer.ThreeDimMatrix,
             LyricsX = renderLyricsStartX,
-            LyricsWidth = renderLyricsWidth
+            LyricsWidth = renderLyricsWidth,
+            IsMirrorEnabled = isLyricsMirrorEnabled,
+            DistortionMode = lyricsDistortionMode,
+            WavePhase = _wavePhase,
+            WaveAmplitude = lyricsWaveAmplitude,
+            WaveLength = lyricsWaveLength,
+            CurveAmount = lyricsCurveAmount,
+            CurveRadius = lyricsCurveRadius,
+            VisibleStart = visibleStart,
+            VisibleEnd = visibleEnd
         };
     }
 
@@ -971,6 +992,16 @@ public partial class BetterLyric : Control
         _immersiveBgOpacityTransition.Update(elapsedTime);
         _immersiveBgColorTransition.Update(elapsedTime);
 
+        // Бег волны: фаза растёт со временем, скорость задаётся в px/с и
+        // переводится в радианы через длину волны. Фазу держим в [0..2π),
+        // чтобы при долгом воспроизведении не терялась точность Math.Sin.
+        if (lyricsDistortionMode == LyricsDistortionMode.Wave && lyricsWaveSpeed != 0)
+        {
+            _wavePhase += elapsedTime.TotalSeconds * lyricsWaveSpeed / Math.Max(1.0, lyricsWaveLength) * Math.PI * 2;
+            _wavePhase %= Math.PI * 2;
+        }
+        _lyricsRenderer.WavePhase = _wavePhase;
+
         UpdatePlaybackState(elapsedTime);
 
         TriggerRelayout();
@@ -1221,7 +1252,7 @@ public partial class BetterLyric : Control
             _lyricsRenderer.PlayingLineTopOffsetFactor = playingLineTopOffset / 100.0;
             _lyricsRenderer.CurrentProgressMs = _songPositionWithOffset.TotalMilliseconds;
             _lyricsRenderer.PendingLineIndex = _isPlayingLinePending ? _primaryPlayingLineIndex : -1;
-            _lyricsRenderer.RenderConfig = new LyricsRenderConfig(wordByWordEffectMode, lyricsLineContentOrientation, is3DLyricsEnabled, autoWrap, isLyricsBrethingEffectEnabled, isLyricsFloatAnimationEnabled, isLyricsGlowEffectEnabled, isLyricsScaleEffectEnabled, isRightToLeftLyric, isFanLyricsEnabled, fanLyricsAngle, lyricsFontStrokeWidth, playingLineTopOffset, lyrics3DXAngle, lyrics3DYAngle, lyrics3DZAngle, lyrics3DDepth, lyricsGlowColor);
+            _lyricsRenderer.RenderConfig = new LyricsRenderConfig(wordByWordEffectMode, lyricsLineContentOrientation, is3DLyricsEnabled, autoWrap, isLyricsBrethingEffectEnabled, isLyricsFloatAnimationEnabled, isLyricsGlowEffectEnabled, isLyricsScaleEffectEnabled, isRightToLeftLyric, isFanLyricsEnabled, fanLyricsAngle, lyricsFontStrokeWidth, playingLineTopOffset, lyrics3DXAngle, lyrics3DYAngle, lyrics3DZAngle, lyrics3DDepth, lyricsGlowColor, lyricsDistortionMode, lyricsWaveAmplitude, lyricsWaveLength, lyricsWaveSpeed, lyricsCurveAmount, lyricsCurveRadius, isLyricsMirrorEnabled, isLyricsTrailEffectEnabled, lyricsTrailLength, lyricsTrailOffset, lyricsTrailOpacity, isLyricsKaraokeWaveEnabled, lyricsKaraokeWaveWidth, lyricsKaraokeWaveBoost, isLyricsShadowEffectEnabled, lyricsShadowBlur, lyricsShadowOffsetX, lyricsShadowOffsetY, lyricsShadowColor, is3DSupersamplingEnabled, lyrics3DSupersamplingScale);
             _lyricsRenderer.RenderLyricsLines = _renderLyricsLines;
             _lyricsRenderer.Update(canvas, 0, lyricsBreathingIntensity);
         }
@@ -1243,6 +1274,14 @@ public partial class BetterLyric : Control
     {
         _immersiveBgOpacityTransition.Update(elapsedTime);
         _immersiveBgColorTransition.Update(elapsedTime);
+
+        // Бег волны продолжается и для статичного текста (эффект не зависит от таймингов).
+        if (lyricsDistortionMode == LyricsDistortionMode.Wave && lyricsWaveSpeed != 0)
+        {
+            _wavePhase += elapsedTime.TotalSeconds * lyricsWaveSpeed / Math.Max(1.0, lyricsWaveLength) * Math.PI * 2;
+            _wavePhase %= Math.PI * 2;
+        }
+        _lyricsRenderer.WavePhase = _wavePhase;
 
         TriggerRelayout();
 
@@ -1320,7 +1359,7 @@ public partial class BetterLyric : Control
             // Время за пределами текста — ни одна строка не подсвечена.
             _lyricsRenderer.CurrentProgressMs = double.NegativeInfinity;
             _lyricsRenderer.PendingLineIndex = -1;
-            _lyricsRenderer.RenderConfig = new LyricsRenderConfig(wordByWordEffectMode, lyricsLineContentOrientation, is3DLyricsEnabled, autoWrap, isLyricsBrethingEffectEnabled, isLyricsFloatAnimationEnabled, isLyricsGlowEffectEnabled, isLyricsScaleEffectEnabled, isRightToLeftLyric, isFanLyricsEnabled, fanLyricsAngle, lyricsFontStrokeWidth, playingLineTopOffset, lyrics3DXAngle, lyrics3DYAngle, lyrics3DZAngle, lyrics3DDepth, lyricsGlowColor);
+            _lyricsRenderer.RenderConfig = new LyricsRenderConfig(wordByWordEffectMode, lyricsLineContentOrientation, is3DLyricsEnabled, autoWrap, isLyricsBrethingEffectEnabled, isLyricsFloatAnimationEnabled, isLyricsGlowEffectEnabled, isLyricsScaleEffectEnabled, isRightToLeftLyric, isFanLyricsEnabled, fanLyricsAngle, lyricsFontStrokeWidth, playingLineTopOffset, lyrics3DXAngle, lyrics3DYAngle, lyrics3DZAngle, lyrics3DDepth, lyricsGlowColor, lyricsDistortionMode, lyricsWaveAmplitude, lyricsWaveLength, lyricsWaveSpeed, lyricsCurveAmount, lyricsCurveRadius, isLyricsMirrorEnabled, isLyricsTrailEffectEnabled, lyricsTrailLength, lyricsTrailOffset, lyricsTrailOpacity, isLyricsKaraokeWaveEnabled, lyricsKaraokeWaveWidth, lyricsKaraokeWaveBoost, isLyricsShadowEffectEnabled, lyricsShadowBlur, lyricsShadowOffsetX, lyricsShadowOffsetY, lyricsShadowColor, is3DSupersamplingEnabled, lyrics3DSupersamplingScale);
             _lyricsRenderer.RenderLyricsLines = _renderLyricsLines;
             _lyricsRenderer.Update(canvas, 0, lyricsBreathingIntensity);
         }

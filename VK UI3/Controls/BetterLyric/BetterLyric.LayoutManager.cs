@@ -372,6 +372,24 @@ public partial class BetterLyric
         public Matrix4x4 ThreeDimMatrix { get; init; }
         public double LyricsX { get; init; }
         public double LyricsWidth { get; init; }
+
+        /// <summary>Зеркало текста по горизонтали — влияет на видимые углы строки.</summary>
+        public bool IsMirrorEnabled { get; init; }
+
+        /// <summary>Искажение раскладки (волна / дуга) — сдвигает строку по Y по X.</summary>
+        public LyricsDistortionMode DistortionMode { get; init; }
+        public double WavePhase { get; init; }
+        public double WaveAmplitude { get; init; }
+        public double WaveLength { get; init; }
+        public double CurveAmount { get; init; }
+        public double CurveRadius { get; init; }
+
+        /// <summary>
+        /// Ограничить перебор строк видимым диапазоном (оптимизация хит-теста).
+        /// -1 — перебирать все строки.
+        /// </summary>
+        public int VisibleStart { get; init; }
+        public int VisibleEnd { get; init; }
     }
 
     internal static int FindMouseHoverLineIndex(
@@ -407,9 +425,12 @@ public partial class BetterLyric
 
         double yOffsetBase = currentScrollOffset + lyricsHeight * playingLineTopOffsetFactor;
 
-        // Трансформации не заданы (fan и 3D выключены): поведение прежнее —
+        // Трансформации не заданы (fan/3D/зеркало/искажение выключены): поведение прежнее —
         // бинарный поиск по «сырому» Y и проверка «сырого» прямоугольника.
-        bool hasTransform = transform.IsFanEnabled || transform.Is3DEnabled;
+        bool hasTransform = transform.IsFanEnabled
+            || transform.Is3DEnabled
+            || transform.IsMirrorEnabled
+            || transform.DistortionMode is LyricsDistortionMode.Wave or LyricsDistortionMode.Curve;
         if (!hasTransform)
         {
             int left = 0, right = lines.Count - 1, result = -1;
@@ -445,13 +466,26 @@ public partial class BetterLyric
         // Есть трансформации: экранный Y строки больше не монотонен относительно
         // «сырого», поэтому бинарный поиск неприменим — идём линейно и проверяем
         // трансформированный (видимый) прямоугольник каждой строки.
+        //
+        // Оптимизация: если задан видимый диапазон, перебираем только его
+        // (плюс запас ±2 строки на случай частично видимых строк на границе).
+        // Раньше перебирались ВСЕ строки каждый кадр — при большом тексте это
+        // заметно нагружало наведение мыши.
+        int scanStart = 0;
+        int scanEnd = lines.Count - 1;
+        if (transform.VisibleStart >= 0 && transform.VisibleEnd >= transform.VisibleStart)
+        {
+            scanStart = Math.Max(0, transform.VisibleStart - 2);
+            scanEnd = Math.Min(lines.Count - 1, transform.VisibleEnd + 2);
+        }
+
         int bestIndex = -1;
         // Для выбора при наложении используем площадь наклонного четырёхугольника.
         double bestArea = double.MaxValue;
 
         Span<Vector2> quad = stackalloc Vector2[4];
 
-        for (int i = 0; i < lines.Count; i++)
+        for (int i = scanStart; i <= scanEnd; i++)
         {
             var line = lines[i];
             if (line == null || line.PrimaryTextLayout == null) continue;
@@ -515,11 +549,41 @@ public partial class BetterLyric
                 * (transform.FanLyricsAngle < 0 ? 1 : -1);
         }
 
-        // Матрица 2D-трансформации: масштаб вокруг центра → поворот веера → сдвиг.
+        // Искажение раскладки (волна / дуга): наклонный четырёхугольник строки —
+        // верхние углы смещаются по Y по X. Для волны/дуги используем среднюю фазу
+        // по X верхних углов (упрощение — линия как целое).
+        if (transform.DistortionMode is LyricsDistortionMode.Wave or LyricsDistortionMode.Curve)
+        {
+            for (int c = 0; c < corners.Length; c++)
+            {
+                double nx = (corners[c].X - center.X);
+                double dy;
+                if (transform.DistortionMode == LyricsDistortionMode.Wave)
+                {
+                    double length = Math.Max(1.0, transform.WaveLength);
+                    dy = Math.Sin((nx / length) * Math.PI * 2 + transform.WavePhase) * transform.WaveAmplitude;
+                }
+                else
+                {
+                    double radius = Math.Max(1.0, transform.CurveRadius);
+                    double halfWidth = Math.Max(1.0, transform.LyricsWidth / 2);
+                    double norm = Math.Clamp(nx / halfWidth, -1.0, 1.0);
+                    double amount = transform.CurveAmount / 100.0 * radius * 0.15;
+                    dy = (1.0 - norm * norm) * amount - amount * 0.5;
+                }
+                corners[c] = new Vector2(corners[c].X, corners[c].Y + (float)dy);
+            }
+        }
+
+        // Матрица 2D-трансформации: масштаб вокруг центра → поворот веера → зеркало → сдвиг.
         var m = Matrix3x2.CreateScale((float)line.ScaleTransition.Value, center);
         if (transform.IsFanEnabled)
         {
             m *= Matrix3x2.CreateRotation((float)line.AngleTransition.Value, new Vector2((float)rotationX, center.Y));
+        }
+        if (transform.IsMirrorEnabled)
+        {
+            m *= Matrix3x2.CreateScale(-1f, 1f, center);
         }
         m *= Matrix3x2.CreateTranslation((float)xOffset, (float)yOffset);
 

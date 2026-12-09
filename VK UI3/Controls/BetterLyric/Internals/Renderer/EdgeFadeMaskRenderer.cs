@@ -243,5 +243,14 @@ internal partial class EdgeFadeMaskRenderer : IDisposable
     {
         _maskBrush?.Dispose();
         _maskCommandList?.Dispose();
+
+        // Обнуляем ссылки и сбрасываем кэш-состояние: иначе после Dispose
+        // (например, при OnUnloaded и повторном Loaded) проверка кэша
+        // «_maskBrush != null» пройдёт и Update вернётся рано, оставив
+        // в Brush уже освобождённый объект — использование disposed
+        // CanvasImageBrush в ds.CreateLayer даст сбой отрисовки.
+        _maskBrush = null;
+        _maskCommandList = null;
+        _currentMode = MaskRenderMode.None;
     }
 }

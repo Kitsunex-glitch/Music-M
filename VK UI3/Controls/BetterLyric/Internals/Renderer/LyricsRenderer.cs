@@ -59,6 +59,12 @@ internal partial class LyricsRenderer : BreathingRendererBase, IDisposable
     public bool IsLyricsVisible { get; set; } = true;
     public double PlayingLineTopOffsetFactor { get; set; }
 
+    /// <summary>
+    /// Текущая фаза бега волны (радианы). Обновляется в кадровом цикле и
+    /// передаётся в per-char рендеринг для эффекта «волна».
+    /// </summary>
+    public double WavePhase { get; set; }
+
     public double CurrentProgressMs { get; set; }
 
     /// <summary>
@@ -102,11 +108,52 @@ internal partial class LyricsRenderer : BreathingRendererBase, IDisposable
                 layerDrawn = DrawLyricsWithEdgeFadeHandled(control, layerDs);
             }
 
-            ds.DrawImage(new Transform3DEffect
+            // Анти-алиасинг 3D (supersampling): слой рисуется в увеличенном масштабе,
+            // трансформируется с перспективой, затем уменьшается обратно — края текста
+            // при наклоне/перспективе становятся гладкими.
+            int ss = RenderConfig.Is3DSupersamplingEnabled
+                ? Math.Clamp(RenderConfig.Lyrics3DSupersamplingScale, 2, 4)
+                : 1;
+
+            if (ss > 1)
             {
-                Source = layer,
-                TransformMatrix = _threeDimMatrix
-            });
+                float up = ss;
+                float down = 1f / ss;
+
+                using var upscaled = new ScaleEffect
+                {
+                    Source = layer,
+                    Scale = new Vector2(up, up),
+                    InterpolationMode = CanvasImageInterpolation.HighQualityCubic
+                };
+
+                using var transformed = new Transform3DEffect
+                {
+                    Source = upscaled,
+                    TransformMatrix = _threeDimMatrix
+                };
+
+                using var downscaled = new ScaleEffect
+                {
+                    Source = transformed,
+                    Scale = new Vector2(down, down),
+                    InterpolationMode = CanvasImageInterpolation.HighQualityCubic
+                };
+
+                ds.DrawImage(downscaled);
+            }
+            else
+            {
+                // ВАЖНО: эффект создаётся каждый кадр — обязательно освобождаем
+                // его через using, иначе на каждый кадр с включённым 3D утекает
+                // COM-объект Transform3DEffect (Win2D не владеет им автоматически).
+                using var transformed = new Transform3DEffect
+                {
+                    Source = layer,
+                    TransformMatrix = _threeDimMatrix
+                };
+                ds.DrawImage(transformed);
+            }
 
             return layerDrawn;
         }
@@ -182,7 +229,25 @@ internal partial class LyricsRenderer : BreathingRendererBase, IDisposable
                 LyricsGlowColor = RenderConfig.LyricsGlowColor,
                 IsLyricsScaleEffectEnabled = RenderConfig.IsLyricsScaleEffectEnabled,
                 WordByWordEffectMode = RenderConfig.WordByWordEffectMode,
-                IsRightToLeft = RenderConfig.IsRightToLeftLyric
+                IsRightToLeft = RenderConfig.IsRightToLeftLyric,
+                DistortionMode = RenderConfig.LyricsDistortionMode,
+                WavePhase = WavePhase,
+                WaveAmplitude = RenderConfig.LyricsWaveAmplitude,
+                WaveLength = RenderConfig.LyricsWaveLength,
+                CurveAmount = RenderConfig.LyricsCurveAmount,
+                CurveRadius = RenderConfig.LyricsCurveRadius,
+                IsTrailEnabled = RenderConfig.IsLyricsTrailEffectEnabled,
+                TrailLength = RenderConfig.LyricsTrailLength,
+                TrailOffset = RenderConfig.LyricsTrailOffset,
+                TrailOpacity = RenderConfig.LyricsTrailOpacity / 100.0,
+                IsKaraokeWaveEnabled = RenderConfig.IsLyricsKaraokeWaveEnabled,
+                KaraokeWaveWidth = RenderConfig.LyricsKaraokeWaveWidth,
+                KaraokeWaveBoost = RenderConfig.LyricsKaraokeWaveBoost,
+                IsShadowEnabled = RenderConfig.IsLyricsShadowEffectEnabled,
+                ShadowBlur = RenderConfig.LyricsShadowBlur,
+                ShadowOffsetX = RenderConfig.LyricsShadowOffsetX,
+                ShadowOffsetY = RenderConfig.LyricsShadowOffsetY,
+                ShadowColor = RenderConfig.LyricsShadowColor
             };
 
             if (isPlaying)
@@ -197,6 +262,13 @@ internal partial class LyricsRenderer : BreathingRendererBase, IDisposable
                 xOffset += Math.Abs(line.AngleTransition.Value) / (Math.PI / 2) * LyricsWidth / 2 * (RenderConfig.FanLyricsAngle < 0 ? 1 : -1);
                 var rotationY = line.CenterPosition.Y;
                 ds.Transform *= Matrix3x2.CreateRotation((float)line.AngleTransition.Value, new Vector2((float)rotationX, rotationY));
+            }
+
+            // Зеркало: отражение текста по горизонтали вокруг центра строки,
+            // как «водоём». Применяется до сдвига, чтобы отражение не «уезжало».
+            if (RenderConfig.IsLyricsMirrorEnabled)
+            {
+                ds.Transform *= Matrix3x2.CreateScale(-1f, 1f, line.CenterPosition);
             }
 
             ds.Transform *= Matrix3x2.CreateTranslation((float)xOffset, (float)yOffset);
@@ -316,6 +388,12 @@ internal partial class LyricsRenderer : BreathingRendererBase, IDisposable
     public void Dispose()
     {
         _edgeFadeMaskRenderer.Dispose();
+
+        // Рендерер переживает выгрузку контрола (readonly-поле в BetterLyric),
+        // поэтому снимаем ссылку на освобождённые строки — иначе до повторного
+        // Loaded он держит disposed CanvasTextLayout/эффекты, а кадр мог бы
+        // обратиться к ним (use-after-free).
+        RenderLyricsLines = null;
     }
 
 }
