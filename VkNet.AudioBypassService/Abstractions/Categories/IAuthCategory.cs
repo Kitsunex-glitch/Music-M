@@ -12,8 +12,19 @@ public interface IAuthCategory
     Task<AuthValidatePhoneResponse> ValidatePhoneAsync(string phone, string sid, bool allowCallReset = true, [CanBeNull] IEnumerable<LoginWay> loginWays = null);
 
     Task<AuthCodeResponse> GetAuthCodeAsync(string deviceName, bool forceRegenerate = true);
-    
+
     Task<AuthCheckResponse> CheckAuthCodeAsync(string authHash, string token);
+
+    /// <summary>
+    /// Проверяет статус QR-кода по auth_code (auth.getAuthCodeStatus).
+    /// </summary>
+    Task<AuthCheckResponse> GetAuthCodeStatusAsync(string authCode);
+
+    /// <summary>
+    /// Отправляет код, показанный на телефоне, на проверку (auth.validateAuthCode).
+    /// Вызывается с десктопа в веб-потоке QR-входа.
+    /// </summary>
+    Task<AuthCheckResponse> ValidateAuthCodeAsync(string authHash, string validationCode);
 
     Task<string> connect_code_auth(string token, string uuid);
 

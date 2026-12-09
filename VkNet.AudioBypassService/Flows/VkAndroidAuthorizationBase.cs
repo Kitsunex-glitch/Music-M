@@ -196,10 +196,13 @@ internal abstract class VkAndroidAuthorizationBase : IAuthorizationFlow
             { "supported_ways", authParams.SupportedWays },
             { "device_id", await GetDeviceIdAsync() },
             { "device_os", "android" },
-            { "api_id", authParams.ApplicationId },
+            // client_id / api_id официального Android-клиента VK (VK_AUTH_FLOW.md: xsna/k46, xsna/em7.g()).
+            { "client_id", VkAuthConfig.AppIdString },
+            { "api_id", VkAuthConfig.AppIdString },
+            { "client_secret", VkAuthConfig.ClientSecret },
             { "https", true },
             { "lang", _languageService.GetLanguage()?.ToString() ?? "ru" },
-            { "v", _versionManager.Version },
+            { "v", VkAuthConfig.ApiVersion },
             { "anonymous_token", _tokenStore.Token },
         };
         

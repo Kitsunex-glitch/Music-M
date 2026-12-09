@@ -82,6 +82,21 @@ namespace VK_UI3
 
             var container = StaticService.Container = services.BuildServiceProvider();
 
+            // ВАЖНО: версию API нужно установить ДО первого обращения к IVkApiInvoke,
+            // иначе запросы (catalog.getSection и др.) уйдут с дефолтной версией
+            // VkApiVersionManager (5.126), и VK вернёт блок «приложение устарело».
+            // VkService задаёт версию в своём конструкторе, но он создаётся лениво,
+            // поэтому дублируем установку здесь для глобального singleton.
+            try
+            {
+                var versionManager = container.GetRequiredService<VkNet.Abstractions.Core.IVkApiVersionManager>();
+                var ver = VkNet.AudioBypassService.Utils.VkAuthConfig.ApiVersion.Split('.');
+                versionManager.SetVersion(int.Parse(ver[0]), int.Parse(ver[1]));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[App] Не удалось установить версию API: {ex.Message}");
+            }
 
             // var container  = services.BuildServiceProvider();
             if (AccountsDB.activeAccount.Token == null)

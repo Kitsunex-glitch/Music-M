@@ -93,6 +93,16 @@
                     Content="Войти"
                     Style="{StaticResource AccentButtonStyle}" />
 
+                <!--  Вход по QR-коду (сканирование телефоном в приложении VK)  -->
+                <Button
+                    x:Name="QrLoginButton"
+                    Margin="0,8,0,0"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.HelpText="Вход путём сканирования QR-кода приложением VK на телефоне"
+                    AutomationProperties.Name="Войти по QR-коду"
+                    Click="QrLoginButton_Click"
+                    Content="Войти по QR-коду" />
+
                 <!--
                     Вход по готовому access_token: без логина, пароля и 2FA.
                     Токен вводится в отдельной всплывающей панели, чтобы форма

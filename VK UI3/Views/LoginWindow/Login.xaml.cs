@@ -68,6 +68,16 @@ namespace VK_UI3.Views.LoginWindow
         }
 
         /// <summary>
+        /// Открывает страницу входа по QR-коду. QR-вход не требует логина/пароля:
+        /// пользователь сканирует код приложением VK на телефоне, а приложение
+        /// опрашивает состояние и по подтверждению выполняет вход с доступом к музыке.
+        /// </summary>
+        private void QrLoginButton_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(QrAuthPage), new VKAuth(this), new DrillInNavigationTransitionInfo());
+        }
+
+        /// <summary>
         /// Запускает авторизацию и переводит на страницу ожидания.
         /// <para>
         /// Раньше здесь был <c>new Task(...).RunSynchronously()</c> вокруг метода,

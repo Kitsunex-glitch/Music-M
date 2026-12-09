@@ -27,6 +27,24 @@ public static class VkAuthConfig
     /// <summary>client_secret / api_secret официального Android-клиента VK.</summary>
     public const string ClientSecret = "hHbZxrka2uZ6jB1inYsH";
 
+    // -------- QR web-flow (VK ID) --------
+    //
+    // QR-вход по коду идёт через веб-поток VK ID (id.vk.ru) и использует ДРУГОЙ app_id,
+    // чем мобильный OAuth: client_id = 2274003 (супер-приложение/VK Me). Это видно из
+    // реального запроса браузера:
+    //   POST https://api.vk.ru/method/auth.getAuthCode?v=5.280&client_id=2274003
+    // а anonymous_token содержит внутри "app_id":2274003.
+    // auth_url из ответа имеет вид https://qr.vk.ru/ca?q=<auth_code> — именно он кодируется в QR.
+
+    /// <summary>client_id веб-потока QR-входа (супер-приложение VK).</summary>
+    public const ulong QrClientId = 2274003;
+
+    /// <summary>client_id веб-потока QR-входа (строкой).</summary>
+    public const string QrClientIdString = "2274003";
+
+    /// <summary>Версия API, используемая веб-потоком QR-входа (VK ID).</summary>
+    public const string QrApiVersion = "5.280";
+
     /// <summary>Версия API, используемая рантаймом приложения VK.</summary>
     public const string ApiVersion = "5.291";
 
