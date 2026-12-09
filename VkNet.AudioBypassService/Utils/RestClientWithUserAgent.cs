@@ -14,7 +14,7 @@ namespace VkNet.AudioBypassService.Utils
 	{
 		private static readonly IDictionary<string, string> VkHeaders = new Dictionary<string, string>
 		{
-            { "User-Agent", "VKAndroidApp/10.0 (Android 12; SDK 36; arm64-v8a; Pixel 11; ru; 2960x1440)" },
+			{ "User-Agent", "VKAndroidApp/8.154-99999 (Android 12; SDK 32; arm64-v8a; Pixel 6; ru; 2960x1440)" },
             { "X-VK-Android-Client", "new" },
 			{ "Referer", "https://id.vk.ru/" },
 			{ "Origin", "https://id.vk.ru" },
