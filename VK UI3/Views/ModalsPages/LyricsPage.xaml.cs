@@ -18,6 +18,7 @@ using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using VK_UI3.Controllers;
 using VK_UI3.Controls.BetterLyric;
@@ -49,6 +50,13 @@ namespace VK_UI3.Views.ModalsPages
         /// <summary>Минимальная длительность слога, чтобы эффекты (glow/scale) выглядели осмысленно.</summary>
         private const int MinSyllableDurationMs = 120;
 
+        /// <summary>
+        /// Общий таймаут на один сетевой запрос текста. Если источник не ответил за это
+        /// время — запрос считается неудачным, чтобы индикатор загрузки не «висел» вечно
+        /// (источник мог зависнуть, потерять соединение и т.п.).
+        /// </summary>
+        private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+
         public event PropertyChangedEventHandler PropertyChanged;
 
         private readonly GeniusService _geniusService;
@@ -56,6 +64,13 @@ namespace VK_UI3.Views.ModalsPages
         private VkNet.Model.Attachments.Audio _currentTrack;
         private DispatcherTimer _timer;
         private bool _disposed;
+
+        /// <summary>
+        /// Отменяет сетевые запросы предыдущей загрузки. При старте новой загрузки
+        /// (смена трека/источника) предыдущая отменяется — иначе «зависший» запрос
+        /// держал бы индикатор загрузки бесконечно.
+        /// </summary>
+        private CancellationTokenSource _loadCts;
 
         /// <summary>
         /// Разрешение на работу синхронизации. Таймер, позиция и загрузка текста
@@ -83,6 +98,36 @@ namespace VK_UI3.Views.ModalsPages
             set => SetProperty(ref _credits, value);
         }
         private string _credits;
+
+        /// <summary>
+        /// Имя источника, из которого фактически загружен текст
+        /// (VK / Genius / LRCLib и признак наличия таймингов). Показывается в тулбаре,
+        /// чтобы пользователь видел, откуда взят текст.
+        /// </summary>
+        public string SourceName
+        {
+            get => _sourceName;
+            set
+            {
+                if (_sourceName == value)
+                    return;
+
+                SetProperty(ref _sourceName, value);
+                UpdateSourceIndicator();
+            }
+        }
+        private string _sourceName;
+
+        /// <summary>Показывает/скрывает индикатор источника в тулбаре.</summary>
+        private void UpdateSourceIndicator()
+        {
+            if (SourceIndicator == null)
+                return;
+
+            SourceIndicator.Visibility = string.IsNullOrWhiteSpace(_sourceName)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
 
         /// <summary>
         /// Текущий текст не имеет таймингов (нет синхронизации с плеером).
@@ -123,8 +168,20 @@ namespace VK_UI3.Views.ModalsPages
         {
             InitializeComponent();
             UpdateUntimedIndicator();
+            UpdateSourceIndicator();
             _geniusService = App._host.Services.GetRequiredService<GeniusService>();
-            _httpClient = new HttpClient();
+            _httpClient = new HttpClient { Timeout = RequestTimeout };
+            // Некоторые неофициальные API (NetEase/QQ) отдают 403 без браузерного
+            // User-Agent. Referer выставляется индивидуально на каждый запрос.
+            try
+            {
+                _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36");
+            }
+            catch
+            {
+                // ignore
+            }
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
             MoveBackDownStoryboard.Completed += MoveBackDownStoryboard_Completed;
@@ -132,10 +189,8 @@ namespace VK_UI3.Views.ModalsPages
             RestoreDebugLoggingSetting();
 
             // Источник текста
-            GeniusToggle.Items.Add("Auto");
-            GeniusToggle.Items.Add("VK");
-            GeniusToggle.Items.Add("Genius");
-            GeniusToggle.Items.Add("LRCLib");
+            foreach (var name in LyricsSourceNames)
+                GeniusToggle.Items.Add(name);
             var savedSource = int.Parse(DB.SettingsTable.GetSetting("lyricsSource", "0").settingValue);
             GeniusToggle.SelectedIndex = savedSource >= 0 && savedSource < GeniusToggle.Items.Count ? savedSource : 0;
 
@@ -540,7 +595,7 @@ namespace VK_UI3.Views.ModalsPages
         }
 
         /// <summary>Названия источников текста (индекс = <c>GeniusToggle.SelectedIndex</c>).</summary>
-        public static readonly string[] LyricsSourceNames = { "Auto", "VK", "Genius", "LRCLib" };
+        public static readonly string[] LyricsSourceNames = { "Auto", "VK", "Genius", "LRCLib", "NetEase", "QQ Music", "Lyrics.ovh" };
 
         /// <summary>Текущий выбранный индекс источника текста.</summary>
         public int LyricsSourceIndex => GeniusToggle?.SelectedIndex ?? 0;
@@ -652,6 +707,21 @@ namespace VK_UI3.Views.ModalsPages
 
         public async Task LoadLyricsAsync()
         {
+            // Отменяем предыдущую загрузку: её сетевые запросы больше не нужны,
+            // а «зависший» запрос не должен держать индикатор бесконечно.
+            try
+            {
+                _loadCts?.Cancel();
+                _loadCts?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Предыдущий CTS уже освобождён — не страшно.
+            }
+
+            _loadCts = new CancellationTokenSource(RequestTimeout);
+            var token = _loadCts.Token;
+
             ShowLoadRing();
             if (Track == null)
             {
@@ -669,6 +739,9 @@ namespace VK_UI3.Views.ModalsPages
                 1 => "VK",
                 2 => "Genius",
                 3 => "LRCLib",
+                4 => "NetEase",
+                5 => "QQ Music",
+                6 => "Lyrics.ovh",
                 _ => $"Unknown({GeniusToggle.SelectedIndex})"
             };
 
@@ -682,6 +755,7 @@ namespace VK_UI3.Views.ModalsPages
             {
                 IsLoading = true;
                 Credits = string.Empty;
+                SourceName = $"Поиск: {sourceName}…";
                 _plainTexts.Clear();
                 _lyricsData = null;
 
@@ -689,19 +763,29 @@ namespace VK_UI3.Views.ModalsPages
 
                 switch (GeniusToggle.SelectedIndex)
                 {
-                    case 0: // Auto
-                        result = await TryLoadVkLyrics(Track, loadId)
-                            || await TryLoadLrcLibLyrics(Track, loadId)
-                            || await TryLoadGeniusLyrics(Track, loadId);
+                    case 0: // Auto — ищем версию с таймингами у всех источников.
+                        // VK может вернуть plain-текст без таймингов; в режиме Auto такой
+                        // результат не принимается сразу, а даётся шанс синхронизированным
+                        // источникам (LRCLib). Только если нигде нет таймингов — берём plain.
+                        result = await TryLoadTimedLyrics(Track, loadId, token);
                         break;
                     case 1: // VK
-                        result = await TryLoadVkLyrics(Track, loadId);
+                        result = await TryLoadVkLyrics(Track, loadId, token);
                         break;
                     case 2: // Genius
-                        result = await TryLoadGeniusLyrics(Track, loadId);
+                        result = await TryLoadGeniusLyrics(Track, loadId, token);
                         break;
                     case 3: // LRCLib
-                        result = await TryLoadLrcLibLyrics(Track, loadId);
+                        result = await TryLoadLrcLibLyrics(Track, loadId, token);
+                        break;
+                    case 4: // NetEase
+                        result = await TryLoadNetEaseLyrics(Track, loadId, token);
+                        break;
+                    case 5: // QQ Music
+                        result = await TryLoadQqMusicLyrics(Track, loadId, token);
+                        break;
+                    case 6: // Lyrics.ovh
+                        result = await TryLoadLyricsOvh(Track, loadId, token);
                         break;
                 }
 
@@ -713,6 +797,13 @@ namespace VK_UI3.Views.ModalsPages
 
                     SetPlaceholder("Текст песни не найден");
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // Загрузка отменена (сменился трек/источник) — новую обработает её вызов.
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"LoadLyricsAsync: отменена (loadId={loadId.ToString("N")[..8]})");
             }
             catch (Exception ex)
             {
@@ -726,6 +817,9 @@ namespace VK_UI3.Views.ModalsPages
             }
             finally
             {
+                // Индикатор скрываем ВСЕГДА для актуальной загрузки — даже при отмене
+                // и таймауте. Раньше скрытие стояло только в «успешной» ветке finally,
+                // и при зависшем запросе Ring оставался на экране навсегда.
                 if (_currentLoadId == loadId)
                 {
                     IsLoading = false;
@@ -738,10 +832,123 @@ namespace VK_UI3.Views.ModalsPages
             }
         }
 
+        /// <summary>
+        /// Режим Auto: ищем версию текста С ТАЙМИНГАМИ. Порядок — сначала
+        /// синхронизированные источники (VK с timestamps, LRCLib, NetEase, QQ Music),
+        /// затем plain-источники (Lyrics.ovh, Genius). Если ни один не дал тайминги,
+        /// принимаем любой plain-текст как последний шанс.
+        /// </summary>
+        private async Task<bool> TryLoadTimedLyrics(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            // === Этап 1: синхронизированные источники (тайминги) ===
+
+            // VK — только если реально есть timestamps (иначе plain, откладываем).
+            var vkData = await TryGetVkLyricData(track, loadId, token, requireTimestamps: true);
+            if (vkData != null)
+            {
+                ApplyLoadedLyrics(vkData, loadId, "VK (тайминги)");
+                return true;
+            }
+
+            // LRCLib — приоритет синхронизированной версии.
+            var lrcData = await TryGetLrcLibLyricData(track, loadId, token, preferSynced: true);
+            if (lrcData != null && !lrcData.IsUntimed)
+            {
+                ApplyLoadedLyrics(lrcData, loadId, "LRCLib (синхронизированный)");
+                return true;
+            }
+
+            // NetEase — синхронизированный LRC.
+            var netEaseData = await TryGetNetEaseLyricData(track, loadId, token);
+            if (netEaseData != null && !netEaseData.IsUntimed)
+            {
+                ApplyLoadedLyrics(netEaseData, loadId, "NetEase (синхронизированный)");
+                return true;
+            }
+
+            // QQ Music — синхронизированный LRC.
+            var qqData = await TryGetQqMusicLyricData(track, loadId, token);
+            if (qqData != null && !qqData.IsUntimed)
+            {
+                ApplyLoadedLyrics(qqData, loadId, "QQ Music (синхронизированный)");
+                return true;
+            }
+
+            // === Этап 2: таймингов нигде нет — берём plain-текст ===
+
+            if (lrcData != null)
+            {
+                ApplyLoadedLyrics(lrcData, loadId, "LRCLib (без таймингов)");
+                return true;
+            }
+
+            if (netEaseData != null)
+            {
+                ApplyLoadedLyrics(netEaseData, loadId, "NetEase (без таймингов)");
+                return true;
+            }
+
+            if (qqData != null)
+            {
+                ApplyLoadedLyrics(qqData, loadId, "QQ Music (без таймингов)");
+                return true;
+            }
+
+            var vkPlain = await TryGetVkLyricData(track, loadId, token, requireTimestamps: false);
+            if (vkPlain != null)
+            {
+                ApplyLoadedLyrics(vkPlain, loadId, "VK (без таймингов)");
+                return true;
+            }
+
+            if (await TryLoadLyricsOvh(track, loadId, token))
+                return true;
+
+            return await TryLoadGeniusLyrics(track, loadId, token);
+        }
+
+        /// <summary>Устанавливает загруженные данные и подпись источника (в UI-потоке).</summary>
+        private void ApplyLoadedLyrics(LyricData data, Guid loadId, string sourceLabel)
+        {
+            if (data == null || _currentLoadId != loadId)
+                return;
+
+            void Apply()
+            {
+                if (_currentLoadId != loadId)
+                    return;
+
+                SourceName = sourceLabel;
+                Credits = $"Источник: {sourceLabel}";
+                ApplyLyricsData(data);
+            }
+
+            if (DispatcherQueue.HasThreadAccess)
+                Apply();
+            else
+                DispatcherQueue.TryEnqueue(Apply);
+        }
+
         private void hideLoadRing()
         {
-            MoveBackUpStoryboard.Pause();
-            MoveBackDownStoryboard.Begin();
+            // Индикатор управляется анимацией: если страница уже выгружена,
+            // Storyboard может не запуститься — тогда скрываем напрямую.
+            try
+            {
+                MoveBackUpStoryboard.Pause();
+                MoveBackDownStoryboard.Begin();
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"hideLoadRing: анимация не запущена ({ex.GetType().Name}) — скрытие напрямую");
+            }
+
+            // Страховка: если анимация не завершилась (например, страница вне дерева),
+            // гарантированно убираем индикатор.
+            GridBRing.Opacity = 0;
+            GridBRing.Visibility = Visibility.Collapsed;
         }
 
         private void ShowLoadRing()
@@ -754,6 +961,7 @@ namespace VK_UI3.Views.ModalsPages
         /// <summary>Показать единственную строку-заглушку (например, «не найдено»).</summary>
         private void SetPlaceholder(string text)
         {
+            SourceName = "Источник не найден";
             _plainTexts.Clear();
             _plainTexts.Add(text);
             Texts.Clear();
@@ -956,26 +1164,45 @@ namespace VK_UI3.Views.ModalsPages
 
         #region Sources
 
-        private async Task<bool> TryLoadVkLyrics(VkNet.Model.Attachments.Audio track, Guid loadId)
+        /// <summary>
+        /// VK-текст, установленный в контрол. Обёртка для явного выбора источника.
+        /// </summary>
+        private async Task<bool> TryLoadVkLyrics(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            var data = await TryGetVkLyricData(track, loadId, token, requireTimestamps: false);
+            if (data == null)
+                return false;
+
+            ApplyLoadedLyrics(data, loadId, data.IsUntimed ? "VK (без таймингов)" : "VK (тайминги)");
+            return true;
+        }
+
+        /// <summary>
+        /// Возвращает VK-текст как <see cref="LyricData"/> (без установки в контрол).
+        /// <paramref name="requireTimestamps"/> = true — принимаем результат только
+        /// если у него есть реальные тайминги (для режима Auto).
+        /// </summary>
+        private async Task<LyricData> TryGetVkLyricData(
+            VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token, bool requireTimestamps)
         {
             if (!track.HasLyrics || _currentLoadId != loadId)
             {
                 BetterLyricDebugLog.WriteAlways(
                     BetterLyricLogCategory.Data,
                     $"VK: пропуск (hasLyrics={track.HasLyrics}, actualLoad={_currentLoadId == loadId})");
-                return false;
+                return null;
             }
 
             try
             {
-                var vkLyrics = await VK.vkService.GetLyrics($"{track.OwnerId}_{track.Id}");
+                var vkLyrics = await VK.vkService.GetLyrics($"{track.OwnerId}_{track.Id}").WaitAsync(token);
 
                 if (vkLyrics?.LyricsInfo == null || _currentLoadId != loadId)
                 {
                     BetterLyricDebugLog.WriteAlways(
                         BetterLyricLogCategory.Data,
                         $"VK: нет LyricsInfo или устаревший запрос (actualLoad={_currentLoadId == loadId})");
-                    return false;
+                    return null;
                 }
 
                 var data = BuildLyricDataFromVk(vkLyrics.LyricsInfo);
@@ -985,27 +1212,40 @@ namespace VK_UI3.Views.ModalsPages
                     BetterLyricDebugLog.WriteAlways(
                         BetterLyricLogCategory.Data,
                         $"VK: данные пусты (lines={data?.LyricsLines.Count.ToString() ?? "null"}, actualLoad={_currentLoadId == loadId})");
-                    return false;
+                    return null;
+                }
+
+                // В режиме Auto синхронизированные источники в приоритете: plain-текст
+                // VK не принимаем, чтобы дать шанс LRCLib найти версию с таймингами.
+                if (requireTimestamps && data.IsUntimed)
+                {
+                    BetterLyricDebugLog.WriteAlways(
+                        BetterLyricLogCategory.Data,
+                        "VK: есть только plain-текст без таймингов — откладываем (режим Auto)");
+                    return null;
                 }
 
                 BetterLyricDebugLog.WriteAlways(
                     BetterLyricLogCategory.Data,
                     $"VK: успех — {data.LyricsLines.Count} строк, timestamps={(vkLyrics.LyricsInfo.Timestamps?.Count ?? 0)}");
 
-                Credits = vkLyrics.Credits;
-                ApplyLyricsData(data);
-                return true;
+                return data;
+            }
+            catch (OperationCanceledException)
+            {
+                BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "VK: запрос отменён/таймаут");
+                return null;
             }
             catch (Exception ex)
             {
                 BetterLyricDebugLog.WriteAlways(
                     BetterLyricLogCategory.Data,
                     $"VK: ошибка — {ex.GetType().Name}: {ex.Message}");
-                return false;
+                return null;
             }
         }
 
-        private async Task<bool> TryLoadGeniusLyrics(VkNet.Model.Attachments.Audio track, Guid loadId)
+        private async Task<bool> TryLoadGeniusLyrics(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
         {
             if (_currentLoadId != loadId)
                 return false;
@@ -1013,7 +1253,7 @@ namespace VK_UI3.Views.ModalsPages
             try
             {
                 var artist = track.MainArtists?.FirstOrDefault()?.Name ?? "";
-                var results = await _geniusService.SearchAsync($"{track.Title} {artist}");
+                var results = await _geniusService.SearchAsync($"{track.Title} {artist}").WaitAsync(token);
                 var song = results.FirstOrDefault()?.Result;
 
                 if (song == null || _currentLoadId != loadId)
@@ -1026,7 +1266,7 @@ namespace VK_UI3.Views.ModalsPages
                     return false;
                 }
 
-                var lyrics = await _geniusService.GetSongAsync(song.Id);
+                var lyrics = await _geniusService.GetSongAsync(song.Id).WaitAsync(token);
                 var lines = lyrics.Lyrics.Plain.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                     .Select(l => l.Trim())
                     .Where(l => l.Length > 0)
@@ -1044,9 +1284,13 @@ namespace VK_UI3.Views.ModalsPages
                     BetterLyricLogCategory.Data,
                     $"Genius: успех — {lines.Count} строк без тайминга (songId={song.Id})");
 
-                Credits = "Текст предоставлен Genius (genius.com)";
-                ApplyLyricsData(BuildUntimedLyricData(lines));
+                ApplyLoadedLyrics(BuildUntimedLyricData(lines), loadId, "Genius (без таймингов)");
                 return true;
+            }
+            catch (OperationCanceledException)
+            {
+                BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "Genius: запрос отменён/таймаут");
+                return false;
             }
             catch (Exception ex)
             {
@@ -1057,10 +1301,26 @@ namespace VK_UI3.Views.ModalsPages
             }
         }
 
-        private async Task<bool> TryLoadLrcLibLyrics(VkNet.Model.Attachments.Audio track, Guid loadId)
+        private async Task<bool> TryLoadLrcLibLyrics(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            var data = await TryGetLrcLibLyricData(track, loadId, token, preferSynced: false);
+            if (data == null)
+                return false;
+
+            ApplyLoadedLyrics(data, loadId, data.IsUntimed ? "LRCLib (без таймингов)" : "LRCLib (синхронизированный)");
+            return true;
+        }
+
+        /// <summary>
+        /// Возвращает текст из LRCLib как <see cref="LyricData"/> (без установки в контрол).
+        /// <paramref name="preferSynced"/> = true — среди найденных вариантов выбираем
+        /// первый с <c>SyncedLyrics</c> (таймингами), а не просто первый в списке.
+        /// </summary>
+        private async Task<LyricData> TryGetLrcLibLyricData(
+            VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token, bool preferSynced)
         {
             if (_currentLoadId != loadId)
-                return false;
+                return null;
 
             try
             {
@@ -1076,47 +1336,70 @@ namespace VK_UI3.Views.ModalsPages
 
                 var url = $"https://lrclib.net/api/search?track_name={WebUtility.UrlEncode(title)}&artist_name={WebUtility.UrlEncode(artist)}";
 
-                var response = await _httpClient.GetAsync(url);
+                using var response = await _httpClient.GetAsync(url, token);
                 if (!response.IsSuccessStatusCode)
                 {
                     BetterLyricDebugLog.WriteAlways(
                         BetterLyricLogCategory.Data,
                         $"LRCLib: HTTP {(int)response.StatusCode} для '{title}' / '{artist}'");
-                    return false;
+                    return null;
                 }
 
-                var content = await response.Content.ReadAsStringAsync();
+                var content = await response.Content.ReadAsStringAsync(token);
                 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
                 var results = JsonSerializer.Deserialize<List<LrcLibResponse>>(content, options);
 
-                var bestMatch = results?.FirstOrDefault();
-                if (bestMatch == null || _currentLoadId != loadId)
+                if (results == null || results.Count == 0 || _currentLoadId != loadId)
                 {
-                    var resultCount = results?.Count ?? 0;
-
                     BetterLyricDebugLog.WriteAlways(
                         BetterLyricLogCategory.Data,
-                        $"LRCLib: нет совпадений (results={resultCount}, actualLoad={_currentLoadId == loadId})");
-                    return false;
+                        $"LRCLib: нет совпадений (results={results?.Count ?? 0}, actualLoad={_currentLoadId == loadId})");
+                    return null;
                 }
 
+                // Приоритет синхронизированной версии: перебираем ВСЕ результаты,
+                // а не только первый — среди них может быть вариант с SyncedLyrics.
+                LrcLibResponse bestMatch = null;
                 LyricData data = null;
 
-                if (!string.IsNullOrWhiteSpace(bestMatch.SyncedLyrics))
-                    data = BuildLyricDataFromLrc(bestMatch.SyncedLyrics);
-
-                if (data == null || data.LyricsLines.Count == 0)
+                if (preferSynced)
                 {
-                    var plain = ParsePlainLyrics(bestMatch.PlainLyrics);
-                    if (plain.Count == 0)
+                    foreach (var candidate in results)
                     {
-                        BetterLyricDebugLog.WriteAlways(
-                            BetterLyricLogCategory.Data,
-                            $"LRCLib: нет ни synced, ни plain текста у '{bestMatch.TrackName}' / '{bestMatch.ArtistName}'");
-                        return false;
-                    }
+                        if (string.IsNullOrWhiteSpace(candidate.SyncedLyrics))
+                            continue;
 
-                    data = BuildUntimedLyricData(plain);
+                        var synced = BuildLyricDataFromLrc(candidate.SyncedLyrics);
+                        if (synced != null && synced.LyricsLines.Count > 0)
+                        {
+                            bestMatch = candidate;
+                            data = synced;
+                            break;
+                        }
+                    }
+                }
+
+                // Синхронизированной версии нет (или режим не Auto) — берём первый результат.
+                bestMatch ??= results[0];
+
+                if (data == null)
+                {
+                    if (!string.IsNullOrWhiteSpace(bestMatch.SyncedLyrics))
+                        data = BuildLyricDataFromLrc(bestMatch.SyncedLyrics);
+
+                    if (data == null || data.LyricsLines.Count == 0)
+                    {
+                        var plain = ParsePlainLyrics(bestMatch.PlainLyrics);
+                        if (plain.Count == 0)
+                        {
+                            BetterLyricDebugLog.WriteAlways(
+                                BetterLyricLogCategory.Data,
+                                $"LRCLib: нет ни synced, ни plain текста у '{bestMatch.TrackName}' / '{bestMatch.ArtistName}'");
+                            return null;
+                        }
+
+                        data = BuildUntimedLyricData(plain);
+                    }
                 }
 
                 if (_currentLoadId != loadId)
@@ -1124,25 +1407,377 @@ namespace VK_UI3.Views.ModalsPages
                     BetterLyricDebugLog.WriteAlways(
                         BetterLyricLogCategory.Data,
                         "LRCLib: результат устарел (загружен новый трек)");
-                    return false;
+                    return null;
                 }
 
                 BetterLyricDebugLog.WriteAlways(
                     BetterLyricLogCategory.Data,
-                    $"LRCLib: успех — {data.LyricsLines.Count} строк, synced={!string.IsNullOrWhiteSpace(bestMatch.SyncedLyrics)}, " +
+                    $"LRCLib: успех — {data.LyricsLines.Count} строк, synced={!data.IsUntimed}, " +
                     $"трек='{bestMatch.TrackName}' / '{bestMatch.ArtistName}'");
 
-                Credits = "Текст предоставлен LRCLib (lrclib.net)";
-                ApplyLyricsData(data);
-                return true;
+                return data;
+            }
+            catch (OperationCanceledException)
+            {
+                BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "LRCLib: запрос отменён/таймаут");
+                return null;
             }
             catch (Exception ex)
             {
                 BetterLyricDebugLog.WriteAlways(
                     BetterLyricLogCategory.Data,
                     $"LRCLib: ошибка — {ex.GetType().Name}: {ex.Message}");
+                return null;
+            }
+        }
+
+        // ================= Новые источники (без ключей) =================
+
+        /// <summary>
+        /// Lyrics.ovh — простой plain-текст (без таймингов). Хороший «последний шанс»
+        /// в каскаде Auto. GET https://api.lyrics.ovh/v1/{artist}/{title}
+        /// </summary>
+        private async Task<bool> TryLoadLyricsOvh(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            if (_currentLoadId != loadId)
+                return false;
+
+            try
+            {
+                var artist = track.MainArtists?.FirstOrDefault()?.Name ?? "";
+                var url = $"https://api.lyrics.ovh/v1/{Uri.EscapeDataString(artist)}/{Uri.EscapeDataString(track.Title)}";
+
+                using var response = await _httpClient.GetAsync(url, token);
+                if (!response.IsSuccessStatusCode)
+                {
+                    BetterLyricDebugLog.WriteAlways(
+                        BetterLyricLogCategory.Data,
+                        $"Lyrics.ovh: HTTP {(int)response.StatusCode} для '{track.Title}' / '{artist}'");
+                    return false;
+                }
+
+                var json = await response.Content.ReadAsStringAsync(token);
+                using var doc = JsonDocument.Parse(json);
+
+                if (!doc.RootElement.TryGetProperty("lyrics", out var lyricsProp))
+                    return false;
+
+                var plain = lyricsProp.GetString();
+                if (string.IsNullOrWhiteSpace(plain) || _currentLoadId != loadId)
+                    return false;
+
+                var lines = ParsePlainLyrics(plain);
+                if (lines.Count == 0)
+                    return false;
+
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"Lyrics.ovh: успех — {lines.Count} строк (plain)");
+
+                ApplyLoadedLyrics(BuildUntimedLyricData(lines), loadId, "Lyrics.ovh (без таймингов)");
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "Lyrics.ovh: запрос отменён/таймаут");
                 return false;
             }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"Lyrics.ovh: ошибка — {ex.GetType().Name}: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// NetEase Cloud Music — LRC с таймингами (иногда с переводом).
+        /// Поиск: /api/search/get, текст: /api/song/lyric. Возвращает <see cref="LyricData"/>
+        /// без установки в контрол (для каскада Auto).
+        /// </summary>
+        private async Task<LyricData> TryGetNetEaseLyricData(
+            VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            if (_currentLoadId != loadId)
+                return null;
+
+            try
+            {
+                var artist = track.MainArtists?.FirstOrDefault()?.Name ?? "";
+                var query = $"{track.Title} {artist}".Trim();
+
+                // --- 1. Поиск songId ---
+                var searchUrl = $"https://music.163.com/api/search/get?s={WebUtility.UrlEncode(query)}&type=1&limit=5";
+                var searchJson = await GetStringWithRefererAsync(searchUrl, "https://music.163.com/", token);
+                if (string.IsNullOrWhiteSpace(searchJson))
+                    return null;
+
+                long songId;
+                using (var searchDoc = JsonDocument.Parse(searchJson))
+                {
+                    if (!searchDoc.RootElement.TryGetProperty("result", out var result) ||
+                        !result.TryGetProperty("songs", out var songs) ||
+                        songs.ValueKind != JsonValueKind.Array ||
+                        songs.GetArrayLength() == 0)
+                    {
+                        BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "NetEase: песня не найдена");
+                        return null;
+                    }
+
+                    songId = songs[0].GetProperty("id").GetInt64();
+                }
+
+                if (_currentLoadId != loadId)
+                    return null;
+
+                // --- 2. Текст ---
+                var lyricUrl = $"https://music.163.com/api/song/lyric?id={songId}&lv=1&kv=1&tv=-1";
+                var lyricJson = await GetStringWithRefererAsync(lyricUrl, "https://music.163.com/", token);
+                if (string.IsNullOrWhiteSpace(lyricJson))
+                    return null;
+
+                string lrc = null;
+                string tlyric = null;
+                using (var lyricDoc = JsonDocument.Parse(lyricJson))
+                {
+                    if (lyricDoc.RootElement.TryGetProperty("lrc", out var lrcNode) &&
+                        lrcNode.TryGetProperty("lyric", out var lyricText))
+                    {
+                        lrc = lyricText.GetString();
+                    }
+
+                    // Перевод (если есть) — тоже LRC с таймингами.
+                    if (lyricDoc.RootElement.TryGetProperty("tlyric", out var tNode) &&
+                        tNode.TryGetProperty("lyric", out var tText))
+                    {
+                        tlyric = tText.GetString();
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(lrc) || _currentLoadId != loadId)
+                    return null;
+
+                var data = BuildLyricDataFromLrc(lrc);
+                if (data == null || data.LyricsLines.Count == 0)
+                {
+                    var plain = ParsePlainLyrics(lrc);
+                    if (plain.Count == 0)
+                    {
+                        BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "NetEase: пустой текст");
+                        return null;
+                    }
+
+                    data = BuildUntimedLyricData(plain);
+                }
+
+                // Перевод применяем только к синхронизированному тексту (по совпадению таймингов).
+                bool hasTranslation = ApplyLrcTranslation(data, tlyric);
+
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"NetEase: успех — {data.LyricsLines.Count} строк, synced={!data.IsUntimed}, перевод={(hasTranslation ? "есть" : "нет")}");
+
+                return data;
+            }
+            catch (OperationCanceledException)
+            {
+                BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "NetEase: запрос отменён/таймаут");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"NetEase: ошибка — {ex.GetType().Name}: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>NetEase-текст, установленный в контрол (явный выбор источника).</summary>
+        private async Task<bool> TryLoadNetEaseLyrics(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            var data = await TryGetNetEaseLyricData(track, loadId, token);
+            if (data == null)
+                return false;
+
+            ApplyLoadedLyrics(data, loadId, data.IsUntimed ? "NetEase (без таймингов)" : "NetEase (синхронизированный)");
+            return true;
+        }
+
+        /// <summary>
+        /// QQ Music — LRC с таймингами (JSONP + Referer). Поиск по songmid, затем текст.
+        /// </summary>
+        private async Task<LyricData> TryGetQqMusicLyricData(
+            VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            if (_currentLoadId != loadId)
+                return null;
+
+            try
+            {
+                var artist = track.MainArtists?.FirstOrDefault()?.Name ?? "";
+                var query = $"{track.Title} {artist}".Trim();
+
+                // --- 1. Поиск songmid ---
+                var searchUrl = $"https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w={WebUtility.UrlEncode(query)}&format=json&n=5";
+                var searchJson = StripJsonp(await GetStringWithRefererAsync(searchUrl, "https://y.qq.com/", token));
+                if (string.IsNullOrWhiteSpace(searchJson))
+                    return null;
+
+                string songMid;
+                using (var searchDoc = JsonDocument.Parse(searchJson))
+                {
+                    var list = searchDoc.RootElement
+                        .GetProperty("data").GetProperty("song").GetProperty("list");
+
+                    if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+                    {
+                        BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "QQ Music: песня не найдена");
+                        return null;
+                    }
+
+                    songMid = list[0].GetProperty("songmid").GetString();
+                }
+
+                if (string.IsNullOrWhiteSpace(songMid) || _currentLoadId != loadId)
+                    return null;
+
+                // --- 2. Текст ---
+                var lyricUrl = $"https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid={songMid}&format=json&nobase64=1";
+                var lyricJson = StripJsonp(await GetStringWithRefererAsync(lyricUrl, "https://y.qq.com/", token));
+                if (string.IsNullOrWhiteSpace(lyricJson))
+                    return null;
+
+                string lrc;
+                string trans = null;
+                using (var lyricDoc = JsonDocument.Parse(lyricJson))
+                {
+                    if (!lyricDoc.RootElement.TryGetProperty("lyric", out var lyricProp))
+                        return null;
+                    lrc = DecodeHtmlEntities(lyricProp.GetString());
+
+                    // Перевод (если есть) — тоже LRC с таймингами.
+                    if (lyricDoc.RootElement.TryGetProperty("trans", out var transProp) &&
+                        transProp.ValueKind == JsonValueKind.String)
+                    {
+                        trans = DecodeHtmlEntities(transProp.GetString());
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(lrc) || _currentLoadId != loadId)
+                    return null;
+
+                var data = BuildLyricDataFromLrc(lrc);
+                if (data == null || data.LyricsLines.Count == 0)
+                {
+                    var plain = ParsePlainLyrics(lrc);
+                    if (plain.Count == 0)
+                    {
+                        BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "QQ Music: пустой текст");
+                        return null;
+                    }
+
+                    data = BuildUntimedLyricData(plain);
+                }
+
+                bool hasTranslation = ApplyLrcTranslation(data, trans);
+
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"QQ Music: успех — {data.LyricsLines.Count} строк, synced={!data.IsUntimed}, перевод={(hasTranslation ? "есть" : "нет")}");
+
+                return data;
+            }
+            catch (OperationCanceledException)
+            {
+                BetterLyricDebugLog.WriteAlways(BetterLyricLogCategory.Data, "QQ Music: запрос отменён/таймаут");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"QQ Music: ошибка — {ex.GetType().Name}: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>QQ Music-текст, установленный в контрол (явный выбор источника).</summary>
+        private async Task<bool> TryLoadQqMusicLyrics(VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            var data = await TryGetQqMusicLyricData(track, loadId, token);
+            if (data == null)
+                return false;
+
+            ApplyLoadedLyrics(data, loadId, data.IsUntimed ? "QQ Music (без таймингов)" : "QQ Music (синхронизированный)");
+            return true;
+        }
+
+        /// <summary>
+        /// GET с заданным Referer (NetEase/QQ требуют его, иначе отдают 403).
+        /// Возвращает тело ответа или null при неуспехе.
+        /// </summary>
+        private async Task<string> GetStringWithRefererAsync(string url, string referer, CancellationToken token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Referrer = new Uri(referer);
+
+            using var response = await _httpClient.SendAsync(request, token);
+            if (!response.IsSuccessStatusCode)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"HTTP {(int)response.StatusCode} для {url}");
+                return null;
+            }
+
+            return await response.Content.ReadAsStringAsync(token);
+        }
+
+        /// <summary>Срезает JSONP-обёртку: "callback({...})" → "{...}".</summary>
+        private static string StripJsonp(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return text;
+
+            text = text.Trim();
+            var open = text.IndexOf('(');
+            var close = text.LastIndexOf(')');
+            if (open >= 0 && close > open)
+                return text.Substring(open + 1, close - open - 1);
+            return text;
+        }
+
+        /// <summary>Декодирует HTML-сущности (&#58; и т.п.), которые отдаёт QQ Music при nobase64=1.</summary>
+        private static string DecodeHtmlEntities(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+
+            return WebUtility.HtmlDecode(text);
+        }
+
+        /// <summary>
+        /// Применяет перевод-в-LRC к основному тексту: парсит LRC-перевод и раскладывает
+        /// его по строкам по совпадению таймингов (<see cref="LyricDataExtensions.SetTranslatedText"/>).
+        /// Возвращает true, если перевод реально применён. Работает только для
+        /// синхронизированного текста (у untimed-строк тайминги условные).
+        /// </summary>
+        private bool ApplyLrcTranslation(LyricData data, string translationLrc)
+        {
+            if (data == null || data.IsUntimed || string.IsNullOrWhiteSpace(translationLrc))
+                return false;
+
+            var translationData = BuildLyricDataFromLrc(translationLrc);
+            if (translationData == null || translationData.LyricsLines.Count == 0)
+                return false;
+
+            // Совпадение по таймингу: допуск чуть больше, т.к. источники округляют по-разному.
+            data.SetTranslatedText(translationData, toleranceMs: 200);
+
+            // Если ни одна строка не получила перевод — считаем, что его нет.
+            return data.LyricsLines.Any(l => !string.IsNullOrWhiteSpace(l.SecondaryText));
         }
 
         #endregion

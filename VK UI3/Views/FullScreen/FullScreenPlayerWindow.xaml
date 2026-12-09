@@ -276,6 +276,34 @@
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="8">
+                        <!--
+                            Индикатор фактического источника текста: показывает, откуда
+                            реально загрузился текст (Auto может выбрать другой сервис)
+                            и есть ли тайминги.
+                        -->
+                        <Border
+                            x:Name="SourceIndicator"
+                            Padding="10,4"
+                            VerticalAlignment="Center"
+                            Background="#22000000"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            ToolTipService.ToolTip="Источник, из которого загружен текст песни"
+                            Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xE774;" />
+                                <TextBlock
+                                    x:Name="SourceIndicatorText"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="" />
+                            </StackPanel>
+                        </Border>
                         <ComboBox
                             x:Name="SourceCombo"
                             MinWidth="120"

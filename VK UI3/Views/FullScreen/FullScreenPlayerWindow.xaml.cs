@@ -385,6 +385,7 @@ namespace VK_UI3.Views.FullScreen
             // Останавливаем синхронизацию собственной страницы и отпускаем хост.
             if (_ownLyricsPage != null)
             {
+                _ownLyricsPage.PropertyChanged -= OnLyricsPagePropertyChanged;
                 _ownLyricsPage.Disable();
                 _ownLyricsPage = null;
             }
@@ -422,6 +423,9 @@ namespace VK_UI3.Views.FullScreen
             if (_pendingLyricsSourceIndex is int sourceIndex)
                 page.SetLyricsSource(sourceIndex);
 
+            // Показываем фактический источник текста (Auto может выбрать другой сервис).
+            page.PropertyChanged += OnLyricsPagePropertyChanged;
+
             _ownLyricsPage = page;
             LyricsHost.Content = page;
 
@@ -429,7 +433,34 @@ namespace VK_UI3.Views.FullScreen
             // переключении разделов, поэтому палитру применяем при каждом создании).
             page.ApplyCoverPalette(CoverPaletteService.Current);
 
+            UpdateSourceIndicator();
+
             return page;
+        }
+
+        /// <summary>Обновляет индикатор источника текста при изменении его на странице.</summary>
+        private void OnLyricsPagePropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(LyricsPage.SourceName))
+                UpdateSourceIndicator();
+        }
+
+        /// <summary>Показывает фактический источник загруженного текста в шапке окна.</summary>
+        private void UpdateSourceIndicator()
+        {
+            if (SourceIndicator == null || SourceIndicatorText == null)
+                return;
+
+            var name = _ownLyricsPage?.SourceName;
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                SourceIndicator.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            SourceIndicatorText.Text = name;
+            SourceIndicator.Visibility = Visibility.Visible;
         }
 
         /// <summary>
@@ -444,6 +475,7 @@ namespace VK_UI3.Views.FullScreen
 
             if (_ownLyricsPage != null)
             {
+                _ownLyricsPage.PropertyChanged -= OnLyricsPagePropertyChanged;
                 _ownLyricsPage.Disable();
                 _ownLyricsPage = null;
             }

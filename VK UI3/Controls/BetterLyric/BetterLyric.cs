@@ -329,7 +329,25 @@ public partial class BetterLyric : Control
         {
             mousePosition = e.GetCurrentPoint(_scrollViewer).Position;
         }
-    } 
+    }
+
+    /// <summary>
+    /// Собирает параметры трансформаций (веер/fan и 3D) для хит-теста мыши.
+    /// Рендерер при отрисовке применяет эти же трансформации, поэтому область
+    /// наведения должна их учитывать — иначе подсветка строки «уезжает» от текста.
+    /// </summary>
+    private MouseHitTransformParams BuildMouseHitTransformParams()
+    {
+        return new MouseHitTransformParams
+        {
+            IsFanEnabled = isFanLyricsEnabled,
+            FanLyricsAngle = fanLyricsAngle,
+            Is3DEnabled = is3DLyricsEnabled,
+            ThreeDimMatrix = _lyricsRenderer.ThreeDimMatrix,
+            LyricsX = renderLyricsStartX,
+            LyricsWidth = renderLyricsWidth
+        };
+    }
 
     private void OnScrollViewerPointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -361,7 +379,8 @@ public partial class BetterLyric : Control
             clickPoint,
             scrollSnapshot,
             renderLyricsHeight,
-            playingLineTopOffset / 100.0);
+            playingLineTopOffset / 100.0,
+            BuildMouseHitTransformParams());
 
         if (clickedLineIndex < 0)
         {
@@ -554,7 +573,8 @@ public partial class BetterLyric : Control
                 new Point(renderLyricsWidth / 2, renderLyricsStartY + renderLyricsHeight * playingLineTopOffset / 100.0),
                 _canvasYScrollTransition.Value + value,
                 renderLyricsHeight,
-                playingLineTopOffset / 100.0);
+                playingLineTopOffset / 100.0,
+                BuildMouseHitTransformParams());
 
             var previewText = wheelPreviewLine >= 0 && _renderLyricsLines != null && wheelPreviewLine < _renderLyricsLines.Count
                 ? _renderLyricsLines[wheelPreviewLine].PrimaryText
@@ -1126,7 +1146,8 @@ public partial class BetterLyric : Control
             mousePosition,
             _canvasYScrollTransition.Value + _mouseYScrollTransition.Value,
             renderLyricsHeight,
-            playingLineTopOffset / 100.0
+            playingLineTopOffset / 100.0,
+            BuildMouseHitTransformParams()
         );
 
         var previousVisibleRange = _visibleRange;
@@ -1266,7 +1287,8 @@ public partial class BetterLyric : Control
             mousePosition,
             _mouseYScrollTransition.Value,
             renderLyricsHeight,
-            playingLineTopOffset / 100.0);
+            playingLineTopOffset / 100.0,
+            BuildMouseHitTransformParams());
 
         _visibleRange = CalculateVisibleRange(
             _renderLyricsLines,
