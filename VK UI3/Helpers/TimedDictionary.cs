@@ -5,7 +5,7 @@ using Timer = System.Timers.Timer;
 
 namespace VK_UI3.Helpers
 {
-    public class TimedDictionary<K, V>
+    public class TimedDictionary<K, V> : IDisposable
     {
         private class TimedValue<T>
         {
@@ -27,15 +27,18 @@ namespace VK_UI3.Helpers
                 return Value;
             }
         }
-        private Timer cleanupTimer;
-        private bool updateTime;
+        private readonly Timer cleanupTimer;
+        private readonly bool updateTime;
+        private readonly object _sync = new object();
+        private bool _disposed;
 
         public TimedDictionary(int timeLive = 15000, int checkTime = 1000, bool updateTime = true)
         {
             this.updateTime = updateTime;
             this.timeLive = timeLive;
-            cleanupTimer = new Timer(1000);
+            cleanupTimer = new Timer(checkTime);
             cleanupTimer.Elapsed += CleanupTimerElapsed;
+            cleanupTimer.AutoReset = true;
             cleanupTimer.Start();
         }
         int timeLive;
@@ -67,43 +70,70 @@ namespace VK_UI3.Helpers
             DateTime currentTime = DateTime.Now;
             List<K> keysToRemove = new List<K>();
 
-            foreach (var pair in dictionary)
+            // Таймер чистит словарь из фонового потока — синхронизируем доступ,
+            // иначе параллельные Add/Remove/индексатор могут повредить Dictionary.
+            lock (_sync)
             {
-                if ((currentTime - pair.Value.LastAccessed).TotalMinutes > timeLive)
+                foreach (var pair in dictionary)
                 {
-                    keysToRemove.Add(pair.Key);
+                    if ((currentTime - pair.Value.LastAccessed).TotalMinutes > timeLive)
+                    {
+                        keysToRemove.Add(pair.Key);
+                    }
                 }
-            }
 
-            foreach (K key in keysToRemove)
-            {
-                dictionary.Remove(key);
+                foreach (K key in keysToRemove)
+                {
+                    dictionary.Remove(key);
+                }
             }
         }
 
         public bool ContainsKey(K key)
         {
-            return dictionary.ContainsKey(key);
+            lock (_sync) { return dictionary.ContainsKey(key); }
         }
 
         public bool Remove(K key)
         {
-            return dictionary.Remove(key);
+            lock (_sync) { return dictionary.Remove(key); }
         }
 
         public int Count
         {
-            get { return dictionary.Count; }
+            get { lock (_sync) { return dictionary.Count; } }
         }
 
         public ICollection<K> Keys
         {
-            get { return dictionary.Keys; }
+            get { lock (_sync) { return new List<K>(dictionary.Keys); } }
         }
 
         public void Clear()
         {
-            dictionary.Clear();
+            lock (_sync) { dictionary.Clear(); }
+        }
+
+        /// <summary>
+        /// Останавливает и освобождает внутренний таймер. Без этого таймер
+        /// (через подписку <c>Elapsed</c>) удерживал бы экземпляр и не давал его
+        /// собрать сборщику мусора — классическая утечка.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+
+            cleanupTimer.Elapsed -= CleanupTimerElapsed;
+            cleanupTimer.Stop();
+            cleanupTimer.Dispose();
+
+            lock (_sync)
+            {
+                dictionary.Clear();
+            }
         }
     }
 }

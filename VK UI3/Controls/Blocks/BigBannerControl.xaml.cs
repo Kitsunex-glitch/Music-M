@@ -51,11 +51,16 @@ namespace VK_UI3.Controls.Blocks
     {
 
 
-        System.Timers.Timer timer = new System.Timers.Timer(7000);
+        // DispatcherTimer вместо System.Timers.Timer: тик приходит в UI-потоке,
+        // поэтому безопасно трогать визуальное дерево (раньше Elapsed вызывался
+        // в фоновом потоке). Таймер не удерживает контрол после Unloaded.
+        Microsoft.UI.Xaml.DispatcherTimer timer = new Microsoft.UI.Xaml.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(7)
+        };
         public BigBannerControl()
         {
             this.InitializeComponent();
-            timer.AutoReset = true;
             this.changeImage = new Helpers.Animations.AnimationsChangeImage(BannerImage, DispatcherQueue);
             titleText = new Helpers.Animations.AnimationsChangeText(Title, DispatcherQueue);
             SubTitleText = new Helpers.Animations.AnimationsChangeText(SubTitle, DispatcherQueue);
@@ -76,8 +81,8 @@ namespace VK_UI3.Controls.Blocks
         private void BigBannerControl_Loaded(object sender, RoutedEventArgs e)
         {
             // Подписки живут между Loaded/Unloaded (вкладки): не дублируем их.
-            timer.Elapsed -= OnTimedEvent;
-            timer.Elapsed += OnTimedEvent;
+            timer.Tick -= OnTimedEvent;
+            timer.Tick += OnTimedEvent;
             this.DataContextChanged -= BigBannerControl_DataContextChanged;
             this.DataContextChanged += BigBannerControl_DataContextChanged;
 
@@ -88,7 +93,7 @@ namespace VK_UI3.Controls.Blocks
                 timer.Start();
         }
 
-        private void OnTimedEvent(object sender, ElapsedEventArgs e)
+        private void OnTimedEvent(object sender, object e)
         {
             if (banners.Count == 0) return;
             int l_last_index = lastIndex + 1;

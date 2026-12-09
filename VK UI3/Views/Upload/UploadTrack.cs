@@ -105,6 +105,29 @@ namespace VK_UI3.Views.Upload
                 // Handle the error
                 Console.WriteLine($"File upload failed. Error: {e.Error.Message}");
             }
+
+            // Освобождаем WebClient после завершения загрузки: он держит внутренние
+            // ресурсы (сокеты/буферы) и в противном случае не освобождается до сборки
+            // объекта сборщиком мусора (утечка на каждую загрузку трека).
+            ReleaseClient();
+        }
+
+        /// <summary>
+        /// Снимает подписки и освобождает <see cref="WebClient"/> (идемпотентно).
+        /// </summary>
+        private void ReleaseClient()
+        {
+            var c = client;
+            if (c == null)
+                return;
+            client = null;
+            try
+            {
+                c.UploadProgressChanged -= Client_UploadProgressChanged;
+                c.UploadFileCompleted -= Client_UploadFileCompleted;
+                c.Dispose();
+            }
+            catch { /* ignore */ }
         }
 
         private void Client_UploadProgressChanged(object sender, UploadProgressChangedEventArgs e)
@@ -136,7 +159,7 @@ namespace VK_UI3.Views.Upload
         // Метод отмены
         public void CancelDownload()
         {
-            client.CancelAsync();
+            try { client?.CancelAsync(); } catch { /* ignore */ }
         }
     }
 }

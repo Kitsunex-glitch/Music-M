@@ -87,6 +87,19 @@ namespace VK_UI3.Views.Tabs
         /// <summary>Элемент ленты вкладок TabView.</summary>
         public TabViewItem Item { get; set; }
 
+        /// <summary>
+        /// Делегат обработчика <see cref="NavigateFrame.Navigated"/> для этой вкладки.
+        /// Хранится, чтобы снять подписку при закрытии вкладки (иначе лямбда-подписка
+        /// без возможности отписки удерживала бы MainView/вкладку — утечка).
+        /// </summary>
+        public Microsoft.UI.Xaml.Navigation.NavigatedEventHandler NavigatedHandler { get; set; }
+
+        /// <summary>
+        /// Делегат обработчика двойного клика по заголовку вкладки. Хранится для
+        /// отписки при закрытии вкладки.
+        /// </summary>
+        public Microsoft.UI.Xaml.Input.DoubleTappedEventHandler DoubleTappedHandler { get; set; }
+
         /// <summary>Параметр навигации, с которым открыт корневой контент вкладки.</summary>
         public object NavigationParameter { get; set; }
 
@@ -101,6 +114,30 @@ namespace VK_UI3.Views.Tabs
 
         /// <summary>Флаг восстановления: содержимое загружается при первой активации.</summary>
         public bool NeedsRestore { get; set; }
+
+        /// <summary>
+        /// Снимает подписки, навешенные на элементы вкладки при её создании.
+        /// Вызывается при закрытии вкладки, чтобы лямбда-обработчики не удерживали
+        /// вкладку/MainView в памяти (утечка при частом открытии/закрытии вкладок).
+        /// </summary>
+        public void DetachHandlers()
+        {
+            try
+            {
+                if (ContentFrame != null && NavigatedHandler != null)
+                {
+                    ContentFrame.Navigated -= NavigatedHandler;
+                }
+                NavigatedHandler = null;
+
+                if (Item != null && DoubleTappedHandler != null)
+                {
+                    Item.DoubleTapped -= DoubleTappedHandler;
+                }
+                DoubleTappedHandler = null;
+            }
+            catch { /* ignore */ }
+        }
 
         /// <summary>Обновляет заголовок и иконку в ленте.</summary>
         public void ApplyHeader()

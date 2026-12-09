@@ -51,7 +51,31 @@ namespace VK_UI3.Views.ModalsPages
         public event PropertyChangedEventHandler PropertyChanged;
 
         private readonly GeniusService _geniusService;
-        private readonly HttpClient _httpClient;
+
+        /// <summary>
+        /// Общий HTTP-клиент для всех экземпляров страницы. Раньше клиент создавался
+        /// в конструкторе каждой страницы и никогда не освобождался: сокеты и буферы
+        /// держались до финализации (утечка). HttpClient рассчитан на переиспользование.
+        /// </summary>
+        private static readonly HttpClient _httpClient = CreateSharedHttpClient();
+
+        private static HttpClient CreateSharedHttpClient()
+        {
+            var client = new HttpClient { Timeout = RequestTimeout };
+            // Некоторые неофициальные API (NetEase/QQ) отдают 403 без браузерного
+            // User-Agent. Referer выставляется индивидуально на каждый запрос.
+            try
+            {
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36");
+            }
+            catch
+            {
+                // ignore
+            }
+            return client;
+        }
+
         private VkNet.Model.Attachments.Audio _currentTrack;
         private DispatcherTimer _timer;
         private bool _disposed;
@@ -161,18 +185,6 @@ namespace VK_UI3.Views.ModalsPages
             UpdateUntimedIndicator();
             UpdateSourceIndicator();
             _geniusService = App._host.Services.GetRequiredService<GeniusService>();
-            _httpClient = new HttpClient { Timeout = RequestTimeout };
-            // Некоторые неофициальные API (NetEase/QQ) отдают 403 без браузерного
-            // User-Agent. Referer выставляется индивидуально на каждый запрос.
-            try
-            {
-                _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36");
-            }
-            catch
-            {
-                // ignore
-            }
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
             MoveBackDownStoryboard.Completed += MoveBackDownStoryboard_Completed;
@@ -226,6 +238,22 @@ namespace VK_UI3.Views.ModalsPages
             // перенесена в другое окно (полноэкранный плеер) и снова загружена.
             _timer?.Stop();
             _disposed = true;
+
+            // Отменяем и освобождаем текущую загрузку текста: незавершённый CTS
+            // (и связанные с ним регистрации/таймеры) держал бы страницу в памяти.
+            try
+            {
+                _loadCts?.Cancel();
+                _loadCts?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Уже освобождён — не страшно.
+            }
+            finally
+            {
+                _loadCts = null;
+            }
         }
 
         private void EnsureTimerStarted()

@@ -240,6 +240,10 @@ namespace VK_UI3.Views.Tabs
                 _suspendSelectionSync = false;
             }
 
+            // Снимаем подписки, навешенные на элементы вкладки при создании, — иначе
+            // лямбда-обработчики (Navigated/DoubleTapped) удерживали бы вкладку.
+            entry.DetachHandlers();
+
             entry.Item.Content = null;
             entry.ContentFrame?.Children.Clear();
 

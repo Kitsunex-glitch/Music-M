@@ -307,18 +307,27 @@ namespace VK_UI3.Views
             //OpenMyPage(SectionType.MyListAudio);
             AttachActiveTab();
 
+            // Снимаем подписку перед повторной — Loaded может прийти несколько раз
+            // (репарент/перезагрузка). Иначе обработчики дублируются, а Unloaded
+            // снимает только по одному разу (утечка + множественные срабатывания).
+            NavWiv.BackRequested -= NavWiv_BackRequested;
             NavWiv.BackRequested += NavWiv_BackRequested;
 
+            MainWindow.mainWindow.onBackClicked -= back;
             MainWindow.mainWindow.onBackClicked += back;
 
+            AccountsDB.ChanhgeActiveAccount -= ChangeAccount;
             AccountsDB.ChanhgeActiveAccount += ChangeAccount;
+            CollapseAnimation.Completed -= CollapseAnimation_Completed;
             CollapseAnimation.Completed += CollapseAnimation_Completed;
+            CollapseAnimationPlayingList.Completed -= CollapseAnimationPlayingList_Completed;
             CollapseAnimationPlayingList.Completed += CollapseAnimationPlayingList_Completed;
-            ;
 
 
+            this.KeyDown -= MainView_KeyDown;
             this.KeyDown += MainView_KeyDown;
 
+            this.Unloaded -= MainView_Unloaded;
             this.Unloaded += MainView_Unloaded;
 
             _isReady = true;
@@ -1819,11 +1828,14 @@ namespace VK_UI3.Views
             if (e?.ContentFrame == null)
                 return;
 
-            e.ContentFrame.Navigated += (s, _) =>
+            // Делегат храним в TabEntry — иначе лямбда-подписка без отписки
+            // удерживала бы вкладку/MainView после её закрытия (утечка).
+            e.NavigatedHandler = (s, _) =>
             {
                 if (ReferenceEquals(e, ActiveTab))
                     UpdateChromeForActiveTab();
             };
+            e.ContentFrame.Navigated += e.NavigatedHandler;
 
             AttachTabRename(e);
         }
@@ -1839,11 +1851,14 @@ namespace VK_UI3.Views
                 return;
 
             // Перехватываем двойной клик на заголовке вкладки.
-            item.DoubleTapped += async (s, args) =>
+            // Делегат храним в TabEntry — иначе лямбда-подписка без отписки
+            // удерживала бы вкладку после её закрытия (утечка).
+            tab.DoubleTappedHandler = async (s, args) =>
             {
                 args.Handled = true;
                 await RenameTabAsync(tab);
             };
+            item.DoubleTapped += tab.DoubleTappedHandler;
 
             // Контекстное меню вкладки (не мешает штатному меню закрытия).
             var flyout = TabRenameDialog.CreateContextMenu(tab, value => RenameTabAsync(tab, value));
