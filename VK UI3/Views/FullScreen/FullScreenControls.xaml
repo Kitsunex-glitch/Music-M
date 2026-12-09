@@ -147,7 +147,10 @@
                     Click="PreviousButton_Click"
                     FocusVisualPrimaryBrush="Transparent"
                     FocusVisualSecondaryThickness="0">
-                    <FontIcon FontSize="12" Glyph="&#xE100;" />
+                    <FontIcon
+                        x:Name="PreviousIcon"
+                        FontSize="12"
+                        Glyph="&#xE100;" />
                 </Button>
 
                 <Button
@@ -176,7 +179,10 @@
                     AutomationProperties.Name="Следующий трек"
                     Background="Transparent"
                     Click="NextButton_Click">
-                    <FontIcon FontSize="12" Glyph="&#xE101;" />
+                    <FontIcon
+                        x:Name="NextIcon"
+                        FontSize="12"
+                        Glyph="&#xE101;" />
                 </Button>
 
                 <Button
@@ -228,7 +234,9 @@
                     Padding="0"
                     AutomationProperties.Name="Эквалайзер"
                     Background="Transparent">
-                    <FontIcon Glyph="&#xE9E9;" />
+                    <FontIcon
+                        x:Name="EqualizerIcon"
+                        Glyph="&#xE9E9;" />
                     <ToolTipService.ToolTip>
                         <ToolTip Content="Эквалайзер" />
                     </ToolTipService.ToolTip>
@@ -274,7 +282,9 @@
                     AutomationProperties.Name="Действия с треком"
                     Background="Transparent"
                     Click="MoreButton_Click">
-                    <FontIcon Glyph="&#xE712;" />
+                    <FontIcon
+                        x:Name="MoreIcon"
+                        Glyph="&#xE712;" />
                 </Button>
 
                 <Button
@@ -287,7 +297,10 @@
                     AutomationProperties.Name="Закрыть полноэкранный режим"
                     Background="Transparent"
                     Click="CloseButton_Click">
-                    <FontIcon FontSize="14" Glyph="&#xE740;" />
+                    <FontIcon
+                        x:Name="CloseIcon"
+                        FontSize="14"
+                        Glyph="&#xE740;" />
                     <ToolTipService.ToolTip>
                         <ToolTip Content="Выйти из полноэкранного режима (Esc)" />
                     </ToolTipService.ToolTip>

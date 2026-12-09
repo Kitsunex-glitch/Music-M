@@ -74,6 +74,9 @@ namespace VK_UI3.Views.FullScreen
         // Собственные кисти меню (см. ApplyPaletteAsync).
         private SolidColorBrush _foregroundBrush;
         private SolidColorBrush _paneBackgroundBrush;
+        // Кисть иконок меню (шапка и пункты): красятся отдельно от текста,
+        // иначе остаются в цвете темы и не следуют за палитрой обложки.
+        private SolidColorBrush _iconBrush;
 
         // Пункты, соответствующие разделам VK (добавляются динамически).
         private readonly List<NavigationViewItem> _vkSectionItems = new();
@@ -732,12 +735,56 @@ namespace VK_UI3.Views.FullScreen
                 _foregroundBrush ??= new SolidColorBrush(palette.PrimaryText);
                 Nav.Foreground = _foregroundBrush;
 
-                await CoverPaletteService.AnimateColorAsync(_foregroundBrush, palette.PrimaryText,
-                    duration, generation, IsCurrentPalette);
+                // Иконки шапки и пунктов меню: красятся своей кистью. NavigationView
+                // не всегда перекрашивает глифы иконок вслед за Foreground (у кнопок
+                // шапки свой ButtonForeground, у пунктов — NavigationViewItemForeground),
+                // поэтому задаём цвет иконок явно.
+                _iconBrush ??= new SolidColorBrush(palette.PrimaryText);
+                ApplyIconBrush(_iconBrush);
+
+                await System.Threading.Tasks.Task.WhenAll(
+                    CoverPaletteService.AnimateColorAsync(_foregroundBrush, palette.PrimaryText,
+                        duration, generation, IsCurrentPalette),
+                    CoverPaletteService.AnimateColorAsync(_iconBrush, palette.PrimaryText,
+                        duration, generation, IsCurrentPalette));
             }
             finally
             {
                 _isApplyingPalette = false;
+            }
+        }
+
+        /// <summary>
+        /// Красит кистью иконки шапки панели и всех пунктов меню (включая динамические
+        /// разделы VK). Кисть общая — анимация её цвета обновляет все иконки сразу.
+        /// </summary>
+        private void ApplyIconBrush(SolidColorBrush brush)
+        {
+            if (brush == null)
+                return;
+
+            if (PaneToggleIcon != null)
+                PaneToggleIcon.Foreground = brush;
+            if (SearchToggleIcon != null)
+                SearchToggleIcon.Foreground = brush;
+
+            foreach (var item in Nav.MenuItems)
+            {
+                if (item is NavigationViewItem nvi && nvi.Icon is FontIcon icon)
+                    icon.Foreground = brush;
+            }
+
+            foreach (var item in Nav.FooterMenuItems)
+            {
+                if (item is NavigationViewItem nvi && nvi.Icon is FontIcon icon)
+                    icon.Foreground = brush;
+            }
+
+            // Динамически добавленные разделы VK (хранятся отдельным списком).
+            foreach (var nvi in _vkSectionItems)
+            {
+                if (nvi?.Icon is FontIcon icon)
+                    icon.Foreground = brush;
             }
         }
 

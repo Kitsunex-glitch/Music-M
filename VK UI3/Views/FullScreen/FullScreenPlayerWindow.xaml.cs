@@ -837,7 +837,14 @@ namespace VK_UI3.Views.FullScreen
             if (string.IsNullOrEmpty(thumb))
             {
                 if (!string.IsNullOrEmpty(_viewModel.Title))
+                {
                     ClearCoverImages();
+
+                    // Обложки нет — палитру предыдущего трека тоже убираем: иначе окно
+                    // остаётся в цветах прошлой обложки, хотя картинка уже пустая.
+                    // Анализировать нечего, поэтому берём нейтральную палитру.
+                    ApplyPalette(CoverPalette.Default, animate: true, coverUrl: null);
+                }
                 return;
             }
 
@@ -865,18 +872,24 @@ namespace VK_UI3.Views.FullScreen
             // текущую (не оставляя серое окно), а уточним после анализа.
             if (CoverPaletteService.GetCached(thumb) is { } cached)
             {
-                ApplyPalette(cached, animate: true, coverUrl: _viewModel?.Thumbnail);
+                ApplyPalette(cached, animate: true, coverUrl: thumb);
                 return;
             }
 
             _paletteCoverUrl = thumb;
 
-            // Мгновенно красим окно текущей палитрой, чтобы не было «серого» экрана
-            // до окончания анализа обложки.
-            if (CoverPaletteService.Current is { } current)
-                ApplyPalette(current, animate: false);
+            // Обложки нет в кэше палитры: чтобы окно НЕ оставалось в цветах прошлого
+            // трека (это выглядит как «палитра не обновилась»), сразу откатываемся
+            // к нейтральной палитре. После завершения анализа цвета уточнятся.
+            ApplyPalette(CoverPalette.Default, animate: true, coverUrl: thumb);
 
             EnsureAnalyzerAttached();
+
+            // Если обложка уже отрисована (картинка из кэша изображений), анализ
+            // запускаем немедленно — иначе палитра обновится только по ImageOpened,
+            // которого при повторном использовании того же Image может не быть.
+            if (CoverImage?.Source != null)
+                _ = AnalyzeCoverAsync();
         }
 
         /// <summary>
@@ -1132,7 +1145,13 @@ namespace VK_UI3.Views.FullScreen
 
                 if (accent == null && baseColor == null && dominant == null)
                 {
-                    System.Diagnostics.Debug.WriteLine("[Palette] Анализатор не вернул цвета — обложка не отрисована?");
+                    // Анализатор не смог прочитать обложку (например, картинка ещё не
+                    // отрисована или отсутствует в кэше изображений). Раньше здесь был
+                    // просто return — и окно оставалось в цветах ПРЕДЫДУЩЕГО трека.
+                    // Откатываемся к нейтральной палитре, чтобы цвета гарантированно
+                    // обновились, даже если обложку проанализировать не удалось.
+                    System.Diagnostics.Debug.WriteLine("[Palette] Анализатор не вернул цвета — применяю нейтральную палитру");
+                    ApplyPalette(CoverPalette.Default, animate: true, coverUrl: _viewModel?.Thumbnail ?? _paletteCoverUrl);
                     return;
                 }
 
@@ -1242,7 +1261,9 @@ namespace VK_UI3.Views.FullScreen
             Controls?.ApplyPalette(palette);
 
             // Текст песни и меню подписываются на палитру через сервис.
-            CoverPaletteService.Publish(palette);
+            // URL передаём, чтобы палитра попала и в кэш по обложке (иначе при
+            // возврате к этому треку палитра пересчитывалась бы заново).
+            CoverPaletteService.Publish(palette, paletteUrl);
 
             // Цвета текста песни анимируются так же, как остальные элементы окна.
             _ownLyricsPage?.ApplyCoverPaletteAnimated(palette, animate);

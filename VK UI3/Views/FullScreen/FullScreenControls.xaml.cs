@@ -82,8 +82,6 @@ namespace VK_UI3.Views.FullScreen
         private SolidColorBrush _foregroundBrush;
         private SolidColorBrush _secondaryForegroundBrush;
         private SolidColorBrush _accentBrush;
-        // Иконки, у которых Foreground задаётся явно (чтобы не зависеть от темы кнопок).
-        private readonly List<FontIcon> _themedIcons = new();
 
         /// <summary>
         /// Плавно перекрашивает панель управления под обложку: фон панели, разделитель,
@@ -111,29 +109,41 @@ namespace VK_UI3.Views.FullScreen
 
             // Иконки транспорта и действий красим явно — иначе они останутся
             // в цвете темы приложения и будут плохо читаться на цветном фоне.
+            // ВАЖНО: перечислять нужно ВСЕ иконки панели, включая те, что раньше
+            // не имели x:Name (предыдущий/следующий, эквалайзер, меню, закрыть) —
+            // иначе они оставались белыми из темы и не подстраивались под палитру.
             ApplyIconBrush(PrimaryIcons, _foregroundBrush);
             ApplyIconBrush(SecondaryIcons, _secondaryForegroundBrush);
         }
 
-        /// <summary>Иконки транспорта (повтор, предыдущий, плей, следующий, громкость).</summary>
+        /// <summary>
+        /// Иконки транспорта и основных действий: повтор, предыдущий, плей/пауза,
+        /// следующий, громкость. Красятся основным цветом текста палитры.
+        /// </summary>
         private IEnumerable<FontIcon> PrimaryIcons
         {
             get
             {
                 if (RepeatIcon != null) yield return RepeatIcon;
+                if (PreviousIcon != null) yield return PreviousIcon;
                 if (PlayPauseIcon != null) yield return PlayPauseIcon;
+                if (NextIcon != null) yield return NextIcon;
                 if (MuteIcon != null) yield return MuteIcon;
-                foreach (var icon in _themedIcons)
-                    yield return icon;
             }
         }
 
-        /// <summary>Иконки второстепенных действий (эквалайзер, статус, меню, закрыть).</summary>
+        /// <summary>
+        /// Иконки второстепенных действий: эквалайзер, трансляция в статус, меню трека,
+        /// закрыть. Красятся приглушённым цветом палитры.
+        /// </summary>
         private IEnumerable<FontIcon> SecondaryIcons
         {
             get
             {
+                if (EqualizerIcon != null) yield return EqualizerIcon;
                 if (StatusIcon != null) yield return StatusIcon;
+                if (MoreIcon != null) yield return MoreIcon;
+                if (CloseIcon != null) yield return CloseIcon;
             }
         }
 
