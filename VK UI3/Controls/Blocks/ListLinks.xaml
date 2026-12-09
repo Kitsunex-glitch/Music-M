@@ -35,6 +35,10 @@
                     <ItemsWrapGrid MaximumRowsOrColumns="1" Orientation="Vertical" />
                 </ItemsPanelTemplate>
 
+                <ItemsPanelTemplate x:Key="fullPanel">
+                    <ItemsWrapGrid MaximumRowsOrColumns="1" Orientation="Vertical" />
+                </ItemsPanelTemplate>
+
                 <DataTemplate x:Key="defaultTemplate">
                     <custom:LinksController FocusVisualPrimaryBrush="Transparent" FocusVisualSecondaryThickness="0" />
                 </DataTemplate>
@@ -44,6 +48,14 @@
                         FocusVisualPrimaryBrush="Transparent"
                         FocusVisualSecondaryThickness="0"
                         setCOlorTheme="True" />
+                </DataTemplate>
+
+                <!--  Горизонтальная ссылка (как FullLink в LinkControl из MusicX-WPF)  -->
+                <DataTemplate x:Key="fullTemplate">
+                    <custom:LinksController
+                        FocusVisualPrimaryBrush="Transparent"
+                        FocusVisualSecondaryThickness="0"
+                        FullLink="True" />
                 </DataTemplate>
             </customV:UniversalControl.Resources>
 

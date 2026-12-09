@@ -38,6 +38,7 @@
         </Grid.ColumnDefinitions>
 
         <Grid
+            x:Name="iconContainer"
              Background="{ThemeResource LayerFillColorAltBrush}"
             Grid.Column="0"
             Width="40"
@@ -50,6 +51,7 @@
             </Grid>
         </Grid>
         <StackPanel
+            x:Name="textPanel"
             Grid.Column="1"
             Margin="0,10,10,10"
             HorizontalAlignment="Left"

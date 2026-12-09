@@ -42,6 +42,13 @@ namespace VK_UI3.Controls
 
         }
         public bool setCOlorTheme { get; set; } = false;
+
+        /// <summary>
+        /// Горизонтальная раскладка ссылки (как FullLink в LinkControl из MusicX-WPF):
+        /// иконка слева, текст справа. Используется для layout list / entity_double_grid.
+        /// </summary>
+        public bool FullLink { get; set; } = false;
+
         MusicX.Core.Models.Link link = null;
         private void LinksController_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
         {
@@ -52,8 +59,8 @@ namespace VK_UI3.Controls
                 link = linked;
                 imageLink.Source = null;
 
-           
-    
+                applyFullLinkLayout();
+
                 MainText.Text = link.Title;
                 ToolTip toolTip = new ToolTip();
                 toolTip.Content = $"{link.Title}";
@@ -103,6 +110,28 @@ namespace VK_UI3.Controls
                 }
                
             }
+        }
+
+        /// <summary>
+        /// Перестраивает раскладку под горизонтальный режим FullLink (как в LinkControl из MusicX-WPF):
+        /// иконка 50x50 слева, текст справа в одну строку. Для layout list / entity_double_grid.
+        /// </summary>
+        private void applyFullLinkLayout()
+        {
+            if (!FullLink) return;
+
+            iconContainer.Width = 50;
+            iconContainer.Height = 50;
+            iconContainer.Margin = new Thickness(10);
+            textPanel.Margin = new Thickness(10, 0, 10, 0);
+
+            MainText.MaxWidth = double.PositiveInfinity;
+            MainText.MaxHeight = double.PositiveInfinity;
+            MainText.MaxLines = 1;
+
+            SecondText.MaxWidth = double.PositiveInfinity;
+            SecondText.MaxHeight = double.PositiveInfinity;
+            SecondText.MaxLines = 1;
         }
 
       

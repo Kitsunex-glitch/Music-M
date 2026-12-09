@@ -118,9 +118,13 @@ namespace VK_UI3.Controls.Blocks
                 localBlock = block;
                 switch (localBlock.Layout.Name)
                 {
+                    // Горизонтальная ссылка (как FullLink в LinksBlockControl из MusicX-WPF):
+                    // иконка слева, текст справа, растягивается по ширине.
                     case "list":
+                    case "entity_double_grid":
                         myControl.disableLoadMode = true;
-                        myControl.ItemTemplate = myControl.Resources["defaultTemplate"] as DataTemplate;
+                        myControl.ItemTemplate = myControl.Resources["fullTemplate"] as DataTemplate;
+                        myControl.ItemsPanelTemplate = myControl.Resources["fullPanel"] as ItemsPanelTemplate;
                         break;
                     case "categories_list":
                         myControl.disableLoadMode = false;
