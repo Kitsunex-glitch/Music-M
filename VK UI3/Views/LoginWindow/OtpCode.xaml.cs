@@ -1,4 +1,5 @@
 ﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Threading.Tasks;
@@ -127,11 +128,21 @@ namespace VK_UI3.Views.LoginWindow
 
         private void sumbit()
         {
-            // Режим QR-входа: просто передаём код в ожидающий поллинг VKAuth,
+            // Режим QR-входа: передаём код в ожидающий поллинг VKAuth,
             // который сам вызовет auth.validateAuthCode и завершит вход.
             if (IsQrMode)
             {
-                vk.SubmitQrCode(CodeBox.Text ?? string.Empty);
+                var code = CodeBox.Text ?? string.Empty;
+
+                if (string.IsNullOrWhiteSpace(code))
+                    return;
+
+                // Как и в обычной авторизации: после отправки кода показываем
+                // страницу ожидания (waitPage) со спиннером, пока VK проверяет код.
+                // VKAuth сам вернёт пользователя на OtpCode с ошибкой, если код неверный.
+                Frame.Navigate(typeof(waitPage), null, new DrillInNavigationTransitionInfo());
+
+                vk.SubmitQrCode(code);
                 return;
             }
 
@@ -198,7 +209,11 @@ namespace VK_UI3.Views.LoginWindow
             }
         }
 
-        private void HideError()
+        /// <summary>
+        /// Скрывает сообщение об ошибке. Публичный, чтобы VKAuth мог очистить
+        /// прошлую ошибку при повторном показе страницы ввода кода (QR-режим).
+        /// </summary>
+        public void HideError()
         {
             try
             {

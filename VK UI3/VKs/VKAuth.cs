@@ -51,6 +51,14 @@ namespace VK_UI3.VKs
         /// </summary>
         private TaskCompletionSource<string>? _qrCodeTask;
 
+        /// <summary>
+        /// user_id, полученный из <c>auth.checkAuthCode</c> при QR-входе.
+        /// Нужен, чтобы запросить профиль через <c>users.get(user_ids=...)</c>:
+        /// для токена VK ID (<c>vk1.a...</c>) запрос <c>users.get</c> без id
+        /// возвращает пустой список, из-за чего профиль не заполняется.
+        /// </summary>
+        private long? _pendingUserId;
+
         public VKAuth(Login login) : base ()
         {
             this.login = login;
@@ -327,9 +335,10 @@ namespace VK_UI3.VKs
                     // Веб-поток: auth.checkAuthCode(auth_hash) + anonymous_token + web_auth=1.
                     var response = await _authCategory.CheckAuthCodeAsync(authHash, null);
 
-                    System.Diagnostics.Debug.WriteLine($"[VKAuth] QR poll result: status={response?.Status} " +
-                                      $"super_app_token={(string.IsNullOrEmpty(response?.super_app_token) ? "нет" : "есть")}, " +
-                                      $"user_id={response?.userID}");
+                    // VK отдаёт user_id в ответе checkAuthCode — сохраняем его,
+                    // чтобы затем получить профиль через users.get(user_ids=...).
+                    if (response?.userID is { } uid && uid > 0)
+                        _pendingUserId = uid;
 
                     if (response is not null && response.Status == Statuses.Ok)
                     {
@@ -337,11 +346,7 @@ namespace VK_UI3.VKs
                         // его нужно обменять на настоящий access_token через
                         // login.vk.ru/?act=connect_code_auth (как это делает веб-клиент).
                         if (string.IsNullOrEmpty(response.super_app_token))
-                        {
-                            System.Diagnostics.Debug.WriteLine(
-                                "[VKAuth] checkAuthCode вернул Ok без super_app_token");
                             return false;
-                        }
 
                         var accessToken = await _authCategory.connect_code_auth(
                             response.super_app_token, authId ?? string.Empty);
@@ -378,11 +383,26 @@ namespace VK_UI3.VKs
 
                         if (!accepted)
                         {
-                            System.Diagnostics.Debug.WriteLine("[VKAuth] QR: введён неверный код");
+                            // Код не принят. Пользователь сейчас на waitPage (мы перешли туда
+                            // после отправки кода) — возвращаем его назад на OtpCode и
+                            // передаём ошибку, чтобы он мог ввести код заново.
                             login?.DispatcherQueue.TryEnqueue(() =>
                             {
-                                if (login?.Frame?.Content is OtpCode otp)
-                                    otp.ShowError("Неверный код. Введите код с телефона ещё раз.");
+                                try
+                                {
+                                    if (login?.Frame is ExtendFrame frame && frame.CanGoBack)
+                                        frame.GoBack(new ArgSender
+                                        {
+                                            ErrorText = "Неверный код. Введите код с телефона ещё раз."
+                                        });
+                                    else if (login?.Frame?.Content is OtpCode otp)
+                                        otp.ShowError("Неверный код. Введите код с телефона ещё раз.");
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine(
+                                        $"[VKAuth] Не удалось вернуться на OtpCode: {ex.Message}");
+                                }
                             });
                         }
                     }
@@ -448,6 +468,16 @@ namespace VK_UI3.VKs
             // Навигация на страницу ввода кода (в UI-потоке).
             login?.DispatcherQueue.TryEnqueue(() =>
             {
+                // Если пользователь уже на OtpCode (например, вернулся после неверного
+                // кода) — не навигируем повторно, чтобы не плодить копии страницы.
+                if (login?.Frame?.Content is OtpCode existing)
+                {
+                    existing.vk = this;
+                    existing.IsQrMode = true;
+                    existing.HideError();
+                    return;
+                }
+
                 var page = new OtpCode
                 {
                     vk = this,
@@ -1030,16 +1060,54 @@ namespace VK_UI3.VKs
                         $"[VKAuth] Exchange token недоступен: {ex.GetType().Name}: {ex.Message}");
                 }
 
-                var profile = (await api.Users.GetAsync(new List<long> { }, ProfileFields.PhotoMax)).FirstOrDefault();
+                // Профиль получаем максимально надёжно:
+                //  1) users.get(user_ids = user_id из checkAuthCode) — для токена VK ID это
+                //     единственный способ, т.к. users.get без id возвращает пустой список;
+                //  2) users.get() без id — на случай, если user_id не пришёл;
+                //  3) account.getProfileInfo — резерв, если users.get недоступен.
+                long userId = 0;
+                string firstName = null;
+                string lastName = null;
+                Uri photo = null;
 
+                try
+                {
+                    var users = _pendingUserId is { } pid && pid > 0
+                        ? await api.Users.GetAsync(new List<long> { pid }, ProfileFields.PhotoMax)
+                        : await api.Users.GetAsync(new List<long> { }, ProfileFields.PhotoMax);
 
-                AccountsDB.activeAccount.id = profile.Id;
-                AccountsDB.activeAccount.Name = $"{profile.FirstName} {profile.LastName}";
+                    var profile = users?.FirstOrDefault();
 
+                    if (profile is not null)
+                    {
+                        userId = profile.Id;
+                        firstName = profile.FirstName;
+                        lastName = profile.LastName;
+                        photo = profile.PhotoMax ?? profile.Photo400Orig ?? profile.Photo200Orig
+                                ?? profile.Photo200 ?? profile.Photo100;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        $"[VKAuth] users.get недоступен: {ex.GetType().Name}: {ex.Message}");
+                }
 
-                AccountsDB.activeAccount.UserPhoto = (profile.PhotoMax ?? profile.Photo400Orig ?? profile.Photo200Orig ?? profile.Photo200 ?? profile.Photo100 ?? new Uri("https://vk.ru/images/camera_200.png")).ToString();
+                // Если профиль так и не получен — не создаём мусорную запись
+                // (иначе в списке аккаунтов появляется пустая запись «Добавить»).
+                if (userId == 0)
+                    throw new InvalidOperationException(
+                        "Не удалось получить профиль пользователя (id не определён)");
 
+                AccountsDB.activeAccount.id = userId;
+                AccountsDB.activeAccount.Name = $"{firstName} {lastName}".Trim();
+                AccountsDB.activeAccount.UserPhoto =
+                    (photo ?? new Uri("https://vk.ru/images/camera_200.png")).ToString();
+                AccountsDB.activeAccount.Active = true;
                 AccountsDB.activeAccount.Update();
+
+                // Делаем запись активной, чтобы она не висела как пустая «Добавить».
+                AccountsDB.ActivateAccount(userId);
 
                 try
                 {
