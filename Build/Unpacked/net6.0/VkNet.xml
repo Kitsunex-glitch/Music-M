@@ -60544,6 +60544,15 @@
             Captcha image Uri.
             </summary>
         </member>
+        <member name="P:VkNet.Model.VkAuthError.RedirectUri">
+            <summary>
+            Ссылка на веб-капчу VK ID (redirect_uri).
+            <para>
+            Актуальный формат капчи VK ID: вместо устаревшей картинки
+            (<c>captcha_img</c>) VK присылает redirect-uri на веб-капчу.
+            </para>
+            </summary>
+        </member>
         <member name="T:VkNet.Model.VkError">
             <summary>
             Ошибка при вызове метода exeсute
@@ -60996,11 +61005,6 @@
         <member name="P:VkNet.Exception.CaptchaNeededException.Sid">
             <summary>
             Идентификатор капчи
-            </summary>
-        </member>
-        <member name="P:VkNet.Exception.CaptchaNeededException.Img">
-            <summary>
-            Uri-адрес изображения с капчей
             </summary>
         </member>
         <member name="P:VkNet.Exception.CaptchaNeededException.Remixstlid">

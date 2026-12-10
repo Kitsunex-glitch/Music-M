@@ -1,10 +1,12 @@
-﻿using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using SetupLib;
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using VK_UI3.Helpers;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -65,20 +67,49 @@ namespace VK_UI3.Views
             appUpdater.DownloadProgressChanged += AppUpdater_DownloadProgressChanged;
             UpdateBTN.IsEnabled = false;
 
+            try
+            {
+                // Start the download and open the file
+                await appUpdater.DownloadAndOpenFile(true, false, PathInstallZIP: AppContext.BaseDirectory);
 
-            // Start the download and open the file
-            await appUpdater.DownloadAndOpenFile(true, false, PathInstallZIP: AppContext.BaseDirectory);
+                // Для unpackaged (EXE/ZIP) обновления установщик запускается отдельным
+                // процессом и ждёт завершения Music M. Закрываем приложение, иначе
+                // установщик будет ждать таймаут и только потом обновит файлы.
+                if (!Packaged.IsPackaged())
+                {
+                    // Помечаем, что выходим из-за обновления: CloseRequested и трей
+                    // не должны перехватывать закрытие (диалоги/сворачивание).
+                    MainWindow.IsUpdating = true;
+                    DispatcherQueue.TryEnqueue(() => Application.Current.Exit());
+                }
+            }
+            catch (Exception ex)
+            {
+                if (viewModel != null)
+                {
+                    viewModel.DownloadProgressText = $"Ошибка обновления: {ex.Message}";
+                }
+                UpdateBTN.IsEnabled = true;
+            }
+            finally
+            {
+                appUpdater.DownloadProgressChanged -= AppUpdater_DownloadProgressChanged;
+            }
         }
 
 
         private void AppUpdater_DownloadProgressChanged(object sender, DownloadProgressChangedEventArgs e)
         {
-            // Update the ProgressBar and the TextBlock with the download progress
-            if (viewModel != null)
+            // Событие приходит из фонового потока (FileDownloadService), а обновлять
+            // привязки WinUI можно только из UI-потока — маршалируем.
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, () =>
             {
-                viewModel.DownloadProgress = e.Percentage;
-                viewModel.DownloadProgressText = $"{Math.Round(e.BytesDownloaded / 1024.0 / 1024, 2)} МБ";
-            }
+                if (viewModel != null)
+                {
+                    viewModel.DownloadProgress = e.Percentage;
+                    viewModel.DownloadProgressText = $"{Math.Round(e.BytesDownloaded / 1024.0 / 1024, 2)} МБ";
+                }
+            });
         }
     }
 

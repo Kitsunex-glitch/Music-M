@@ -377,6 +377,14 @@ namespace VK_UI3
                 _mutex.ReleaseMutex();
                 _mutex = null;
             }
+
+            // Если закрываемся ради обновления — гарантированно завершаем процесс,
+            // чтобы никакие фоновые потоки/трей не удерживали приложение живым,
+            // иначе установщик не сможет заменить файлы.
+            if (MainWindow.IsUpdating)
+            {
+                Environment.Exit(0);
+            }
         }
 
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)

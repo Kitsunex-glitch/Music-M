@@ -15,12 +15,19 @@ namespace SetupLib.Services
         {
             using (var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
             using (var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
-            using (var streamToReadFrom = await response.Content.ReadAsStreamAsync())
             {
+                response.EnsureSuccessStatusCode();
+
+                // ContentLength может отсутствовать (chunked-ответ, GitHub redirect на
+                // objects.githubusercontent.com и т.п.). Раньше обращение к .Value
+                // бросало InvalidOperationException посреди скачивания.
+                long? totalBytes = response.Content.Headers.ContentLength;
+
+                using (var streamToReadFrom = await response.Content.ReadAsStreamAsync())
                 using (var streamToWriteTo = File.Create(destinationPath))
                 {
                     var totalRead = 0L;
-                    var buffer = new byte[8192];
+                    var buffer = new byte[81920];
                     var isMoreToRead = true;
 
                     do
@@ -35,9 +42,12 @@ namespace SetupLib.Services
                             await streamToWriteTo.WriteAsync(buffer, 0, read);
                             totalRead += read;
 
-                            var percentage = totalRead * 100d / response.Content.Headers.ContentLength.Value;
+                            double percentage = totalBytes.HasValue && totalBytes.Value > 0
+                                ? totalRead * 100d / totalBytes.Value
+                                : 0d;
+
                             OnDownloadProgressChanged(
-                                response.Content.Headers.ContentLength.Value,
+                                totalBytes ?? 0,
                                 totalRead,
                                 percentage
                             );
