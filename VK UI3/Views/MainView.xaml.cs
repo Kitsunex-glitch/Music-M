@@ -171,10 +171,10 @@ namespace VK_UI3.Views
         {
             TempPlayLists.TempPlayLists.updateNextRequest = true;
 
-            // При смене аккаунта состояние всех вкладок невалидно: оставляем только домашнюю.
-            var home = TabManagerInstance?.Tabs.FirstOrDefault();
-            if (home != null)
-                TabManagerInstance.CloseAllExcept(home);
+            // При смене аккаунта состояние всех вкладок невалидно: закрываем их
+            // полностью во всех окнах-оболочках (главное окно и полноэкранный плеер),
+            // чтобы не осталось контента прежнего пользователя.
+            CloseAllTabsAcrossShells();
 
             if (ActiveTab?.ContentFrame?.Children.Count > 0)
             {
@@ -183,6 +183,27 @@ namespace VK_UI3.Views
             else
             {
                 OpenMyPage(SectionType.MyListAudio);
+            }
+        }
+
+        /// <summary>
+        /// Закрывает все вкладки во всех зарегистрированных окнах-оболочках.
+        /// Вызывается при смене аккаунта: содержимое вкладок (плейлисты, разделы,
+        /// мини-приложения) принадлежит прежнему пользователю и должно быть удалено.
+        /// </summary>
+        private void CloseAllTabsAcrossShells()
+        {
+            foreach (var shell in TabShellRegistry.Shells)
+            {
+                try
+                {
+                    shell?.Tabs?.CloseAll();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[MainView] CloseAllTabsAcrossShells failed for " +
+                                    $"{shell?.ShellId}: {ex.Message}");
+                }
             }
         }
 
@@ -1842,7 +1863,7 @@ namespace VK_UI3.Views
 
         /// <summary>
         /// Двойной клик по заголовку вкладки — переименование, правый клик — меню вкладки
-        /// (переименовать / сбросить название).
+        /// (переименовать / сбросить название / закрыть эту, другие, справа, слева, все).
         /// </summary>
         private void AttachTabRename(TabEntry tab)
         {
@@ -1861,8 +1882,54 @@ namespace VK_UI3.Views
             item.DoubleTapped += tab.DoubleTappedHandler;
 
             // Контекстное меню вкладки (не мешает штатному меню закрытия).
-            var flyout = TabRenameDialog.CreateContextMenu(tab, value => RenameTabAsync(tab, value));
+            var actions = new TabRenameDialog.TabContextActions
+            {
+                Rename = value => RenameTabAsync(tab, value),
+                Close = () => CloseTabFromMenu(tab),
+                CloseOthers = () => CloseTabsFromMenu(() => TabManagerInstance?.CloseOthers(tab)),
+                CloseToLeft = () => CloseTabsFromMenu(() => TabManagerInstance?.CloseToLeft(tab)),
+                CloseToRight = () => CloseTabsFromMenu(() => TabManagerInstance?.CloseToRight(tab)),
+                CloseAll = () => CloseTabsFromMenu(() => TabManagerInstance?.CloseAll())
+            };
+
+            var flyout = TabRenameDialog.CreateContextMenu(tab, actions);
             item.ContextFlyout = flyout;
+        }
+
+        /// <summary>
+        /// Закрывает одну вкладку из контекстного меню с обновлением состояния окна.
+        /// Уважает запрет на закрытие закреплённых вкладок.
+        /// </summary>
+        private void CloseTabFromMenu(TabEntry tab)
+        {
+            if (tab == null || tab.IsPinned || TabManagerInstance == null)
+                return;
+
+            TabManagerInstance.Close(tab);
+            RefreshAfterTabsChanged();
+        }
+
+        /// <summary>
+        /// Выполняет массовое закрытие вкладок из контекстного меню и обновляет
+        /// состояние окна (активная вкладка, шапка, сохранение, пустое состояние).
+        /// </summary>
+        private void CloseTabsFromMenu(Action closeAction)
+        {
+            if (closeAction == null || TabManagerInstance == null)
+                return;
+
+            closeAction();
+            RefreshAfterTabsChanged();
+        }
+
+        /// <summary>Обновляет UI главного окна после изменения набора вкладок.</summary>
+        private void RefreshAfterTabsChanged()
+        {
+            AttachActiveTab();
+            UpdateChromeForActiveTab();
+            SyncMenuSelection();
+            SaveTabs();
+            UpdateEmptyState();
         }
 
         /// <summary>Переименовывает вкладку (пустая строка — сброс к автоматическому названию).</summary>
