@@ -13,10 +13,15 @@
 
     <Page.Resources>
         <!--
-          Фон в стиле WinUI / Windows 11. У AcrylicBrush бывают сбои разбора XAML
-          в контексте Game Bar (XamlParseException при rootFrame.Navigate), поэтому
-          для страховки задан FallbackColor: если акрил не применится (полноэкранная
-          игра, эксклюзивный режим) — виджет останется читаемым.
+          Фон в стиле WinUI 2 (Fluent). AcrylicBrush с FallbackColor: если акрил
+          не применится (полноэкранная игра, эксклюзивный режим) — виджет останется
+          читаемым за счёт FallbackColor.
+
+          ВАЖНО: цвета и кисти задаём ЯВНО (hex), а не через ThemeResource WinUI 2.
+          В контексте Xbox Game Bar Fluent-ресурсы (ControlStrokeColorDefaultBrush,
+          TextFillColorPrimaryBrush и т.п.) не резолвятся — XamlControlsResources не
+          подгружает их, что даёт XamlParseException при навигации. Явные цвета
+          дают тот же визуальный стиль без зависимости от ресурсов.
         -->
         <muxm:AcrylicBrush x:Key="WinUICardBrush"
                            BackgroundSource="Backdrop"
@@ -27,7 +32,11 @@
         <!-- Шрифт иконок Windows 11 с откатом на Windows 10. -->
         <FontFamily x:Key="FluentIconsFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-        <!-- Стиль второстепенных кнопок транспорта (Previous / Next). -->
+        <!--
+          Стиль второстепенных кнопок транспорта (Previous / Next / Mode / Stop).
+          Круглая форма, прозрачный фон — как кнопки-иконки WinUI 2. Состояния
+          наведения/нажатия рисует штатный шаблон Button (Fluent).
+        -->
         <Style x:Key="TransportButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="36" />
             <Setter Property="Height" Value="36" />
@@ -35,12 +44,18 @@
             <Setter Property="CornerRadius" Value="18" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <!-- Центрируем иконку: без этого FontIcon «уезжает» в углу. -->
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
 
-        <!-- Стиль акцентной круглой кнопки Play/Pause. -->
+        <!-- Стиль кнопки громкости у слайдера (меньше размер). -->
+        <Style x:Key="SmallTransportButtonStyle" TargetType="Button" BasedOn="{StaticResource TransportButtonStyle}">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="CornerRadius" Value="14" />
+        </Style>
+
+        <!-- Акцентная круглая кнопка Play/Pause в стиле WinUI 2. -->
         <Style x:Key="AccentRoundButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="40" />
             <Setter Property="Height" Value="40" />
@@ -56,10 +71,11 @@
 
     <!--
       Корневой Border НЕ имеет фиксированных Width/Height: размер окна виджета
-      задаётся в манифесте через <Size> (360x160), а контент должен растягиваться
+      задаётся в манифесте через <Size> (360x200), а контент должен растягиваться
       под фактическое окно. Жёсткие размеры здесь приводили к обрезке/«обрубку».
     -->
-    <Border Background="{StaticResource WinUICardBrush}"
+    <Border x:Name="RootBorder"
+            Background="{StaticResource WinUICardBrush}"
             BorderBrush="#1FFFFFFF"
             BorderThickness="1"
             CornerRadius="8"
@@ -78,10 +94,10 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0"
+                <Border x:Name="CoverBorder"
+                        Grid.Column="0"
                         Width="64" Height="64"
                         CornerRadius="8"
                         Background="#18FFFFFF"
@@ -100,7 +116,7 @@
                     </Grid>
                 </Border>
 
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel x:Name="TrackInfoPanel" Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock x:Name="TitleText"
                                Foreground="#FFFFFFFF"
                                FontSize="15"
@@ -116,21 +132,8 @@
                     <TextBlock x:Name="EmptyText"
                                Text="Нет воспроизведения"
                                Foreground="#7AFFFFFF"
-                               FontSize="13" />
+                               FontSize="12" />
                 </StackPanel>
-
-                <!-- Кнопка настроек (шестерёнка) в правом верхнем углу. -->
-                <Button x:Name="SettingsButton"
-                        Grid.Column="2"
-                        Click="SettingsButton_Click"
-                        Style="{StaticResource TransportButtonStyle}"
-                        VerticalAlignment="Top"
-                        ToolTipService.ToolTip="Настройки кнопок">
-                    <FontIcon Glyph="&#xE713;"
-                              FontFamily="{StaticResource FluentIconsFont}"
-                              FontSize="15"
-                              Foreground="#B0FFFFFF" />
-                </Button>
             </Grid>
 
             <!-- Нижний блок: кнопки управления (основной ряд + дополнительный) -->
@@ -139,22 +142,11 @@
                         Spacing="6"
                         Margin="0,10,0,0">
 
-                <!-- Основной транспорт: громкость, назад, play/pause, вперёд, режим -->
+                <!-- Основной транспорт: назад, play/pause, вперёд, режим, стоп.
+                     Кнопка беззвучного режима одна — иконка у слайдера громкости. -->
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Center"
                             Spacing="10">
-
-                    <!-- Беззвучный режим (как в основном приложении). -->
-                    <Button x:Name="MuteButton"
-                            Click="MuteButton_Click"
-                            Style="{StaticResource TransportButtonStyle}"
-                            ToolTipService.ToolTip="Выключить звук">
-                        <FontIcon x:Name="MuteIcon"
-                                  Glyph="&#xE767;"
-                                  FontFamily="{StaticResource FluentIconsFont}"
-                                  FontSize="15"
-                                  Foreground="#FFFFFFFF" />
-                    </Button>
 
                     <Button x:Name="PreviousButton"
                             Click="PreviousButton_Click"
@@ -166,7 +158,7 @@
                                   Foreground="#FFFFFFFF" />
                     </Button>
 
-                    <!-- Акцентная круглая кнопка Play/Pause в стиле WinUI. -->
+                    <!-- Акцентная круглая кнопка Play/Pause в стиле WinUI 2. -->
                     <Button x:Name="PlayPauseButton"
                             Click="PlayPauseButton_Click"
                             Style="{StaticResource AccentRoundButtonStyle}"
@@ -211,7 +203,7 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Слайдер позиции трека: перемотка. -->
+                <!-- Слайдер позиции трека: перемотка (штатный WinUI 2 Slider). -->
                 <Grid x:Name="PositionPanel" Margin="4,2,4,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -244,7 +236,7 @@
                                Margin="6,0,0,0" />
                 </Grid>
 
-                <!-- Слайдер громкости. -->
+                <!-- Слайдер громкости (штатный WinUI 2 Slider). -->
                 <Grid x:Name="VolumePanel" Margin="4,0,4,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -255,8 +247,7 @@
                     <Button x:Name="VolumeIconButton"
                             Grid.Column="0"
                             Click="MuteButton_Click"
-                            Style="{StaticResource TransportButtonStyle}"
-                            Width="28" Height="28"
+                            Style="{StaticResource SmallTransportButtonStyle}"
                             ToolTipService.ToolTip="Выключить звук">
                         <FontIcon x:Name="VolumeIcon"
                                   Glyph="&#xE767;"
@@ -284,51 +275,6 @@
                                Margin="6,0,0,0" />
                 </Grid>
             </StackPanel>
-
-            <!-- Оверлей настроек: включение/выключение каждой кнопки отдельно. -->
-            <Border x:Name="SettingsOverlay"
-                    Grid.RowSpan="2"
-                    Background="#F2101010"
-                    CornerRadius="8"
-                    Padding="12"
-                    Visibility="Collapsed">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Grid.Row="0"
-                               Text="Кнопки управления"
-                               Foreground="#FFFFFFFF"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Margin="0,0,0,8" />
-
-                    <!-- Список чекбоксов (включается/выключается по одному). -->
-                    <ScrollViewer Grid.Row="1"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="2">
-                            <CheckBox x:Name="ShowPreviousCheck" Content="Предыдущий трек" Tag="Previous" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowPlayPauseCheck" Content="Воспроизведение / Пауза" Tag="PlayPause" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowNextCheck" Content="Следующий трек" Tag="Next" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowPlaybackModeCheck" Content="Режим воспроизведения" Tag="PlaybackMode" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowStopCheck" Content="Остановить" Tag="Stop" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowMuteCheck" Content="Кнопка громкости" Tag="Mute" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowPositionCheck" Content="Полоса перемотки" Tag="PositionSlider" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                            <CheckBox x:Name="ShowVolumeCheck" Content="Полоса громкости" Tag="VolumeSlider" Click="ButtonVisibilityCheck_Click" Foreground="#FFFFFFFF" />
-                        </StackPanel>
-                    </ScrollViewer>
-
-                    <Button Grid.Row="2"
-                            Content="Готово"
-                            HorizontalAlignment="Right"
-                            Margin="0,8,0,0"
-                            Click="SettingsCloseButton_Click" />
-                </Grid>
-            </Border>
         </Grid>
     </Border>
 </Page>

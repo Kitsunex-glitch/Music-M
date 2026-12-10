@@ -13,7 +13,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap3 rescap">
 
-  <Identity Name="FDW.MusicM.GameBarWidget" Publisher="CN=Music M" Version="0.3.6.0" />
+  <Identity Name="FDW.MusicM.GameBarWidget" Publisher="CN=Music M" Version="0.3.10.0" />
 
   <!--
     UWP-проект (TargetPlatformIdentifier=UAP) требует элемент mp:PhoneIdentity.
@@ -61,66 +61,67 @@
 
       <Extensions>
         <!--
-          Регистрируем расширение под ДВУМЯ именами сразу:
-          - microsoft.gameBarUI        (классическое, из старых примеров SDK);
-          - microsoft.gameBarUIExtension (имя, которое ищет GameBar.exe 7.x).
-          Регистрация под обоими именами гарантирует, что Game Bar найдёт виджет
-          хотя бы по одному из них. Properties идентичны.
+          Основной виджет Game Bar (Type="Standard"). Оба расширения — Standard и
+          Settings — регистрируются под именем microsoft.gameBarUIExtension.
+
+          <SettingsSupported AppExtensionId="..."/> — САМОЗАКРЫВАЮЩИЙСЯ тег с
+          АТРИБУТОМ: именно так Game Bar связывает виджет с окном настроек и
+          рисует системную шестерёнку в шапке. Текст внутри тега не работает.
         -->
         <uap3:Extension Category="windows.appExtension">
-          <uap3:AppExtension Name="microsoft.gameBarUI"
+          <uap3:AppExtension Name="microsoft.gameBarUIExtension"
                              Id="MusicMMiniWidgetId"
                              DisplayName="Music M Mini Control"
                              Description="Управление плеером Music M"
                              PublicFolder="Public">
             <uap3:Properties>
-              <!--
-                Официальная структура размеров Game Bar:
-                GameBarWidget > Window > Size (слой <Window> ОБЯЗАТЕЛЕН, без него
-                Game Bar игнорирует <Size> и применяет дефолт 300x300 -> виджет
-                выглядит маленьким). Задаёт размер окна виджета при первом показе.
-              -->
               <GameBarWidget Type="Standard">
+                <SettingsSupported AppExtensionId="MusicMMiniWidgetSettingsId" />
                 <Window>
                   <Size>
                     <Height>200</Height>
                     <Width>360</Width>
                     <MinHeight>200</MinHeight>
                     <MinWidth>360</MinWidth>
-					  <MaxHeight>600</MaxHeight>
-					  <MaxWidth>800</MaxWidth>
+                    <MaxHeight>600</MaxHeight>
+                    <MaxWidth>800</MaxWidth>
                   </Size>
-					<ResizeSupported>
-						<Horizontal>true</Horizontal>
-						<Vertical>true</Vertical>
-					</ResizeSupported>
+                  <ResizeSupported>
+                    <Horizontal>true</Horizontal>
+                    <Vertical>true</Vertical>
+                  </ResizeSupported>
                 </Window>
               </GameBarWidget>
             </uap3:Properties>
           </uap3:AppExtension>
         </uap3:Extension>
 
+        <!--
+          Окно настроек виджета (Type="Settings"). Открывается кликом по системной
+          шестерёнке в шапке Game Bar. Навигация приложения идёт на SettingsPage
+          по args.AppExtensionId = "MusicMMiniWidgetSettingsId".
+        -->
         <uap3:Extension Category="windows.appExtension">
           <uap3:AppExtension Name="microsoft.gameBarUIExtension"
-                             Id="MusicMMiniWidgetIdExt"
-                             DisplayName="Music M Mini Control"
-                             Description="Управление плеером Music M"
+                             Id="MusicMMiniWidgetSettingsId"
+                             DisplayName="Music M — Настройки"
+                             Description="Настройки элементов виджета"
                              PublicFolder="Public">
             <uap3:Properties>
-              <GameBarWidget Type="Standard">
+              <GameBarWidget Type="Settings">
                 <Window>
                   <Size>
-                    <Height>200</Height>
-                    <Width>360</Width>
-                    <MinHeight>200</MinHeight>
-                    <MinWidth>360</MinWidth>
-					  <MaxHeight>600</MaxHeight>
-					  <MaxWidth>800</MaxWidth>
+                    <Height>340</Height>
+                    <Width>300</Width>
+                    <MinHeight>260</MinHeight>
+                    <MinWidth>260</MinWidth>
+                    <MaxHeight>500</MaxHeight>
+                    <MaxWidth>420</MaxWidth>
                   </Size>
-					<ResizeSupported>
-						<Horizontal>true</Horizontal>
-						<Vertical>true</Vertical>
-					</ResizeSupported>
+                  <ResizeSupported>
+                    <Horizontal>false</Horizontal>
+                    <Vertical>true</Vertical>
+                  </ResizeSupported>
                 </Window>
               </GameBarWidget>
             </uap3:Properties>

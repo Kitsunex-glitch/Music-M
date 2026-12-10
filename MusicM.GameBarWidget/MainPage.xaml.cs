@@ -38,7 +38,34 @@ namespace MusicM.GameBarWidget
             // Ресайз делаем ПОСЛЕ полной загрузки страницы: в OnNavigatedTo хост
             // Game Bar ещё не готов принять команду изменения размера.
             this.Loaded += MainPage_Loaded;
+            // Отписка от событий окна при выгрузке — иначе обработчики накапливаются
+            // при переиспользовании страницы (Frame-кэш Game Bar).
+            this.Unloaded += MainPage_Unloaded;
         }
+
+        /// <summary>
+        /// Game Bar вызывает это событие при клике по системной шестерёнке в шапке
+        /// виджета (её показывает хост, т.к. в манифесте включён SettingsSupported).
+        /// Открываем системное окно настроек виджета.
+        /// </summary>
+        private async void Widget_SettingsClicked(XboxGameBarWidget sender, object args)
+        {
+            try
+            {
+                await sender.ActivateSettingsAsync();
+            }
+            catch (Exception ex)
+            {
+                WidgetLog.Info("ActivateSettingsAsync error: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Флаг активных подписок — защищает от двойной подписки/отписки, когда
+        /// Game Bar выгружает и снова показывает страницу без пересоздания инстанса
+        /// (кэш Frame). Подписки живут ровно между OnNavigatedTo и OnNavigatedFrom.
+        /// </summary>
+        private bool _subscribed;
 
         /// <summary>
         /// Принимает экземпляр XboxGameBarWidget, переданный из WidgetApp при активации.
@@ -47,17 +74,120 @@ namespace MusicM.GameBarWidget
         {
             base.OnNavigatedTo(e);
             _widget = e.Parameter as XboxGameBarWidget;
+
+            // Диагностика: подтверждает, что хост Game Bar передал валидный виджет.
+            // Если в логе _widget=False — проблема в манифесте/активации окна.
+            WidgetLog.Info($"MainPage.OnNavigatedTo: _widget={_widget != null}");
+
+            Subscribe();
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            base.OnNavigatedFrom(e);
+            Unsubscribe();
         }
 
         /// <summary>
-        /// По загрузке страницы задаём размер окна виджета. Game Bar применяет размер
-        /// асинхронно, поэтому пробуем несколько раз с небольшой задержкой.
+        /// Вешает подписки на системную шестерёнку Game Bar и на изменения настроек.
+        /// Идемпотентно: повторный вызов не приводит к двойным подпискам.
+        /// </summary>
+        private void Subscribe()
+        {
+            if (_subscribed)
+                return;
+            _subscribed = true;
+
+            if (_widget != null)
+                _widget.SettingsClicked += Widget_SettingsClicked;
+
+            WidgetSettings.Changed += OnSettingsChanged;
+        }
+
+        /// <summary>Снимает подписки (идемпотентно).</summary>
+        private void Unsubscribe()
+        {
+            if (!_subscribed)
+                return;
+            _subscribed = false;
+
+            if (_widget != null)
+                _widget.SettingsClicked -= Widget_SettingsClicked;
+
+            WidgetSettings.Changed -= OnSettingsChanged;
+        }
+
+        /// <summary>
+        /// Флаг активных подписок на события окна. Loaded/Unloaded могут вызываться
+        /// многократно при переиспользовании страницы — защищаемся от накопления
+        /// дублирующих обработчиков (иначе ApplyButtonVisibilitySettings зовётся
+        /// N раз за одно событие).
+        /// </summary>
+        private bool _windowEventsSubscribed;
+
+        /// <summary>
+        /// По загрузке страницы задаём размер окна виджета и применяем настройки
+        /// видимости. Game Bar применяет размер асинхронно — пробуем несколько раз.
         /// </summary>
         private async void MainPage_Loaded(object sender, RoutedEventArgs e)
         {
-            this.Loaded -= MainPage_Loaded;
+            // Видимость элементов применяем ВСЕГДА при каждой загрузке страницы:
+            // после сворачивания/разворачивания Game Bar может пересоздать дерево
+            // XAML, и без повторного применения настройки теряются (элементы
+            // «пропадают», пока полностью не закроешь виджет).
             ApplyButtonVisibilitySettings();
+
+            // Дублируем применение на события видимости/размера окна — это самый
+            // надёжный способ вернуть элементы после разворота Game Bar.
+            // Подписываемся один раз: перед подпиской всегда отписываемся.
+            Window.Current.VisibilityChanged -= OnWindowVisibilityChanged;
+            Window.Current.SizeChanged -= OnWindowSizeChanged;
+            Window.Current.VisibilityChanged += OnWindowVisibilityChanged;
+            Window.Current.SizeChanged += OnWindowSizeChanged;
+            _windowEventsSubscribed = true;
+
             await ApplyDesiredWindowSizeAsync();
+        }
+
+        private void MainPage_Unloaded(object sender, RoutedEventArgs e)
+        {
+            if (!_windowEventsSubscribed)
+                return;
+            _windowEventsSubscribed = false;
+
+            Window.Current.VisibilityChanged -= OnWindowVisibilityChanged;
+            Window.Current.SizeChanged -= OnWindowSizeChanged;
+        }
+
+        private void OnWindowVisibilityChanged(object sender, Windows.UI.Core.VisibilityChangedEventArgs e)
+        {
+            if (e.Visible)
+                ApplyButtonVisibilitySettings();
+        }
+
+        private void OnWindowSizeChanged(object sender, Windows.UI.Core.WindowSizeChangedEventArgs e)
+        {
+            ApplyButtonVisibilitySettings();
+        }
+
+        /// <summary>
+        /// Обработчик изменения настроек из отдельного окна настроек Game Bar.
+        /// Может прийти из другого потока — маршалим в UI-поток страницы.
+        /// </summary>
+        private async void OnSettingsChanged()
+        {
+            try
+            {
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                {
+                    ApplyButtonVisibilitySettings();
+                    SyncTrackInfoVisibility();
+                });
+            }
+            catch (Exception ex)
+            {
+                WidgetLog.Info("OnSettingsChanged error: " + ex.Message);
+            }
         }
 
         private async Task ApplyDesiredWindowSizeAsync()
@@ -139,11 +269,14 @@ namespace MusicM.GameBarWidget
 
             // Title/Artist и EmptyText делят один блок: при отсутствии трека
             // скрываем название и исполнителя, чтобы не оставлять пустое место.
+            // ВАЖНО: если пользователь скрыл блок текста в настройках (TrackInfo),
+            // не показываем его обратно — учитываем настройку видимости.
             if (hasTrackChanged || titleChanged || artistChanged)
             {
-                TitleText.Visibility = status.HasTrack ? Visibility.Visible : Visibility.Collapsed;
-                ArtistText.Visibility = status.HasTrack ? Visibility.Visible : Visibility.Collapsed;
-                EmptyText.Visibility = status.HasTrack ? Visibility.Collapsed : Visibility.Visible;
+                bool trackInfoVisible = WidgetSettings.IsVisible(WidgetButton.TrackInfo);
+                TitleText.Visibility = status.HasTrack && trackInfoVisible ? Visibility.Visible : Visibility.Collapsed;
+                ArtistText.Visibility = status.HasTrack && trackInfoVisible ? Visibility.Visible : Visibility.Collapsed;
+                EmptyText.Visibility = !status.HasTrack && trackInfoVisible ? Visibility.Visible : Visibility.Collapsed;
             }
 
             // Обложку обновляем только если сменился URL (иначе переиспользуем BitmapImage —
@@ -160,7 +293,7 @@ namespace MusicM.GameBarWidget
 
             if (prev == null || prev.IsMuted != status.IsMuted)
             {
-                MuteIcon.Glyph = status.IsMuted ? MutedGlyph : VolumeGlyph;
+                // Кнопка беззвучного режима одна — иконка у слайдера громкости.
                 VolumeIcon.Glyph = status.IsMuted ? MutedGlyph : VolumeGlyph;
             }
 
@@ -336,6 +469,8 @@ namespace MusicM.GameBarWidget
         {
             switch (button)
             {
+                case WidgetButton.Cover: return CoverBorder;
+                case WidgetButton.TrackInfo: return TrackInfoPanel;
                 case WidgetButton.Mute: return VolumeIconButton;
                 case WidgetButton.Previous: return PreviousButton;
                 case WidgetButton.PlayPause: return PlayPauseButton;
@@ -348,24 +483,12 @@ namespace MusicM.GameBarWidget
             }
         }
 
-        /// <summary>Сопоставление идентификатора кнопки с чекбоксом настроек.</summary>
-        private CheckBox GetButtonCheck(WidgetButton button)
-        {
-            switch (button)
-            {
-                case WidgetButton.Mute: return ShowMuteCheck;
-                case WidgetButton.Previous: return ShowPreviousCheck;
-                case WidgetButton.PlayPause: return ShowPlayPauseCheck;
-                case WidgetButton.Next: return ShowNextCheck;
-                case WidgetButton.PlaybackMode: return ShowPlaybackModeCheck;
-                case WidgetButton.Stop: return ShowStopCheck;
-                case WidgetButton.PositionSlider: return ShowPositionCheck;
-                case WidgetButton.VolumeSlider: return ShowVolumeCheck;
-                default: return null;
-            }
-        }
-
-        /// <summary>Применяет сохранённые настройки видимости к кнопкам и чекбоксам.</summary>
+        /// <summary>
+        /// Применяет сохранённые настройки видимости ко ВСЕМ элементам виджета
+        /// (обложка, текст, кнопки, слайдеры). Вызывается при загрузке, при
+        /// сворачивании/разворачивании и при изменении настроек из отдельного
+        /// окна настроек Game Bar.
+        /// </summary>
         private void ApplyButtonVisibilitySettings()
         {
             foreach (WidgetButton button in Enum.GetValues(typeof(WidgetButton)))
@@ -375,43 +498,26 @@ namespace MusicM.GameBarWidget
                 var control = GetButtonControl(button);
                 if (control != null)
                     control.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-
-                var check = GetButtonCheck(button);
-                if (check != null)
-                    check.IsChecked = visible;
             }
-        }
 
-        private void SettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            SettingsOverlay.Visibility = SettingsOverlay.Visibility == Visibility.Visible
-                ? Visibility.Collapsed
-                : Visibility.Visible;
-        }
-
-        private void SettingsCloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            SettingsOverlay.Visibility = Visibility.Collapsed;
+            // Блок текста управляет и дочерними элементами, которые ApplyStatus
+            // может переопределить — синхронизируем их отдельно.
+            SyncTrackInfoVisibility();
         }
 
         /// <summary>
-        /// Обработчик любого чекбокса настроек: сохраняет видимость и сразу
-        /// применяет её к соответствующей кнопке. Идентификатор берётся из Tag.
+        /// Синхронизирует видимость названия/исполнителя/заглушки с настройкой
+        /// TrackInfo и текущим статусом трека. Если блок текста скрыт пользователем —
+        /// оставляем всё скрытым, даже когда трек есть.
         /// </summary>
-        private void ButtonVisibilityCheck_Click(object sender, RoutedEventArgs e)
+        private void SyncTrackInfoVisibility()
         {
-            if (!(sender is CheckBox check) || !(check.Tag is string tag))
-                return;
+            bool trackInfoVisible = WidgetSettings.IsVisible(WidgetButton.TrackInfo);
+            bool hasTrack = _lastStatus?.HasTrack ?? false;
 
-            if (!Enum.TryParse(tag, out WidgetButton button))
-                return;
-
-            bool visible = check.IsChecked == true;
-            WidgetSettings.SetVisible(button, visible);
-
-            var control = GetButtonControl(button);
-            if (control != null)
-                control.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            TitleText.Visibility = hasTrack && trackInfoVisible ? Visibility.Visible : Visibility.Collapsed;
+            ArtistText.Visibility = hasTrack && trackInfoVisible ? Visibility.Visible : Visibility.Collapsed;
+            EmptyText.Visibility = !hasTrack && trackInfoVisible ? Visibility.Visible : Visibility.Collapsed;
         }
 
         #endregion
