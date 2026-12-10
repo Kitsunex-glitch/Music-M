@@ -14,11 +14,12 @@ namespace VkNet.AudioBypassService.Utils
 	{
 		private static readonly IDictionary<string, string> VkHeaders = new Dictionary<string, string>
 		{
-			         // Версия приложения в User-Agent влияет на то, отдаёт ли VK блоки каталога
-			         // (catalog.getSection) или блок «приложение устарело». Строка версии берётся
-			         // из VkAuthConfig (эквивалент BuildInfo.a() == "versionName-versionCode").
-			         { "User-Agent", $"VKAndroidApp/{VkAuthConfig.AppVersionString} (Android 12; SDK 32; arm64-v8a; Pixel 6; ru; 2960x1440)" },
-            { "X-VK-Android-Client", "new" },
+			// Версия приложения в User-Agent влияет на то, отдаёт ли VK блоки каталога
+			// (catalog.getSection) или блок «приложение устарело». Строка версии берётся
+			// из VkAuthConfig (эквивалент BuildInfo.a() == "versionName-versionCode").
+			// Устройство: Samsung Galaxy A54 5G (SM-A546B), Android 14, 1080x2340 (FHD+).
+			{ "User-Agent", $"VKAndroidApp/{VkAuthConfig.AppVersionString} (Android 14; SDK 34; arm64-v8a; SM-A546B; ru; 1080x2340)" },
+			{ "X-VK-Android-Client", "new" },
 			{ "Referer", "https://id.vk.ru/" },
 			{ "Origin", "https://id.vk.ru" },
 			{ "Sec-Fetch-Mode", "cors" },
@@ -26,10 +27,11 @@ namespace VkNet.AudioBypassService.Utils
 			{ "Sec-Fetch-Site", "same-site" },
 			{ "Sec-Ch-Ua-Platform", "\"Android\"" },
 			{ "Sec-Ch-Ua-Mobile", "?1" },
-			{ "Sec-Ch-Ua", "\"Google Chrome\";v=\"117\", \"Not;A=Brand\";v=\"8\", \"Chromium\";v=\"117\"" },
+			// Chromium/WebView, актуальный для Android 14 (Chrome 122+). Старый 117 выдаёт «залежавшийся» WebView.
+			{ "Sec-Ch-Ua", "\"Chromium\";v=\"122\", \"Not(A:Brand\";v=\"24\", \"Android WebView\";v=\"122\"" },
 			{ "X-Quic", "1" }
 		};
-
+	
 		public RestClientWithUserAgent(HttpClient httpClient, ILogger<RestClient> logger) : base(httpClient, logger)
 		{
 			foreach (var header in VkHeaders)
