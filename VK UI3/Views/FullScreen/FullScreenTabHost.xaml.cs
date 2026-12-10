@@ -429,7 +429,10 @@ namespace VK_UI3.Views.FullScreen
             AttachTabRename(e);
         }
 
-        /// <summary>Двойной клик по заголовку — переименование, правый клик — меню вкладки.</summary>
+        /// <summary>
+        /// Двойной клик по заголовку — переименование, правый клик — меню вкладки
+        /// (переименовать / закрыть эту, другие, справа, слева, все).
+        /// </summary>
         private void AttachTabRename(TabEntry tab)
         {
             var item = tab?.Item;
@@ -442,7 +445,38 @@ namespace VK_UI3.Views.FullScreen
                 await RenameTabAsync(tab);
             };
 
-            item.ContextFlyout = TabRenameDialog.CreateContextMenu(tab, value => RenameTabAsync(tab, value));
+            var actions = new TabRenameDialog.TabContextActions
+            {
+                Rename = value => RenameTabAsync(tab, value),
+                Close = () => CloseTabFromMenu(tab),
+                CloseOthers = () => CloseTabsFromMenu(() => _manager?.CloseOthers(tab)),
+                CloseToLeft = () => CloseTabsFromMenu(() => _manager?.CloseToLeft(tab)),
+                CloseToRight = () => CloseTabsFromMenu(() => _manager?.CloseToRight(tab)),
+                // «Закрыть все» в плеере не должно трогать закреплённую «Текст и очередь».
+                CloseAll = () => CloseTabsFromMenu(() => _manager?.CloseAllUnpinned())
+            };
+
+            item.ContextFlyout = TabRenameDialog.CreateContextMenu(tab, actions);
+        }
+
+        /// <summary>Закрывает одну вкладку из контекстного меню (закреплённые — нельзя).</summary>
+        private void CloseTabFromMenu(TabEntry tab)
+        {
+            if (tab == null || tab.IsPinned || _manager == null)
+                return;
+
+            _manager.Close(tab);
+            UpdateTabStripVisibility();
+        }
+
+        /// <summary>Выполняет массовое закрытие вкладок из меню и обновляет ленту.</summary>
+        private void CloseTabsFromMenu(Action closeAction)
+        {
+            if (closeAction == null || _manager == null)
+                return;
+
+            closeAction();
+            UpdateTabStripVisibility();
         }
 
         private async System.Threading.Tasks.Task RenameTabAsync(TabEntry tab, string newName = null)

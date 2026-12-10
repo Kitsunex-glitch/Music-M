@@ -271,6 +271,89 @@ namespace VK_UI3.Views.Tabs
             }
         }
 
+        /// <summary>
+        /// Закрывает абсолютно все вкладки, включая последнюю и закреплённые.
+        /// Используется при смене аккаунта: состояние всех вкладок невалидно,
+        /// поэтому лента очищается полностью, а домашняя вкладка создаётся заново.
+        /// </summary>
+        public void CloseAll()
+        {
+            foreach (var tab in _tabs.ToList())
+            {
+                // Закреплённую вкладку обычный Close пропускает — снимаем флаг,
+                // иначе лента останется с невалидным контентом прежнего аккаунта.
+                tab.IsPinned = false;
+                Close(tab, allowLast: true);
+            }
+        }
+
+        /// <summary>Закрывает все вкладки, кроме указанной (пункт меню «Закрыть другие»).</summary>
+        public void CloseOthers(TabEntry keep)
+        {
+            if (keep == null || !_tabs.Contains(keep))
+                return;
+
+            foreach (var tab in _tabs.Where(t => !ReferenceEquals(t, keep)).ToList())
+            {
+                Close(tab, allowLast: true);
+            }
+        }
+
+        /// <summary>
+        /// Закрывает вкладки, расположенные левее указанной
+        /// (пункт меню «Закрыть вкладки слева»).
+        /// </summary>
+        public void CloseToLeft(TabEntry reference)
+        {
+            if (reference == null || !_tabs.Contains(reference))
+                return;
+
+            var index = _tabs.IndexOf(reference);
+            if (index <= 0)
+                return;
+
+            foreach (var tab in _tabs.Take(index).ToList())
+            {
+                Close(tab, allowLast: true);
+            }
+        }
+
+        /// <summary>
+        /// Закрывает вкладки, расположенные правее указанной
+        /// (пункт меню «Закрыть вкладки справа»).
+        /// </summary>
+        public void CloseToRight(TabEntry reference)
+        {
+            if (reference == null || !_tabs.Contains(reference))
+                return;
+
+            var index = _tabs.IndexOf(reference);
+            if (index < 0 || index >= _tabs.Count - 1)
+                return;
+
+            foreach (var tab in _tabs.Skip(index + 1).ToList())
+            {
+                Close(tab, allowLast: true);
+            }
+        }
+
+        /// <summary>Есть ли вкладки левее указанной (для доступности пунктов меню).</summary>
+        public bool HasTabsToLeft(TabEntry reference)
+            => reference != null && _tabs.Contains(reference) && _tabs.IndexOf(reference) > 0;
+
+        /// <summary>Есть ли вкладки правее указанной (для доступности пунктов меню).</summary>
+        public bool HasTabsToRight(TabEntry reference)
+        {
+            if (reference == null || !_tabs.Contains(reference))
+                return false;
+
+            return _tabs.IndexOf(reference) < _tabs.Count - 1;
+        }
+
+        /// <summary>Есть ли другие вкладки, кроме указанной (для доступности пунктов меню).</summary>
+        public bool HasOtherTabs(TabEntry reference)
+            => reference != null && _tabs.Contains(reference) && _tabs.Count > 1;
+
         /// <summary>Закрывает все незакреплённые вкладки.</summary>
         public void CloseAllUnpinned()
         {
