@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MusicM.GameBarWidget.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxm="using:Microsoft.UI.Xaml.Media"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    RequestedTheme="Dark"
+    Background="Transparent">
+
+    <Page.Resources>
+        <!-- Тот же акриловый фон, что и у основного виджета (с фолбэком). -->
+        <muxm:AcrylicBrush x:Key="WinUICardBrush"
+                           BackgroundSource="Backdrop"
+                           TintColor="#1C1C1C"
+                           TintOpacity="0.82"
+                           FallbackColor="#E61C1C1C" />
+    </Page.Resources>
+
+    <!--
+      Системное окно настроек виджета Game Bar. Открывается кликом по шестерёнке
+      в шапке Game Bar (SettingsSupported в манифесте). Список чекбоксов видимости
+      ВСЕХ элементов: обложка, текст, кнопки, слайдеры.
+
+      ВАЖНО: цвета задаём ЯВНО (hex), а не через ThemeResource WinUI 2 — в контексте
+      Game Bar Fluent-ресурсы не резолвятся (XamlParseException при навигации).
+    -->
+    <Border Background="{StaticResource WinUICardBrush}"
+            BorderBrush="#1FFFFFFF"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch">
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0"
+                       Text="Элементы виджета"
+                       Foreground="#FFFFFFFF"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Margin="0,0,0,8" />
+
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="2">
+                    <CheckBox x:Name="ShowCoverCheck" Content="Обложка трека" Tag="Cover" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowTrackInfoCheck" Content="Название и исполнитель" Tag="TrackInfo" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowPreviousCheck" Content="Предыдущий трек" Tag="Previous" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowPlayPauseCheck" Content="Воспроизведение / Пауза" Tag="PlayPause" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowNextCheck" Content="Следующий трек" Tag="Next" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowPlaybackModeCheck" Content="Режим воспроизведения" Tag="PlaybackMode" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowStopCheck" Content="Остановить" Tag="Stop" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowMuteCheck" Content="Кнопка громкости" Tag="Mute" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowPositionCheck" Content="Полоса перемотки" Tag="PositionSlider" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                    <CheckBox x:Name="ShowVolumeCheck" Content="Полоса громкости" Tag="VolumeSlider" Click="VisibilityCheck_Click" Foreground="#FFFFFFFF" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Page>

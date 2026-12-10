@@ -62,11 +62,22 @@ namespace MusicM.GameBarWidget
         /// </summary>
         protected override void OnActivated(IActivatedEventArgs args)
         {
+            // Диагностика: что именно приходит при активации (в т.ч. открытии настроек).
+            WidgetLog.Info($"OnActivated: kind={args.Kind}");
+
             if (args is XboxGameBarWidgetActivatedEventArgs widgetArgs)
             {
+                // Признак окна настроек: Game Bar при клике на шестерёнку открывает
+                // системное окно настроек (SettingsSupported=true в манифесте).
+                bool isSettings = IsSettingsActivation(widgetArgs);
+
+                WidgetLog.Info(
+                    $"WidgetActivated: isLaunch={widgetArgs.IsLaunchActivation}, " +
+                    $"isSettings={isSettings}, extId={widgetArgs.AppExtensionId}, uri={widgetArgs.Uri}");
+
                 if (widgetArgs.IsLaunchActivation)
                 {
-                    // Первичная активация виджета из Game Bar — строим UI.
+                    // Первичная активация окна — строим UI.
                     var rootFrame = new Frame();
                     rootFrame.NavigationFailed += OnNavigationFailed;
                     Window.Current.Content = rootFrame;
@@ -77,26 +88,79 @@ namespace MusicM.GameBarWidget
                         Window.Current.CoreWindow,
                         rootFrame);
 
-                    // Передаём сам виджет странице (MainPage).
-                    rootFrame.Navigate(typeof(MainPage), _widget);
+                    if (isSettings)
+                    {
+                        // Окно настроек: навигация на SettingsPage. Named Pipe и
+                        // статусы здесь не нужны — это отдельное системное окно.
+                        rootFrame.Navigate(typeof(SettingsPage), _widget);
+                    }
+                    else
+                    {
+                        // Основной виджет: навигация на MainPage.
+                        rootFrame.Navigate(typeof(MainPage), _widget);
 
-                    // Запоминаем UI-поток и страницу для безопасного обновления
-                    // из потока чтения Named Pipe.
-                    _uiDispatcher = Window.Current.Dispatcher;
-                    CurrentPage = rootFrame.Content as MainPage;
+                        // Запоминаем UI-поток и страницу для безопасного обновления
+                        // из потока чтения Named Pipe.
+                        _uiDispatcher = Window.Current.Dispatcher;
+                        CurrentPage = rootFrame.Content as MainPage;
+
+                        // Поднимаем клиент именованного канала в этом же (UI) процессе.
+                        StartPipeClient();
+                    }
 
                     Window.Current.Activate();
-
-                    // Поднимаем клиент именованного канала в этом же (UI) процессе.
-                    StartPipeClient();
                 }
                 else
                 {
-                    // Повторная активация (виджет уже был открыт ранее): активируем
-                    // существующее окно, не пересоздавая контент.
+                    // Повторная активация существующего окна. Если это запрос
+                    // настроек — переводим уже существующий Frame на SettingsPage,
+                    // не пересоздавая хост-виджет (иначе окно остаётся пустым).
+                    if (isSettings && Window.Current.Content is Frame existingFrame &&
+                        !(existingFrame.Content is SettingsPage))
+                    {
+                        existingFrame.Navigate(typeof(SettingsPage), _widget);
+                    }
+
                     Window.Current.Activate();
                 }
             }
+        }
+
+        /// <summary>
+        /// Id Settings-расширения из манифеста. Должен совпадать с Id
+        /// uap3:AppExtension Type="Settings" (MusicMMiniWidgetSettingsId).
+        /// </summary>
+        private const string SettingsExtensionId = "MusicMMiniWidgetSettingsId";
+
+        /// <summary>
+        /// Определяет, является ли активация открытием системного окна настроек
+        /// виджета. Основной признак — AppExtensionId, равный Id Settings-расширения
+        /// из манифеста. Дополнительно проверяем URI со словом "settings".
+        /// </summary>
+        private static bool IsSettingsActivation(XboxGameBarWidgetActivatedEventArgs widgetArgs)
+        {
+            // Основной надёжный признак — Id расширения настроек.
+            if (string.Equals(
+                    widgetArgs.AppExtensionId,
+                    SettingsExtensionId,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // Дополнительный признак — URI активации со словом "settings".
+            try
+            {
+                var uri = widgetArgs.Uri?.ToString();
+                if (!string.IsNullOrEmpty(uri) &&
+                    uri.IndexOf("settings", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            catch { /* URI может отсутствовать — это не ошибка */ }
+
+            return false;
         }
 
         /// <summary>
