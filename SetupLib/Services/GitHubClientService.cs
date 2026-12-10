@@ -94,8 +94,10 @@ namespace SetupLib.Services
                 releaseInfo.CertificateUrl = cerAsset.BrowserDownloadUrl;
             }
 
-            // Если нашли хотя бы один пакет и сертификат, возвращаем
-            if (releaseInfo.Assets.Count > 0 && !string.IsNullOrEmpty(releaseInfo.CertificateUrl))
+            // Достаточно наличия хотя бы одного пакета. Сертификат нужен только для
+            // MSIX (packaged), поэтому в EXE-режиме (ZIP) его отсутствие не должно
+            // скрывать новую версию.
+            if (releaseInfo.Assets.Count > 0)
             {
                 return releaseInfo;
             }
@@ -113,15 +115,15 @@ namespace SetupLib.Services
             if (version2 == null)
                 return 1;
 
-            var parts1 = version1.Split('.');
-            var parts2 = version2.Split('.');
+            var parts1 = SplitVersion(version1);
+            var parts2 = SplitVersion(version2);
 
             int maxLength = Math.Max(parts1.Length, parts2.Length);
 
             for (int i = 0; i < maxLength; i++)
             {
-                int part1 = i < parts1.Length ? int.Parse(parts1[i]) : 0;
-                int part2 = i < parts2.Length ? int.Parse(parts2[i]) : 0;
+                int part1 = i < parts1.Length ? parts1[i] : 0;
+                int part2 = i < parts2.Length ? parts2[i] : 0;
 
                 if (part1 != part2)
                 {
@@ -130,6 +132,31 @@ namespace SetupLib.Services
             }
 
             return 0;
+        }
+
+        // Разбирает тег версии в массив чисел, игнорируя префиксы вида "v" и
+        // суффиксы вида "-beta"/"1.2.3.4-hotfix". Нечисловые части считаются 0,
+        // чтобы OrderByDescending не падал на нестандартных тегах.
+        private static int[] SplitVersion(string version)
+        {
+            if (string.IsNullOrWhiteSpace(version))
+                return Array.Empty<int>();
+
+            // Отбрасываем возможный префикс "v"/"V".
+            version = version.TrimStart('v', 'V');
+
+            // Отбрасываем суффикс после '-' или '+' (semver pre-release/build).
+            int suffixIndex = version.IndexOfAny(new[] { '-', '+' });
+            if (suffixIndex >= 0)
+                version = version.Substring(0, suffixIndex);
+
+            var parts = version.Split('.');
+            var result = new int[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                result[i] = int.TryParse(parts[i], out var value) ? value : 0;
+            }
+            return result;
         }
 
         public class VersionComparer : IComparer<string>
@@ -148,15 +175,15 @@ namespace SetupLib.Services
                 if (version2 == null)
                     return 1;
 
-                var parts1 = version1.Split('.');
-                var parts2 = version2.Split('.');
+                var parts1 = SplitVersion(version1);
+                var parts2 = SplitVersion(version2);
 
                 int maxLength = Math.Max(parts1.Length, parts2.Length);
 
                 for (int i = 0; i < maxLength; i++)
                 {
-                    int part1 = i < parts1.Length ? int.Parse(parts1[i]) : 0;
-                    int part2 = i < parts2.Length ? int.Parse(parts2[i]) : 0;
+                    int part1 = i < parts1.Length ? parts1[i] : 0;
+                    int part2 = i < parts2.Length ? parts2[i] : 0;
 
                     if (part1 != part2)
                     {

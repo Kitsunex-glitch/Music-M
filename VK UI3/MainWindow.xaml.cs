@@ -71,6 +71,14 @@ namespace VK_UI3
         private IntPtr oldWndProc = IntPtr.Zero;
         private bool addClosed = false;
         public bool justClose = false;
+
+        /// <summary>
+        /// true, если приложение закрывается в рамках самообновления.
+        /// В этом режиме нужно игнорировать логику трея, диалоги о загрузках
+        /// и любые попытки отменить закрытие — приложение должно завершиться
+        /// как можно быстрее, чтобы установщик смог заменить файлы.
+        /// </summary>
+        public static bool IsUpdating = false;
         private Microsoft.UI.Xaml.DispatcherTimer _twitchCheckTimer;
         #endregion
 
@@ -445,6 +453,15 @@ namespace VK_UI3
             // Освобождаем соединение с виджетом Game Bar.
             try { _gameBarIntegration?.Dispose(); } catch { /* ignore */ }
 
+            // Если приложение закрывается из-за обновления — игнорируем трей,
+            // диалоги о загрузках и любые попытки отменить закрытие. Нужно
+            // завершиться немедленно, чтобы установщик заменил файлы.
+            if (IsUpdating)
+            {
+                try { _trayIconManager?.Dispose(); } catch { /* ignore */ }
+                Application.Current.Exit();
+                return;
+            }
 
             // Если включено скрытие в трей, сразу прячем окно и не проверяем активные загрузки.
             var hideTray = DB.SettingsTable.GetSetting("hideTray");
@@ -1373,39 +1390,38 @@ namespace VK_UI3
         #region Updates and Downloads
         public async Task<bool> checkUpdate()
         {
-            var assemblyVersion = Assembly.GetExecutingAssembly().GetName().Version;
-            var currentVersion = $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}.{assemblyVersion.Revision}";
-            var appUpdater = new AppUpdater(currentVersion);
-            appUpdater.SelectedPackageType = Packaged.IsPackaged() ? PackageType.MSIX : PackageType.ZIP;
-            var updateAvailable = await appUpdater.CheckForUpdates();
-
-            if (updateAvailable)
+            try
             {
-                if (Packaged.IsPackaged())
+                var assemblyVersion = Assembly.GetExecutingAssembly().GetName().Version;
+                var currentVersion = $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}.{assemblyVersion.Revision}";
+                var appUpdater = new AppUpdater(currentVersion);
+                appUpdater.SelectedPackageType = Packaged.IsPackaged() ? PackageType.MSIX : PackageType.ZIP;
+                var updateAvailable = await appUpdater.CheckForUpdates();
+
+                if (updateAvailable && appUpdater._currentReleaseInfo != null)
                 {
-                    if (!appUpdater._currentReleaseInfo.Assets.ContainsKey(PackageType.MSIX))
+                    var requiredPackage = Packaged.IsPackaged() ? PackageType.MSIX : PackageType.ZIP;
+                    if (!appUpdater._currentReleaseInfo.Assets.ContainsKey(requiredPackage))
                     {
                         return false;
-
                     }
-                }
-                else
-                {
-                    if (!appUpdater._currentReleaseInfo.Assets.ContainsKey(PackageType.ZIP))
-                    {
-                        return false;
-                    }
-                }
 
-
-                dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-                    {
-                        new Notification(new UpdatePage(appUpdater));
-                        //ContentFrame.Navigate(typeof(UpdatePage), appUpdater, new DrillInNavigationTransitionInfo());
-                    });
-                return true;
+                    dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                        {
+                            new Notification(new UpdatePage(appUpdater));
+                            //ContentFrame.Navigate(typeof(UpdatePage), appUpdater, new DrillInNavigationTransitionInfo());
+                        });
+                    return true;
+                }
+                return false;
             }
-            return false;
+            catch (Exception ex)
+            {
+                // Проверка обновления не должна ронять/подвешивать приложение при
+                // сетевых ошибках, нестандартных тегах версий и т.п.
+                System.Diagnostics.Debug.WriteLine($"[checkUpdate] Ошибка проверки обновлений: {ex.Message}");
+                return false;
+            }
         }
 
         internal async Task requstDownloadFFMpegAsync()

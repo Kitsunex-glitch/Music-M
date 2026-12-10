@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace SetupLib.Services
@@ -155,6 +156,18 @@ namespace SetupLib.Services
                 command = GetZipInstallCommand(destinationPath, extractPath);
             }
 
+            if (packageType == PackageType.ZIP)
+            {
+                // ZIP-обновление распаковывается поверх работающего приложения,
+                // поэтому скрипт должен выполняться ОТВЯЗАННО от текущего процесса:
+                // он сам дождётся завершения Music M и только потом скопирует файлы.
+                // Если запускать его синхронно и ждать — процесс-родитель убьёт сам
+                // себя посреди ожидания и приложение зависнет.
+                RunDetachedPowerShellScript(command, destinationPath);
+                OnInstallStatusChanged("Установщик запущен. Приложение будет закрыто для завершения обновления...");
+                return;
+            }
+
             try
             {
                 string output = ExecutePowerShellCommand(command);
@@ -174,6 +187,70 @@ namespace SetupLib.Services
             }
 
             OnInstallStatusChanged("Обновление завершено!");
+        }
+
+        /// <summary>
+        /// Запускает PowerShell-скрипт отдельным процессом, не дожидаясь его завершения.
+        /// Скрипт сохраняется во временный .ps1-файл (чтобы не упираться в лимиты
+        /// длины аргументов командной строки и в экранирование) и стартует так,
+        /// чтобы он пережил завершение текущего приложения.
+        /// </summary>
+        private void RunDetachedPowerShellScript(string script, string downloadedPackagePath)
+        {
+            var scriptPath = Path.Combine(Path.GetTempPath(),
+                $"MusicM_Update_{Guid.NewGuid():N}.ps1");
+
+            // ВАЖНО: Windows PowerShell 5.1 читает .ps1 в системной ANSI-кодировке,
+            // если в файле нет BOM. Из-за этого кириллические комментарии/строки
+            // превращались в мусор и парсер падал (MissingEndParenthesisInExpression),
+            // поэтому обновление вообще не запускалось. Пишем UTF-8 С BOM.
+            File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+            // Лог кладём РЯДОМ С ПРИЛОЖЕНИЕМ (в папку запуска) — там его легко найти.
+            // Если папка недоступна для записи — падаем обратно в TEMP.
+            string logPath;
+            try
+            {
+                logPath = Path.Combine(AppContext.BaseDirectory, "MusicM_Update.log");
+                File.AppendAllText(logPath, string.Empty, new UTF8Encoding(false));
+            }
+            catch
+            {
+                logPath = Path.Combine(Path.GetTempPath(), "MusicM_Update.log");
+            }
+
+            // Стартовая запись из C#: помогает отличить «скрипт не запустился»
+            // от «скрипт запустился, но упал».
+            try
+            {
+                File.AppendAllText(logPath,
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Старт установщика. Скрипт: {scriptPath}\r\n",
+                    new UTF8Encoding(false));
+            }
+            catch { }
+
+            // Редирект вывода делаем средствами cmd.exe: PowerShell-оператор ">"
+            // не работает при UseShellExecute=false (это не аргумент, а оператор оболочки).
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" > \"{logPath}\" 2>&1",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            // Отвязываем процесс от текущего, чтобы завершение Music M не убило установщик.
+            var process = Process.Start(startInfo);
+            if (process == null)
+            {
+                throw new Exception("Не удалось запустить процесс установки.");
+            }
+
+            // Даём установщику время стартовать и захватить файлы до того, как
+            // приложение вызовет Application.Current.Exit().
+            Thread.Sleep(1500);
+
+            OnInstallStatusChanged($"Процесс установки запущен. Лог: {logPath}");
         }
 
         private string GetMsixInstallCommand(string path, bool forceInstall)
@@ -216,22 +293,33 @@ namespace SetupLib.Services
             // Используем StringBuilder для построения команды
             var sb = new StringBuilder();
 
-            // Убираем проверку прав администратора из скрипта - это должно быть на уровне запуска
+            // Весь скрипт оборачиваем в try/catch: при любой ошибке пишем её в лог,
+            // иначе непонятно, почему после закрытия приложения ничего не произошло.
+            sb.AppendLine("$ErrorActionPreference = 'Continue'");
+            sb.AppendLine("try {");
             sb.AppendLine("Write-Output \"Запуск процесса установки...\"");
             sb.AppendLine("");
 
-            sb.AppendLine("# Закрытие процессов Music M перед установкой");
-            sb.AppendLine("$processNames = @('Music M', 'MusicM')");
-            sb.AppendLine("$processes = Get-Process -Name $processNames -ErrorAction SilentlyContinue");
-            sb.AppendLine("if ($processes) {");
-            sb.AppendLine("    Write-Output \"Завершение процессов: $($processes.Name -join ', ')\"");
-            sb.AppendLine("    $processes | Stop-Process -Force");
+            sb.AppendLine("# Ожидание завершения Music M перед установкой.");
+            sb.AppendLine("# Скрипт запущен отдельным процессом, поэтому может спокойно дождаться,");
+            sb.AppendLine("# пока пользователь закроет приложение, и только потом копировать файлы.");
+            sb.AppendLine("# Если приложение не закроется за отведённое время — завершаем принудительно.");
+            // AssemblyName проекта — Music_M_UI3, поэтому процесс называется
+            // Music_M_UI3.exe (а не "Music M.exe"). Проверяем оба варианта.
+            sb.AppendLine("$processNames = @('Music_M_UI3', 'Music M', 'MusicM')");
+            sb.AppendLine("$maxWaitSeconds = 60");
+            sb.AppendLine("$waited = 0");
+            sb.AppendLine("while ($waited -lt $maxWaitSeconds) {");
+            sb.AppendLine("    $running = Get-Process -Name $processNames -ErrorAction SilentlyContinue");
+            sb.AppendLine("    if (-not $running) { break }");
+            sb.AppendLine("    Start-Sleep -Seconds 1");
+            sb.AppendLine("    $waited++");
+            sb.AppendLine("}");
+            sb.AppendLine("$running = Get-Process -Name $processNames -ErrorAction SilentlyContinue");
+            sb.AppendLine("if ($running) {");
+            sb.AppendLine("    Write-Output \"Приложение не закрылось за $maxWaitSeconds с — завершаем принудительно.\"");
+            sb.AppendLine("    $running | Stop-Process -Force");
             sb.AppendLine("    Start-Sleep -Seconds 3");
-            sb.AppendLine("    # Проверяем, что процессы закрылись");
-            sb.AppendLine("    $runningProcesses = Get-Process -Name $processNames -ErrorAction SilentlyContinue");
-            sb.AppendLine("    if ($runningProcesses) {");
-            sb.AppendLine("        Write-Output \"Предупреждение: некоторые процессы все еще работают\"");
-            sb.AppendLine("    }");
             sb.AppendLine("}");
             sb.AppendLine("");
 
@@ -321,10 +409,13 @@ namespace SetupLib.Services
             sb.AppendLine("Remove-Item $tempExtractPath -Recurse -Force -ErrorAction SilentlyContinue");
             sb.AppendLine("");
 
-            sb.AppendLine("# Поиск исполняемого файла Music M.exe в целевой директории");
-            sb.AppendLine("$exePath = Get-ChildItem -Path $targetDir -Recurse -Filter \"Music M.exe\" | Select-Object -First 1");
+            sb.AppendLine("# Поиск исполняемого файла Music_M_UI3.exe в целевой директории");
+            sb.AppendLine("$exePath = Get-ChildItem -Path $targetDir -Recurse -Filter \"Music_M_UI3.exe\" | Select-Object -First 1");
             sb.AppendLine("if (-not $exePath) {");
-            sb.AppendLine("    # Если Music M.exe не найден, ищем любое другое .exe");
+            sb.AppendLine("    $exePath = Get-ChildItem -Path $targetDir -Recurse -Filter \"Music M.exe\" | Select-Object -First 1");
+            sb.AppendLine("}");
+            sb.AppendLine("if (-not $exePath) {");
+            sb.AppendLine("    # Если точное имя не найдено, ищем любое другое .exe");
             sb.AppendLine("    $exePath = Get-ChildItem -Path $targetDir -Recurse -Filter \"*.exe\" | Select-Object -First 1");
             sb.AppendLine("}");
             sb.AppendLine("");
@@ -344,8 +435,14 @@ namespace SetupLib.Services
             sb.AppendLine("    Get-ChildItem -Path $targetDir -Recurse | ForEach-Object { $_.FullName }");
             sb.AppendLine("}");
 
+            // НЕ добавляем Read-Host: скрипт запускается отдельным процессом без
+            // интерактивного stdin, поэтому ожидание ввода привело бы к вечному зависанию.
             sb.AppendLine("Write-Output \"Обновление завершено!\"");
-            sb.AppendLine("Read-Host \"Нажмите Enter для выхода\"");
+            sb.AppendLine("}");
+            sb.AppendLine("catch {");
+            sb.AppendLine("    Write-Output \"КРИТИЧЕСКАЯ ОШИБКА УСТАНОВКИ: $_\"");
+            sb.AppendLine("    Write-Output $_.ScriptStackTrace");
+            sb.AppendLine("}");
 
             return sb.ToString();
         }
@@ -388,8 +485,12 @@ namespace SetupLib.Services
                     Arguments = $"-ExecutionPolicy Bypass -Command \"{command.Replace("\"", "\\\"")}\"",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
+                    RedirectStandardInput = true,
                     UseShellExecute = false,
-                    Verb = "runas",
+                    // ВАЖНО: Verb = "runas" несовместим с UseShellExecute = false и
+                    // перенаправлением потоков. Повышение прав должно выполняться
+                    // отдельным процессом (см. RunElevatedPowerShellCommandAsync),
+                    // иначе UAC-диалог зависает, а потоки не читаются.
                     CreateNoWindow = true,
                     StandardOutputEncoding = Encoding.UTF8,
                     StandardErrorEncoding = Encoding.UTF8
@@ -398,9 +499,28 @@ namespace SetupLib.Services
                 using (var process = new Process { StartInfo = startInfo })
                 {
                     process.Start();
-                    string output = process.StandardOutput.ReadToEnd();
-                    string error = process.StandardError.ReadToEnd();
-                    process.WaitForExit();
+
+                    // Закрываем stdin, чтобы любой случайный Read-Host/чтение ввода
+                    // в скрипте не заблокировал процесс навсегда (вместо ожидания
+                    // ввода будет получен EOF).
+                    try { process.StandardInput.Close(); } catch { }
+
+                    // Асинхронное чтение ОБОИХ потоков параллельно, чтобы избежать
+                    // классического deadlock, когда переполняется буфер одного из
+                    // пайпов и дочерний процесс навсегда блокируется на записи.
+                    var outputTask = process.StandardOutput.ReadToEndAsync();
+                    var errorTask = process.StandardError.ReadToEndAsync();
+
+                    // Страховочный таймаут, чтобы приложение не зависало навсегда,
+                    // если скрипт по какой-то причине не завершился.
+                    if (!process.WaitForExit(PowerShellTimeoutMs))
+                    {
+                        try { process.Kill(entireProcessTree: true); } catch { }
+                        throw new Exception($"Превышено время ожидания выполнения PowerShell ({PowerShellTimeoutMs / 1000} с).");
+                    }
+
+                    string output = outputTask.GetAwaiter().GetResult();
+                    string error = errorTask.GetAwaiter().GetResult();
 
                     if (process.ExitCode != 0)
                     {
@@ -415,6 +535,9 @@ namespace SetupLib.Services
                 throw new Exception($"PowerShell execution failed: {ex.Message}", ex);
             }
         }
+
+        // Максимальное время ожидания PowerShell-скрипта (скачивание/распаковка/копирование).
+        private const int PowerShellTimeoutMs = 10 * 60 * 1000;
 
 
         protected virtual void OnInstallStatusChanged(string status)

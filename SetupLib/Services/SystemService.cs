@@ -111,6 +111,9 @@ namespace SetupLib.Services
                 .ToList();
         }
 
+        // Таймаут для служебных PowerShell-команд (проверка пакетов, версий и т.п.).
+        private const int PowerShellTimeoutMs = 60 * 1000;
+
         private string ExecutePowerShellCommand(string command)
         {
             var startInfo = new ProcessStartInfo
@@ -118,16 +121,37 @@ namespace SetupLib.Services
                 FileName = "powershell.exe",
                 Arguments = $"-Command \"$OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8; {command}\"",
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
             };
 
             using (var process = new Process { StartInfo = startInfo })
             {
                 process.Start();
-                string output = process.StandardOutput.ReadToEnd();
-                process.WaitForExit();
+
+                // Закрываем stdin, чтобы случайный Read-Host/ожидание ввода не подвесил процесс.
+                try { process.StandardInput.Close(); } catch { }
+
+                // Асинхронно читаем оба потока параллельно — иначе возможен deadlock
+                // при переполнении буфера stderr, пока читается stdout.
+                var outputTask = process.StandardOutput.ReadToEndAsync();
+                var errorTask = process.StandardError.ReadToEndAsync();
+
+                if (!process.WaitForExit(PowerShellTimeoutMs))
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                    throw new TimeoutException($"Превышено время ожидания PowerShell ({PowerShellTimeoutMs / 1000} с).");
+                }
+
+                string output = outputTask.GetAwaiter().GetResult();
+                // stderr намеренно не добавляем в результат: некоторые команды
+                // (например, winget) пишут туда диагностику, из-за чего парсинг
+                // «True/False» мог ломаться.
+                errorTask.GetAwaiter().GetResult();
                 return output;
             }
         }
