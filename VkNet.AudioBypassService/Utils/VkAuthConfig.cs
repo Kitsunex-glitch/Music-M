@@ -11,7 +11,7 @@ namespace VkNet.AudioBypassService.Utils;
 ///  - client_secret       = hHbZxrka2uZ6jB1inYsH -> AndroidManifest.xml (meta-data api_secret)
 ///  - api version         = 5.291               -> xsna/d14.d(), xsna/v350.d(), xsna/t350.d()
 ///  - oauth host          = api.vk.ru           -> xsna/l0q.b()
-///  - token endpoint      = https://api.vk.ru/token      -> xsna/k46 (super(xgb.b("https://", str, "/token"), ...))
+///  - token endpoint      = https://api.vk.ru/oauth/token -> xsna/l0q (oauth-хост + "/oauth/token")
 ///  - oauth2 endpoint     = https://id.vk.ru/oauth2/auth -> xsna/b06, xsna/cp (f0t0)
 ///  - anonym token        = https://api.vk.ru/oauth/get_anonym_token -> xsna/zi3
 ///  - redirect scheme     = vk2274003           -> AndroidManifest.xml
@@ -69,7 +69,20 @@ public static class VkAuthConfig
     // -------- Endpoints --------
 
     /// <summary>Основной auth-endpoint мобильного приложения (обмен пароля/внешнего кода).</summary>
-    public const string TokenEndpoint = "https://api.vk.ru/token";
+    ///
+    /// Путь из декомпиляции официального приложения:
+    ///   xsna/k46: super(xgb.b("https://", host, "/token"), ...) — где host =
+    ///             sm21.f.d = debugOAuthTokenHost = l0q.getOauthHost() = "api.vk.ru/oauth"
+    ///             (см. epe1.a: this.e = getOauthHost; l0q.d: "api."+sza1.b+"/oauth").
+    /// Значит полный URL = https://api.vk.ru/oauth/token (С /oauth/!).
+    ///
+    /// ВАЖНО: параметры передаются В ТЕЛЕ как application/x-www-form-urlencoded
+    /// (xsna/em7.i: okhttp RequestBody из query-строки с этим content-type),
+    /// а НЕ в query string URL.
+    public const string TokenEndpoint = "https://api.vk.ru/oauth/token";
+
+    /// <summary>Синоним <see cref="TokenEndpoint"/> (историческое имя).</summary>
+    public const string SuperAppTokenEndpoint = TokenEndpoint;
 
     /// <summary>VK ID OAuth2 endpoint (authorization_code / refresh_token / PKCE).</summary>
     public const string OAuth2Endpoint = "https://id.vk.ru/oauth2/auth";
