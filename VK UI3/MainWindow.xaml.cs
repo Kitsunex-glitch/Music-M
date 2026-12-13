@@ -639,6 +639,10 @@ namespace VK_UI3
                 {
                     SettingsTable.SetSetting("appVersion", currentVersion);
 
+                    // Разовая миграция настроек FFMPEG на быстрые значения по умолчанию
+                    // (старые дефолты буфера/флагов вызывали долгий старт воспроизведения).
+                    VK_UI3.Services.FfmpegSettingsManager.ApplyPerformanceMigration();
+
                     // Если конфетти включено, запускаем приветственный салют
                     if (ConfettiService != null)
                     {

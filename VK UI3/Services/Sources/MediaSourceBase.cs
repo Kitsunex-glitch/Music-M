@@ -123,7 +123,11 @@ public class AudioEqualizer
 
 public abstract class MediaSourceBase : ITrackMediaSource
 {
-    private static readonly Semaphore FFmpegSemaphore = new(1, 1, "MusicX_FFmpegSemaphore");
+    // ВАЖНО: семафор НЕ именованный. Раньше был "MusicX_FFmpegSemaphore" —
+    // межпроцессный, и при запуске второго экземпляра приложения (или «зависшем»
+    // захвате) открытие/чтение кадров ждало до таймаута (5–10 с), что выглядело
+    // как долгое кеширование. Теперь семафор только внутрипроцессный.
+    private static readonly Semaphore FFmpegSemaphore = new(1, 1);
 
     protected static MediaOptions GetMediaOptions()
     {
@@ -249,18 +253,33 @@ public abstract class MediaSourceBase : ITrackMediaSource
                 args.Request.SetActualStartPosition(position);
                 consecutiveErrors = 0;
 
-                FFmpegSemaphore.WaitOne(TimeSpan.FromSeconds(10));
-                try
+                // Короткий таймаут: при переключении треков старый и новый источники
+                // конкурируют за семафор. Долгое ожидание (10 с) блокировало старт
+                // нового трека. Пропуск кадра на старте не критичен — плеер запросит
+                // его повторно.
+                var swSem = Stopwatch.StartNew();
+                bool gotSem = FFmpegSemaphore.WaitOne(TimeSpan.FromSeconds(1));
+                Debug.WriteLine($"[FFMediaTiming] Starting: semaphore wait {swSem.ElapsedMilliseconds}ms (got={gotSem})");
+                if (gotSem)
                 {
-                    file.Audio.GetFrame(position);
+                    try
+                    {
+                        var swFrame = Stopwatch.StartNew();
+                        file.Audio.GetFrame(position);
+                        Debug.WriteLine($"[FFMediaTiming] Starting: GetFrame took {swFrame.ElapsedMilliseconds}ms");
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"[FFMedia] Error in Starting event: {ex.Message}");
+                    }
+                    finally
+                    {
+                        FFmpegSemaphore.Release();
+                    }
                 }
-                catch (Exception ex)
+                else
                 {
-                    Debug.WriteLine($"[FFMedia] Error in Starting event: {ex.Message}");
-                }
-                finally
-                {
-                    FFmpegSemaphore.Release();
+                    Debug.WriteLine("[FFMedia] Starting: semaphore busy, skipping initial frame");
                 }
             }
             catch (Exception ex)
@@ -272,13 +291,21 @@ public abstract class MediaSourceBase : ITrackMediaSource
         streamingSource.Closed += (_, _) =>
         {
             Debug.WriteLine("[FFMedia] MediaStreamSource closed, disposing file");
-            FFmpegSemaphore.WaitOne(TimeSpan.FromSeconds(10));
+            // ВАЖНО: раньше здесь было WaitOne(10 с). При окончании трека закрытие
+            // источника синхронно ждало семафор до 10 секунд, если его держал новый
+            // (или «зависший») источник — отсюда долгая пауза перед следующим треком.
+            // Теперь ждём коротко; если семафор занят — освобождаем файл без него
+            // (Dispose потокобезопасен относительно проверки IsDisposed ниже).
+            var swClosed = Stopwatch.StartNew();
+            bool acquired = FFmpegSemaphore.WaitOne(TimeSpan.FromSeconds(1));
+            Debug.WriteLine($"[FFMediaTiming] Closed: semaphore wait {swClosed.ElapsedMilliseconds}ms (acquired={acquired})");
             try
             {
                 if (!file.IsDisposed)
                 {
+                    var swDispose = Stopwatch.StartNew();
                     file.Dispose();
-                    Debug.WriteLine("[FFMedia] File disposed successfully");
+                    Debug.WriteLine($"[FFMedia] File disposed successfully ({swDispose.ElapsedMilliseconds}ms)");
                 }
                 else
                 {
@@ -291,13 +318,23 @@ public abstract class MediaSourceBase : ITrackMediaSource
             }
             finally
             {
-                FFmpegSemaphore.Release();
+                if (acquired)
+                {
+                    FFmpegSemaphore.Release();
+                }
             }
         };
 
+        int sampleCount = 0;
         streamingSource.SampleRequested += (_, args) =>
         {
-            if (!FFmpegSemaphore.WaitOne(TimeSpan.FromSeconds(5)))
+            var swSample = Stopwatch.StartNew();
+            bool gotSem = FFmpegSemaphore.WaitOne(TimeSpan.FromSeconds(1));
+            if (sampleCount == 0)
+            {
+                Debug.WriteLine($"[FFMediaTiming] FIRST SampleRequested: semaphore wait {swSample.ElapsedMilliseconds}ms (got={gotSem})");
+            }
+            if (!gotSem)
             {
                 Debug.WriteLine("[FFMedia] Timeout waiting for FFmpeg semaphore");
                 args.Request.Sample = null;
@@ -313,9 +350,15 @@ public abstract class MediaSourceBase : ITrackMediaSource
                     return;
                 }
 
+                var swProcess = Stopwatch.StartNew();
                 var array = ProcessSample();
+                if (sampleCount == 0)
+                {
+                    Debug.WriteLine($"[FFMediaTiming] FIRST ProcessSample took {swProcess.ElapsedMilliseconds}ms (bytes={array?.Length ?? 0})");
+                }
                 if (array != null && array.Length > 0)
                 {
+                    sampleCount++;
                     var sample = MediaStreamSample.CreateFromBuffer(array.AsBuffer(), position);
                     var sampleDuration = CalculateSampleDuration(array.Length, properties);
                     sample.Duration = sampleDuration;
@@ -378,7 +421,10 @@ public abstract class MediaSourceBase : ITrackMediaSource
         {
             AudioData frame;
             int retryCount = 0;
-            const int maxRetries = 8;
+            // Раньше было 8 ретраев с растущим сном (до ~1.8 с на один сэмпл) — при
+            // старте сетевого потока это давало заметную задержку. Сокращено до 5 с
+            // короткими паузами: пропущенный сэмпл не «замораживает» воспроизведение.
+            const int maxRetries = 5;
 
             while (retryCount < maxRetries)
             {
@@ -393,12 +439,12 @@ public abstract class MediaSourceBase : ITrackMediaSource
                             return null;
                         }
 
-                        // Пробуем снова с небольшой задержкой
+                        // Короткая пауза перед повтором (данные ещё качаются из сети).
                         retryCount++;
                         if (retryCount < maxRetries)
                         {
                             Debug.WriteLine($"[FFMedia] No frame available, retry {retryCount}/{maxRetries}");
-                            Thread.Sleep(50 * retryCount);
+                            Thread.Sleep(20);
                             continue;
                         }
 
@@ -437,7 +483,8 @@ public abstract class MediaSourceBase : ITrackMediaSource
                         Debug.WriteLine("[FFMedia] Max retries reached for EAGAIN");
                         return null;
                     }
-                    Thread.Sleep(100 * retryCount);
+                    // EAGAIN — штатная ситуация при сетевом стриме: короткая пауза.
+                    Thread.Sleep(20);
                     continue;
                 }
                 catch (Exception ex)
@@ -450,7 +497,7 @@ public abstract class MediaSourceBase : ITrackMediaSource
                         return null;
                     }
 
-                    Thread.Sleep(Math.Min(1000, 150 * retryCount));
+                    Thread.Sleep(50);
                 }
             }
 

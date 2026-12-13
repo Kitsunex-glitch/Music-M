@@ -377,6 +377,73 @@ namespace VK_UI3.Services
 
             return applied;
         }
+
+        /// <summary>
+        /// Версия миграции настроек производительности FFMPEG. Увеличивайте при
+        /// изменении дефолтов буфера/сетевых флагов, чтобы у существующих
+        /// пользователей старые «медленные» значения перезаписались новыми.
+        /// </summary>
+        private const int PerformanceMigrationVersion = 2;
+        private const string PerformanceMigrationKey = "ffmpeg_perfMigrationVersion";
+
+        /// <summary>
+        /// Устаревшие (медленные) значения по умолчанию, которые нужно заменить.
+        /// Если у пользователя сохранено ровно такое значение — значит он его не
+        /// менял вручную, и его можно безопасно обновить до нового дефолта.
+        /// </summary>
+        private static readonly Dictionary<string, string> LegacySlowDefaults =
+            new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["probesize"] = "524288",
+                ["analyzeduration"] = "500000",
+                ["buffer_size"] = "1024000",
+                ["max_buffer_size"] = "4194304",
+                ["avioflags"] = "direct",
+                ["fflags"] = "+nobuffer+fastseek",
+            };
+
+        /// <summary>
+        /// Разовая миграция настроек FFMPEG на быстрые значения по умолчанию.
+        /// Существующие пользователи имели в БД старые дефолты (probesize=524288 и
+        /// т.п.), которые перекрывали новые и вызывали долгий старт воспроизведения.
+        /// </summary>
+        public static void ApplyPerformanceMigration()
+        {
+            try
+            {
+                var current = SettingsTable.GetSetting(PerformanceMigrationKey);
+                int currentVersion = 0;
+                if (current != null && int.TryParse(current.settingValue, out var parsed))
+                    currentVersion = parsed;
+
+                if (currentVersion >= PerformanceMigrationVersion)
+                    return;
+
+                foreach (var kvp in LegacySlowDefaults)
+                {
+                    var settingKey = SettingsPrefix + kvp.Key;
+                    var saved = SettingsTable.GetSetting(settingKey);
+
+                    // Обновляем только если значение равно старому дефолту
+                    // (пользователь его не менял вручную).
+                    if (saved != null &&
+                        string.Equals(saved.settingValue, kvp.Value, StringComparison.OrdinalIgnoreCase) &&
+                        DefaultSettings.TryGetValue(kvp.Key, out var newDefault))
+                    {
+                        SettingsTable.SetSetting(settingKey, newDefault);
+                        System.Diagnostics.Debug.WriteLine(
+                            $"[FfmpegSettingsManager] Migrated {kvp.Key}: '{kvp.Value}' -> '{newDefault}'");
+                    }
+                }
+
+                SettingsTable.SetSetting(PerformanceMigrationKey, PerformanceMigrationVersion.ToString());
+                _cachedSettings = null; // сбросить кэш, чтобы подхватились новые значения
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[FfmpegSettingsManager] Migration error: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>

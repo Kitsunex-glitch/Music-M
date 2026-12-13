@@ -158,23 +158,27 @@ namespace VK_UI3.Models
                     "Сеть"),
 
                 // ---- Буфер ----
+                // ВАЖНО: probesize/analyzeduration определяют, сколько данных FFmpeg
+                // выкачает и проанализирует ПЕРЕД выдачей первого кадра. Для сетевого
+                // стрима большие значения (512 КБ / 0.5 с) давали ощутимую задержку
+                // старта («долгое кеширование»). Уменьшены до безопасного минимума.
                 ["buffer_size"] = new FfmpegSettingDefinition(
-                    "buffer_size", FfmpegSettingType.Int, "1024000",
+                    "buffer_size", FfmpegSettingType.Int, "262144",
                     "Размер буфера чтения в байтах",
                     "Буфер"),
 
                 ["max_buffer_size"] = new FfmpegSettingDefinition(
-                    "max_buffer_size", FfmpegSettingType.Int, "4194304",
+                    "max_buffer_size", FfmpegSettingType.Int, "1048576",
                     "Максимальный размер буфера в байтах",
                     "Буфер"),
 
                 ["probesize"] = new FfmpegSettingDefinition(
-                    "probesize", FfmpegSettingType.Int, "524288",
+                    "probesize", FfmpegSettingType.Int, "32768",
                     "Размер данных для анализа формата в байтах",
                     "Буфер"),
 
                 ["analyzeduration"] = new FfmpegSettingDefinition(
-                    "analyzeduration", FfmpegSettingType.Int, "500000",
+                    "analyzeduration", FfmpegSettingType.Int, "0",
                     "Длительность анализа формата в микросекундах",
                     "Буфер"),
 
@@ -184,9 +188,12 @@ namespace VK_UI3.Models
                     "Буфер"),
 
                 // ---- Дополнительно ----
+                // avioflags=direct ОТКЛЮЧАЕТ буферизацию ввода-вывода и на сетевом
+                // стриме приводит к множеству мелких медленных чтений — старт
+                // замедляется. По умолчанию оставляем пустым (буферизация включена).
                 ["avioflags"] = new FfmpegSettingDefinition(
-                    "avioflags", FfmpegSettingType.String, "direct",
-                    "Флаги уровня ввода-вывода (например: 'direct')",
+                    "avioflags", FfmpegSettingType.OptionalString, "",
+                    "Флаги уровня ввода-вывода (например: 'direct'). Пусто — без флагов",
                     "Дополнительно"),
 
                 ["multiple_requests"] = new FfmpegSettingDefinition(
@@ -194,8 +201,10 @@ namespace VK_UI3.Models
                     "Разрешить несколько HTTP-запросов для одного соединения (1 — включено, 0 — выключено)",
                     "Дополнительно"),
 
+                // +nobuffer убирает буферизацию и на сети вредит (частые запросы),
+                // поэтому оставлен только +fastseek — быстрый старт перемотки.
                 ["fflags"] = new FfmpegSettingDefinition(
-                    "fflags", FfmpegSettingType.String, "+nobuffer+fastseek",
+                    "fflags", FfmpegSettingType.String, "+fastseek",
                     "Флаги демуксера (например: 'nobuffer+fastseek+flush_packets')",
                     "Дополнительно"),
             };

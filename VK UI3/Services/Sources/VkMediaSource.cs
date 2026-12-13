@@ -64,12 +64,14 @@ public class VkMediaSource : MediaSourceBase
 
         try
         {
+            var swOpen = System.Diagnostics.Stopwatch.StartNew();
             // ConfigureAwait(false): метод вызывается с пула потоков (LoadWithMediaSources),
             // и его продолжения не должны зависеть от SynchronizationContext. Если бы он
             // когда-нибудь был вызван с UI-потока, await без ConfigureAwait(false) вернул
             // бы продолжение на UI, а длительная синхронная работа внутри заморозила бы его.
             var rtMediaSource = await CreateWinRtMediaSource(sourceUrl, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
+            System.Diagnostics.Debug.WriteLine($"[SwitchTiming] VkMediaSource: CreateWinRtMediaSource took {swOpen.ElapsedMilliseconds}ms");
 
             var eq = "";
             if (equalizer != null)
@@ -83,8 +85,10 @@ public class VkMediaSource : MediaSourceBase
 
             
 
+            var swRtOpen = System.Diagnostics.Stopwatch.StartNew();
             await rtMediaSource.OpenWithMediaPlayerAsync(player).AsTask(cancellationToken)
                 .ConfigureAwait(false);
+            System.Diagnostics.Debug.WriteLine($"[SwitchTiming] VkMediaSource: RT OpenWithMediaPlayerAsync took {swRtOpen.ElapsedMilliseconds}ms");
 
             var playbackItem = player.Source as MediaPlaybackItem;
 
@@ -177,6 +181,7 @@ public class VkMediaSource : MediaSourceBase
                 }
 
                 // i think its better to use task.run over task.yield because we aren't doing async with ffmpeg
+                var swFallback = System.Diagnostics.Stopwatch.StartNew();
                 var playbackItem = await Task.Run(() =>
                 {
                     // TagLib/FFMediaToolkit надёжно открывают прямой файл (mp3/aac/flac).
@@ -205,6 +210,7 @@ public class VkMediaSource : MediaSourceBase
                         return CreateMediaPlaybackItem(file);
                     }
                 }, cancellationToken).ConfigureAwait(false);
+                System.Diagnostics.Debug.WriteLine($"[SwitchTiming] VkMediaSource: fallback MediaFile.Open+CreateItem took {swFallback.ElapsedMilliseconds}ms");
 
                 MediaItemDisplayProperties props = playbackItem.GetDisplayProperties();
                 props.Type = Windows.Media.MediaPlaybackType.Music;

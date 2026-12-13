@@ -297,23 +297,57 @@ namespace VK_UI3.Services
             }
         }
 
+        /// <summary>
+        /// Флаг обработки события окончания трека. Защищает от повторного срабатывания
+        /// MediaEnded, пока предыдущий переход ещё не завершён (например, при
+        /// переустановке <c>Source</c> в PlayTrackCore), иначе треки перескакивают.
+        /// </summary>
+        private static int _handlingTrackEnded = 0;
+
+        /// <summary>
+        /// Общий секундомер перехода между треками. Запускается в момент окончания
+        /// трека (MediaEnded) и служит для диагностики задержки на каждом этапе.
+        /// </summary>
+        private static readonly Stopwatch _switchStopwatch = new Stopwatch();
+
         private static void MediaPlayer_MediaEnded(Windows.Media.Playback.MediaPlayer sender, object args)
         {
-            var repeatMode = SettingsTable.GetSetting("playNext")?.settingValue ?? "RepeatAll";
+            _switchStopwatch.Restart();
+            Debug.WriteLine($"[SwitchTiming] === MediaEnded fired @ {DateTime.Now:HH:mm:ss.fff} (MTA), pos={_mediaPlayer.PlaybackSession?.Position}, mode={PlaybackModeService.CurrentMode}");
 
-            if (repeatMode == "RepeatOne")
+            // MediaEnded может прийти повторно/параллельно (MTA-поток плеера,
+            // переустановка Source). Обрабатываем строго по одному разу.
+            if (Interlocked.Exchange(ref _handlingTrackEnded, 1) == 1)
             {
-                // MediaEnded приходит в MTA-потоке медиаплеера.
-                // PlayTrack сам уходит на пул, но инициируем явно через Task.Run,
-                // чтобы не зависеть от контекста события.
-                if (PlayingTrack != null)
-                {
-                    _ = Task.Run(() => PlayTrack());
-                }
+                Debug.WriteLine("[TrackSwitch] MediaEnded ignored (already handling)");
+                return;
             }
-            else
+
+            try
             {
-                PlayNextTrack();
+                var repeatMode = PlaybackModeService.CurrentMode;
+
+                if (repeatMode == PlaybackModeService.RepeatOne)
+                {
+                    // MediaEnded приходит в MTA-потоке медиаплеера.
+                    // PlayTrack сам уходит на пул, но инициируем явно через Task.Run,
+                    // чтобы не зависеть от контекста события.
+                    if (PlayingTrack != null)
+                    {
+                        _ = Task.Run(() => PlayTrack());
+                    }
+                }
+                else
+                {
+                    // force: true — естественное окончание трека не должно «съедаться»
+                    // debounce (иначе тот же трек запускается повторно).
+                    PlayNextTrack(force: true);
+                }
+                Debug.WriteLine($"[SwitchTiming] MediaEnded handling done @ {_switchStopwatch.ElapsedMilliseconds}ms (index changed)");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _handlingTrackEnded, 0);
             }
         }
 
@@ -582,57 +616,64 @@ namespace VK_UI3.Services
         private static readonly object _trackSwitchLock = new object();
         private static DateTime _lastTrackSwitchTime = DateTime.MinValue;
 
-        public static void PlayNextTrack()
+        /// <summary>
+        /// Переключает на следующий трек.
+        /// <para>
+        /// <paramref name="force"/> = true обходит защиту от дребезга. Его использует
+        /// событие естественного окончания трека (<c>MediaEnded</c>): оно всегда
+        /// одиночное и валидное, и раньше могло быть «съедено» debounce, если предыдущее
+        /// переключение произошло менее чем <see cref="MEDIA_KEY_DEBOUNCE_MS"/> назад
+        /// (тогда тот же трек запускался повторно).
+        /// </para>
+        /// </summary>
+        public static void PlayNextTrack(bool force = false)
         {
-            if (!Monitor.TryEnter(_trackSwitchLock))
-            {
-                Debug.WriteLine("[TrackSwitch] PlayNextTrack blocked by lock");
-                return;
-            }
-
-            try
-            {
-                var now = DateTime.Now;
-                if ((now - _lastTrackSwitchTime).TotalMilliseconds < MEDIA_KEY_DEBOUNCE_MS)
-                {
-                    Debug.WriteLine("[TrackSwitch] PlayNextTrack debounced");
-                    return;
-                }
-
-                _lastTrackSwitchTime = now;
-
-                // Смена индекса — в UI-потоке (setNextTrackForPlay меняет currentTrack,
-                // который читается UI для подсветки). PlayTrack уходит на пул.
-                RaiseOnUi(() => iVKGetAudio?.setNextTrackForPlay());
-                _ = PlayTrack();
-            }
-            finally
-            {
-                Monitor.Exit(_trackSwitchLock);
-            }
+            SwitchTrack(force, () => iVKGetAudio?.setNextTrackForPlay(), "PlayNextTrack");
         }
 
         public static void PlayPreviousTrack()
         {
+            SwitchTrack(false, () => iVKGetAudio?.setPreviusTrackForPlay(), "PlayPreviousTrack");
+        }
+
+        /// <summary>
+        /// Общая логика переключения трека (вперёд/назад): защита от параллельного
+        /// перехода, дребезг медиа-клавиш и синхронная смена индекса.
+        /// </summary>
+        private static void SwitchTrack(bool force, Action changeIndex, string name)
+        {
             if (!Monitor.TryEnter(_trackSwitchLock))
             {
-                Debug.WriteLine("[TrackSwitch] PlayPreviousTrack blocked by lock");
+                Debug.WriteLine($"[TrackSwitch] {name} blocked by lock");
                 return;
             }
 
             try
             {
                 var now = DateTime.Now;
-                if ((now - _lastTrackSwitchTime).TotalMilliseconds < MEDIA_KEY_DEBOUNCE_MS)
+                if (!force && (now - _lastTrackSwitchTime).TotalMilliseconds < MEDIA_KEY_DEBOUNCE_MS)
                 {
-                    Debug.WriteLine("[TrackSwitch] PlayPreviousTrack debounced");
+                    Debug.WriteLine($"[TrackSwitch] {name} debounced");
                     return;
                 }
 
                 _lastTrackSwitchTime = now;
 
-                RaiseOnUi(() => iVKGetAudio?.setPreviusTrackForPlay());
+                // Смена индекса — синхронно и ДО старта загрузки, чтобы PlayTrack
+                // не прочитал старый currentTrack (это давало повтор трека).
+                //
+                // ВАЖНО: вызываем changeIndex() напрямую, БЕЗ маршалинга в UI-поток и
+                // ожидания. Раньше здесь был RunOnUi с блокировкой потока: SwitchTrack
+                // вызывается из MTA-потока MediaEnded, держит _trackSwitchLock и ждал
+                // UI-поток — возникал дедлок (переключение и перемотка «зависали»).
+                // setNextTrackForPlay меняет только поле currentTrack, а его setter
+                // при необходимости уводит догрузку списка в Task.Run — UI не требуется.
+                var swIndex = Stopwatch.StartNew();
+                changeIndex();
+                Debug.WriteLine($"[SwitchTiming] {name}: changeIndex took {swIndex.ElapsedMilliseconds}ms, total={_switchStopwatch.ElapsedMilliseconds}ms");
+
                 _ = PlayTrack();
+                Debug.WriteLine($"[SwitchTiming] {name}: PlayTrack scheduled, total={_switchStopwatch.ElapsedMilliseconds}ms");
             }
             finally
             {
@@ -803,12 +844,15 @@ namespace VK_UI3.Services
             try { oldCts?.Dispose(); } catch { }
             try { oldNextCts?.Dispose(); } catch { }
 
+            var swSourceNull = Stopwatch.StartNew();
             _mediaPlayer.Position = new TimeSpan(0);
             _mediaPlayer.Source = null;
+            Debug.WriteLine($"[SwitchTiming] gen={generation} Source=null took {swSourceNull.ElapsedMilliseconds}ms, total={_switchStopwatch.ElapsedMilliseconds}ms");
 
             sw.Restart();
             await EnsureTrackListLoaded();
             Debug.WriteLine($"[SemDiag] gen={generation} EnsureTrackListLoaded done ({sw.ElapsedMilliseconds}ms)");
+            Debug.WriteLine($"[SwitchTiming] gen={generation} list loaded, total={_switchStopwatch.ElapsedMilliseconds}ms");
             if (generation != Volatile.Read(ref _loadGeneration)) { Debug.WriteLine($"[SemDiag] gen={generation} superseded after list"); return; }
 
             if (iVKGetAudio.listAudio.Count == 0)
@@ -847,11 +891,15 @@ namespace VK_UI3.Services
                 return;
             }
             Debug.WriteLine($"[SemDiag] gen={generation} _TrackDataThisGet done ({sw.ElapsedMilliseconds}ms)");
+            Debug.WriteLine($"[SwitchTiming] gen={generation} track data received ('{trackdata?.audio?.Title}'), total={_switchStopwatch.ElapsedMilliseconds}ms");
 
             if (trackdata == null) { Debug.WriteLine($"[SemDiag] gen={generation} trackdata null"); return; }
             if (generation != Volatile.Read(ref _loadGeneration)) { Debug.WriteLine($"[SemDiag] gen={generation} superseded after data"); return; }
 
-            SendPlaybackStatistics(trackdata);
+            // Статистика — сетевой вызов. Уводим на пул, чтобы не задерживать
+            // критический путь переключения (в логе [SwitchTiming] он стоял
+            // непосредственно перед загрузкой трека).
+            _ = Task.Run(() => SendPlaybackStatistics(trackdata));
 
             // SendVKStartEvent — синхронный VK-вызов. Уводим на пул,
             // чтобы даже зависший VK-клиент не блокировал загрузку трека.
@@ -860,7 +908,6 @@ namespace VK_UI3.Services
             Debug.WriteLine($"[SemDiag] gen={generation} SendVKStartEvent scheduled ({sw.ElapsedMilliseconds}ms)");
 
             _ = SetVKStatusAsync(trackdata);
-            UpdateSystemMediaDisplay(trackdata);
 
             sw.Restart();
             bool skip;
@@ -877,9 +924,21 @@ namespace VK_UI3.Services
 
             if (skip)
             {
-                PlayNextTrack();
+                // Пропуск неиграбельного трека — часть перехода, а не пользовательский
+                // ввод: force, чтобы debounce не отбросил переход (иначе воспроизведение
+                // «залипало» на плохом треке).
+                PlayNextTrack(force: true);
                 return;
             }
+
+            // Сообщаем UI о выбранном треке СРАЗУ после получения его данных и проверки
+            // на пропуск, но ДО резолва/кеширования потока. Раньше ChangePlayAudio
+            // вызывался только внутри LoadAndPlayTrack (после MediaSourceBase.Resolve),
+            // поэтому при длительной загрузке UI показывал старый трек и «не переключался».
+            PlayingTrack = trackdata;
+            RaiseOnUi(() => iVKGetAudio?.ChangePlayAudio(trackdata));
+            NotifyAudioPlayedChange(trackdata);
+            UpdateSystemMediaDisplay(trackdata);
 
             sw.Restart();
             try
@@ -891,6 +950,7 @@ namespace VK_UI3.Services
                 Debug.WriteLine($"[TrackSwitch] Error in PlayTrack loading track: {ex.Message}");
             }
             Debug.WriteLine($"[SemDiag] gen={generation} LoadAndPlayTrack returned ({sw.ElapsedMilliseconds}ms)");
+            Debug.WriteLine($"[SwitchTiming] gen={generation} LoadAndPlayTrack done, total={_switchStopwatch.ElapsedMilliseconds}ms");
         }
 
         private static async Task SetVKStatusAsync(ExtendedAudio trackdata)
@@ -1018,7 +1078,9 @@ namespace VK_UI3.Services
 
             try
             {
+                var swResolve = Stopwatch.StartNew();
                 var resolved = MediaSourceBase.Resolve(trackdata.audio);
+                Debug.WriteLine($"[SwitchTiming] gen={generation} Resolve took {swResolve.ElapsedMilliseconds}ms, total={_switchStopwatch.ElapsedMilliseconds}ms");
 
                 // Последний резерв: если резолвер не нашёл поток, но у трека есть прямой URL —
                 // играем его.
@@ -1039,19 +1101,16 @@ namespace VK_UI3.Services
                 {
                     Debug.WriteLine($"[TrackSwitch] No playable stream gen={generation}: {resolved.FallbackReason}");
                     NotifyPlaybackFailed(trackdata);
-                    PlayNextTrack();
+                    PlayNextTrack(force: true);
                     return;
                 }
 
                 CurrentPlaybackStream = resolved;
 
-                // Сообщаем UI о новом треке СРАЗУ, до сетевой загрузки источника.
+                // UI уже уведомлён о новом треке в PlayTrackCore (сразу после получения
+                // данных). Здесь только приостанавливаем текущий звук перед загрузкой.
                 PlayingTrack = trackdata;
                 _mediaPlayer.Pause();
-
-                RaiseOnUi(() => iVKGetAudio?.ChangePlayAudio(trackdata));
-                NotifyAudioPlayedChange(trackdata);
-                UpdateSystemMediaDisplay(trackdata);
 
                 if (generation != Volatile.Read(ref _loadGeneration)) { Debug.WriteLine($"[SemDiag] gen={generation} superseded before load"); return; }
 
@@ -1071,6 +1130,7 @@ namespace VK_UI3.Services
                     useFfmpeg = false;
                 }
 
+                var swLoad = Stopwatch.StartNew();
                 if (ffmpegExists && useFfmpeg)
                 {
                     Debug.WriteLine($"[TrackSwitch] Using FFmpeg path gen={generation}");
@@ -1083,6 +1143,7 @@ namespace VK_UI3.Services
                 }
 
                 Debug.WriteLine($"[TrackSwitch] After LoadWithMediaSources/LoadBasicMediaItem gen={generation}");
+                Debug.WriteLine($"[SwitchTiming] gen={generation} source open took {swLoad.ElapsedMilliseconds}ms, total={_switchStopwatch.ElapsedMilliseconds}ms");
 
                 if (generation != Volatile.Read(ref _loadGeneration))
                 {
@@ -1098,6 +1159,7 @@ namespace VK_UI3.Services
                 _mediaPlayer.Play();
 
                 Debug.WriteLine($"[TrackSwitch] LoadAndPlayTrack completed gen={generation} for track: {trackdata.audio.Title}");
+                Debug.WriteLine($"[SwitchTiming] gen={generation} Play() called, TOTAL from MediaEnded = {_switchStopwatch.ElapsedMilliseconds}ms");
 
                 // Начинаем предзагрузку следующего трека
                 //_ = PreloadNextTrack();
@@ -1230,6 +1292,7 @@ namespace VK_UI3.Services
                     {
                         anySucceeded = true;
                         Debug.WriteLine($"[MemoryLeakDebug] Source {source.GetType().Name} opened in {sw.ElapsedMilliseconds}ms gen={generation}");
+                        Debug.WriteLine($"[SwitchTiming] gen={generation} source '{source.GetType().Name}' opened in {sw.ElapsedMilliseconds}ms, total={_switchStopwatch.ElapsedMilliseconds}ms");
                         break;
                     }
 
@@ -1258,7 +1321,7 @@ namespace VK_UI3.Services
 
             Debug.WriteLine($"[MemoryLeakDebug] No sources succeeded gen={generation} for track: {trackdata.audio.Title} ({lastError})");
 
-            PlayNextTrack();
+            PlayNextTrack(force: true);
         }
 
         private static void LoadBasicMediaItem(ExtendedAudio trackdata, MediaPlaybackItem mediaPlaybackItem)

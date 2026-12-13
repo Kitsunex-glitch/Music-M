@@ -373,16 +373,48 @@ namespace VK_UI3.VKs.IVK
         }
         
         /// <summary>
+        /// Размер активной коллекции для перебора треков.
+        /// При перемешивании индекс <c>currentTrack</c> — позиция в <c>shuffleList</c>,
+        /// поэтому границы считаются по его размеру, а не по <c>countTracks</c>
+        /// (раньше это давало неверный сброс/выход за границы при shuffle).
+        /// Возвращает -1, если список «бесконечный» (<c>countTracks == -1</c>) и его
+        /// длина ещё неизвестна.
+        /// </summary>
+        private int GetPlaySequenceLength()
+        {
+            if (shuffle)
+            {
+                if (shuffleList.Count > 0)
+                    return shuffleList.Count;
+                if (listAudio.Count > 0)
+                    return listAudio.Count;
+                return countTracks == -1 ? -1 : (int)countTracks;
+            }
+
+            if (countTracks == -1)
+                return listAudio.Count > 0 ? listAudio.Count : -1;
+
+            return (int)countTracks;
+        }
+
+        /// <summary>
         /// Устанавливает следующий трек для воспроизведения
         /// </summary>
         public void setNextTrackForPlay()
         {
-            if (currentTrack >= countTracks - 1 && countTracks != -1)
+            int len = GetPlaySequenceLength();
+
+            // Бесконечный плейлист — просто идём вперёд без зацикливания.
+            if (len <= 0)
+            {
+                currentTrack = (currentTrack ?? 0) + 1;
+                return;
+            }
+
+            if (currentTrack >= len - 1)
                 currentTrack = 0;
             else
-            {
-                currentTrack++;
-            }
+                currentTrack = (currentTrack ?? 0) + 1;
         }
         
         /// <summary>
@@ -390,12 +422,19 @@ namespace VK_UI3.VKs.IVK
         /// </summary>
         public void setPreviusTrackForPlay()
         {
-            if (currentTrack <= 0)
-                currentTrack = countTracks - 1;
-            else
+            int len = GetPlaySequenceLength();
+
+            // Бесконечный плейлист — просто идём назад, не уходя в отрицательные значения.
+            if (len <= 0)
             {
-                currentTrack--;
+                currentTrack = Math.Max(0, (currentTrack ?? 0) - 1);
+                return;
             }
+
+            if (currentTrack <= 0)
+                currentTrack = len - 1;
+            else
+                currentTrack = (currentTrack ?? 0) - 1;
         }
         
         /// <summary>
