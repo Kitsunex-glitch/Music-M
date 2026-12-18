@@ -10,7 +10,7 @@
     xmlns:customNotif="using:VK_UI3.Views.Notification"
     xmlns:customTasks="using:VK_UI3.Views.Tasks"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:devCommunity="using:DevWinUI"
+    xmlns:confetti="using:VK_UI3.Confetti"
     xmlns:local="using:VK_UI3"
     xmlns:login="using:VK_UI3.Views.LoginWindow"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -292,7 +292,7 @@
             </Grid>
 
             <Grid Grid.Row="1">
-                <devCommunity:ConfettiCannon x:Name="ConfettiCanon" />
+                <confetti:ConfettiCannon x:Name="ConfettiCanon" />
                 <login:ExtendFrame x:Name="ContentFrame" Navigated="ContentFrame_Navigated">
                     <Frame.ContentTransitions>
                         <TransitionCollection>

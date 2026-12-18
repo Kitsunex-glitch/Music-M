@@ -484,6 +484,12 @@
         <Page Update="Controllers\NavMenuController.xaml">
             <Generator>MSBuild:Compile</Generator>
         </Page>
+        <Page Update="Themes\ConfettiCannon.xaml">
+            <Generator>MSBuild:Compile</Generator>
+        </Page>
+        <Page Update="Themes\Generic.xaml">
+            <Generator>MSBuild:Compile</Generator>
+        </Page>
     </ItemGroup>
 
     <ItemGroup>

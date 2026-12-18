@@ -1,9 +1,10 @@
-using DevWinUI;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using VK_UI3.Confetti;
 using VK_UI3.DB;
 using Windows.Foundation;
 using Windows.UI;
@@ -14,8 +15,22 @@ namespace VK_UI3.Services
     {
         private readonly ConfettiCannon _confettiCannon;
         private DispatcherTimer _continuousTimer;
-        private DispatcherTimer _snowTimer;
         private readonly Random _random = new();
+
+        // --- Состояние снега ---
+        /// <summary>Идёт ли сейчас бесконечный режим снега.</summary>
+        private bool _snowRunning;
+        /// <summary>Последнее время кадра (для расчёта delta-time).</summary>
+        private TimeSpan _lastSnowFrame;
+        /// <summary>Дробный «бюджет» частиц, накопленный между кадрами.</summary>
+        /// <remarks>
+        /// Эмиссия снега идёт плавно и равномерно: за кадр выпускается не целое число
+        /// частиц, а накапливается дробное. Так снег не «падает горстями», а сыпется
+        /// ровным потоком независимо от частоты кадров.
+        /// </remarks>
+        private double _particleBudget;
+        /// <summary>Кэш параметров снега из настроек (перечитывается только при старте/обновлении).</summary>
+        private SnowConfig _snowConfig = SnowConfig.Default;
 
         // --- Состояние «ветра» для режима переменчивого снега ---
         /// <summary>Текущая сила/направление ветра (плавно приближается к цели).</summary>
@@ -32,8 +47,8 @@ namespace VK_UI3.Services
         /// <summary>Сила текущего порыва.</summary>
         private double _gustStrength;
 
-        /// <summary>Бесконечный режим снега (FireSnow) сейчас запущен.</summary>
-        public bool IsSnowContinuousRunning => _snowTimer != null;
+        /// <summary>Бесконечный режим снега сейчас запущен.</summary>
+        public bool IsSnowContinuousRunning => _snowRunning;
 
         public ConfettiService(ConfettiCannon confettiCannon)
         {
@@ -105,44 +120,108 @@ namespace VK_UI3.Services
         };
 
         /// <summary>
-        /// Запускает бесконечный режим снега: ConfettiCannon.FireSnow() с параметрами,
-        /// собранными из настроек снежинок (количество, радуга, цвет).
+        /// Запускает бесконечный режим снега. Параметры считываются из настроек
+        /// ОДИН раз и кэшируются; эмиссия частиц синхронизирована с кадровой
+        /// отрисовкой (CompositionTarget.Rendering) и идёт ровным потоком.
         /// </summary>
         public void StartSnowContinuousMode()
         {
             StopSnowContinuousMode();
 
+            // Считываем настройки один раз — больше БД в кадровом цикле не трогаем.
+            _snowConfig = LoadSnowConfig();
+
             ResetWind(); // сбрасываем состояние ветра при запуске
 
-            // Частота кадров ~60 fps — снег сыпется непрерывно и плавно.
-            _snowTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-            _snowTimer.Tick += (s, e) => FireSnow();
-            _snowTimer.Start();
+            _particleBudget = 0;
+            _lastSnowFrame = TimeSpan.Zero;
+
+            _snowRunning = true;
+            // CompositionTarget.Rendering синхронизирован с VSync: нет джиттера
+            // таймера и лишних кадров, снег плавный при любой частоте обновления.
+            CompositionTarget.Rendering -= OnSnowFrame;
+            CompositionTarget.Rendering += OnSnowFrame;
         }
 
         /// <summary>Останавливает бесконечный режим снега.</summary>
         public void StopSnowContinuousMode()
         {
-            if (_snowTimer != null)
+            if (!_snowRunning)
             {
-                _snowTimer.Stop();
-                _snowTimer = null;
+                // Страховка: если подписка осталась, всё равно снимаем её.
+                CompositionTarget.Rendering -= OnSnowFrame;
+                return;
             }
+
+            _snowRunning = false;
+            CompositionTarget.Rendering -= OnSnowFrame;
         }
 
         /// <summary>
-        /// Однократный вылет снега (FireSnow) с параметрами из настроек снежинок.
-        /// Вызывается из таймера непрерывного режима.
+        /// Полностью убирает уже созданные снежинки с экрана. Вызывается при
+        /// выключении снега, чтобы он не «догорал» — снятие галочки очищает всё сразу.
+        /// </summary>
+        public void ClearSnow()
+        {
+            _confettiCannon?.ClearParticles();
+        }
+
+        /// <summary>
+        /// Однократный вылет снега (FireSnow) с параметрами из кэшированных настроек.
+        /// Оставлен публичным для ручного вызова и совместимости.
         /// </summary>
         public void FireSnow()
         {
             if (_confettiCannon == null)
                 return;
 
-            // Обновляем состояние ветра (случайные порывы и смены направления).
-            UpdateWind();
+            // Если снег не запущен (ручной вызов) — подгружаем конфиг из настроек.
+            if (!_snowRunning)
+                _snowConfig = LoadSnowConfig();
 
-            _confettiCannon.Fire(BuildSnowOptions());
+            UpdateWind(1.0);
+
+            _confettiCannon.Fire(BuildSnowOptions(1, 1.0));
+        }
+
+        /// <summary>
+        /// Кадровый обработчик снега. Считает delta-time, обновляет ветер и
+        /// выпускает частицы ровным потоком с дробным накоплением бюджета.
+        /// </summary>
+        private void OnSnowFrame(object sender, object e)
+        {
+            if (!_snowRunning || _confettiCannon == null)
+                return;
+
+            // Расчёт delta-time между кадрами (в секундах, 1.0 = один «шаг» ~16мс).
+            var now = DateTime.Now.TimeOfDay;
+            double dt = 1.0;
+            if (_lastSnowFrame != TimeSpan.Zero)
+            {
+                double ms = (now - _lastSnowFrame).TotalMilliseconds;
+                if (ms > 0)
+                {
+                    // Нормализуем к 60 fps и ограничиваем, чтобы после «залипания»
+                    // не вылетела разом огромная горсть частиц.
+                    dt = Math.Clamp(ms / 16.0, 0.25, 3.0);
+                }
+            }
+            _lastSnowFrame = now;
+
+            UpdateWind(dt);
+
+            // Дробный бюджет частиц: копим частицы между кадрами, выпускаем целую часть.
+            // Адаптивность: движок отдаёт LoadFactor (падает при перегрузке кадра) —
+            // плотность снега снижается сама, если система не успевает.
+            double loadFactor = _confettiCannon.LoadFactor;
+            double perFrame = _snowConfig.EmissionsPerSecond * (dt * 16.0 / 1000.0) * loadFactor;
+            _particleBudget += perFrame;
+            int count = (int)_particleBudget;
+            if (count <= 0)
+                return;
+            _particleBudget -= count;
+
+            _confettiCannon.Fire(BuildSnowOptions(count, dt));
         }
 
         /// <summary>
@@ -172,16 +251,19 @@ namespace VK_UI3.Services
         /// <summary>
         /// Обновляет состояние ветра: плавно ведёт текущие значения к целям,
         /// периодически выбирает новое случайное направление/силу и иногда
-        /// запускает короткие сильные порывы.
+        /// запускает короткие сильные порывы. dt — масштаб времени (1.0 ≈ 16мс).
         /// </summary>
-        private void UpdateWind()
+        private void UpdateWind(double dt)
         {
             // Плавно приближаем текущие значения к целевым (эффект инерции ветра).
-            _windCurrent += (_windTarget - _windCurrent) * 0.02;
-            _windAngleCurrent += (_windAngleTarget - _windAngleCurrent) * 0.02;
+            // Коэффициент масштабируется по dt, чтобы поведение не зависело от fps.
+            double ease = Math.Clamp(0.02 * dt, 0.001, 0.2);
+            _windCurrent += (_windTarget - _windCurrent) * ease;
+            _windAngleCurrent += (_windAngleTarget - _windAngleCurrent) * ease;
 
             // Периодически выбираем новый случайный ветер (нечасто).
-            if (_windTicksLeft-- <= 0)
+            _windTicksLeft -= (int)Math.Round(dt);
+            if (_windTicksLeft <= 0)
             {
                 // Направление и сила: от слабого до заметного, в обе стороны.
                 _windTarget = (_random.NextDouble() * 2 - 1) * 4.0; // -4..4
@@ -203,39 +285,28 @@ namespace VK_UI3.Services
 
             // Затухание порыва.
             if (_gustTicksLeft > 0)
-                _gustTicksLeft--;
+                _gustTicksLeft -= (int)Math.Round(dt);
             else
-                _gustStrength *= 0.9; // плавно гасим остаток порыва
+                _gustStrength *= Math.Pow(0.9, dt); // плавно гасим остаток порыва
         }
 
         /// <summary>
-        /// Создаёт ConfettiCannonOptions для снега на основе настроек:
-        /// snowflakesCount — количество частиц, snowflakesUseRainbowColors — радуга,
-        /// snowflakesColor — фиксированный цвет.
+        /// Создаёт ConfettiCannonOptions для снега из КЭШированных настроек.
+        /// count — сколько частиц выпустить за этот вылет. Не читает БД.
         /// </summary>
-        private ConfettiCannonOptions BuildSnowOptions()
+        private ConfettiCannonOptions BuildSnowOptions(int count, double dt)
         {
-            // Количество частиц за один вылет. Берём из настройки количества снежинок,
-            // но ограничиваем, чтобы при 60 fps не забить систему.
-            int total = GetIntSetting("snowflakesCount", 100);
-            if (total < 1) total = 1;
-            // За один кадр выпускаем небольшую долю от общего количества.
-            int particleCount = Math.Max(1, total / 20);
+            if (count < 1) count = 1;
 
-            // Время жизни снежинок (Ticks) — настраивается пользователем.
-            int lifetime = GetIntSetting("snowflakesLifetime", 900);
-            if (lifetime < 20) lifetime = 20;
+            var cfg = _snowConfig;
 
-            // Небольшой базовый дрейф, чтобы снежинки не падали «тупо» вниз,
-            // а слегка сносило в стороны. Знак дрейфа случайно меняется, создавая
-            // естественное покачивание. Плюс лёгкий случайный наклон траектории.
+            // Базовый дрейф: снежинки не падают «тупо» вниз, а слегка сносит.
             double baseDrift = (_random.NextDouble() * 2 - 1) * 0.8; // -0.8..0.8
             double drift = baseDrift;
             double angle = 90 + (_random.NextDouble() * 2 - 1) * 4;  // ±4° покачивание
             double spread = 22;      // узкий конус — снежинки падают почти вертикально
 
-            var windVariable = SettingsTable.GetSetting("snowflakesWindVariability")?.settingValue == "1";
-            if (windVariable)
+            if (cfg.WindVariable)
             {
                 double wind = _windCurrent + _gustStrength;      // текущий ветер + порыв
                 drift = baseDrift + wind;                        // ветер меняет силу и сторону
@@ -243,65 +314,41 @@ namespace VK_UI3.Services
                 spread = 22 + Math.Min(Math.Abs(wind) * 3, 25);  // порывы делают разлёт шире
             }
 
-            // Форма частиц может задаваться пресетом (например, «лепестки сакуры» — овалы).
-            var presetName = SettingsTable.GetSetting("snowflakesColorPreset")?.settingValue;
-            string shape = "circle";
-            double? ovalScalar = null;
-            if (!string.IsNullOrEmpty(presetName) && PresetShapes.TryGetValue(presetName, out var presetShape))
-            {
-                shape = presetShape.Shape;
-                ovalScalar = presetShape.OvalScalar;
-            }
+            // Форма частиц: выбираем СЛУЧАЙНО из набора, выбранного пользователем.
+            // Так можно смешивать сразу несколько форм (круги, снежинки, листики и т.д.).
+            var shapes = cfg.Shapes is { Length: > 0 } ? cfg.Shapes : new[] { cfg.Shape };
+            string shape = shapes[_random.Next(shapes.Length)];
+            // Овальность (вытянутость) применяем только к кругам — у прочих форм своя геометрия.
+            double? ovalScalar = shape == "circle" ? cfg.OvalScalar : null;
+
+            // Мерцание: случайный разброс размера от 0.75x до 1.35x базового.
+            double sizeJitter = 1.0;
+            if (cfg.Twinkle)
+                sizeJitter = 0.75 + _random.NextDouble() * 0.6;
+
+            // Редкие «крупные» снежинки — добавляют глубины (эффект переднего плана).
+            if (cfg.BigFlakes && _random.NextDouble() < 0.06)
+                sizeJitter *= 1.8;
 
             var options = new ConfettiCannonOptions
             {
-                ParticleCount = particleCount,
+                ParticleCount = count,
                 Angle = angle,       // строго вниз (или с лёгким наклоном при ветре)
                 Spread = spread,     // узкий конус — снежинки падают почти вертикально
                 StartVelocity = 4,   // медленное падение
                 Gravity = 0.35,      // слабая гравитация — снежинки плавно опускаются
                 Drift = drift,       // боковой дрейф (ветер)
-                Ticks = lifetime,    // настраиваемое время жизни частиц
-                Scalar = 0.6,        // небольшие частицы
+                Ticks = cfg.Lifetime, // настраиваемое время жизни частиц
+                Scalar = cfg.Scalar * sizeJitter, // небольшие частицы с мерцанием размера
                 Shapes = new() { shape },
                 OvalScalar = ovalScalar, // для «лепестков» — вытянутая форма
-                Origin = new Point(_random.NextDouble(), -0.05), // вылет сверху в случайной точке
+                // Вылет сверху в СЛУЧАЙНОЙ точке по всей ширине — снег идёт ровным
+                // потоком, а не «горстями» из одной точки.
+                Origin = new Point(_random.NextDouble(), -0.05),
             };
 
-            // Прозрачность снежинок (0..100%), по умолчанию 50%.
-            // ВАЖНО: движок ConfettiCannon сам управляет альфой (затухание по времени жизни)
-            // и игнорирует альфу в заданных цветах. Поэтому «прозрачность» реализуем
-            // смешиванием цвета снежинки с цветом фона — так снежинки кажутся бледнее.
-            int opacityPercent = GetIntSetting("snowflakesOpacity", 50);
-            if (opacityPercent < 0) opacityPercent = 0;
-            if (opacityPercent > 100) opacityPercent = 100;
-            double opacity = opacityPercent / 100.0;
-
-            // Определяем палитру цветов:
-            // 1) пресет из настройки snowflakesColorPreset (если задан и не "Однотонный");
-            // 2) радужный режим;
-            // 3) однотонный цвет из snowflakesColor.
-            var preset = SettingsTable.GetSetting("snowflakesColorPreset")?.settingValue;
-            var useRainbow = SettingsTable.GetSetting("snowflakesUseRainbowColors")?.settingValue == "1";
-
-            if (!string.IsNullOrEmpty(preset) && ColorPresets.TryGetValue(preset, out var presetColors))
-            {
-                // Пресет палитры — используем все его цвета (с учётом прозрачности).
-                options.Colors = BuildRotatedColors(presetColors, opacity);
-            }
-            else if (useRainbow)
-            {
-                // Радужный режим — используем все радужные цвета (с учётом прозрачности).
-                options.Colors = BuildRotatedColors(SnowRainbowColors, opacity);
-            }
-            else
-            {
-                var colorStr = SettingsTable.GetSetting("snowflakesColor")?.settingValue;
-                var baseColor = !string.IsNullOrEmpty(colorStr)
-                    ? ParseColor(colorStr)
-                    : Color.FromArgb(255, 255, 255, 255); // по умолчанию белый
-                options.Colors = new() { ApplyOpacity(baseColor, opacity) };
-            }
+            // Цвета уже подготовлены с учётом прозрачности при загрузке конфига.
+            options.Colors = BuildRotatedColors(cfg.Palette, cfg.Opacity);
 
             return options;
         }
@@ -468,6 +515,122 @@ namespace VK_UI3.Services
                 : Color.FromArgb(255, 243, 243, 243); // светлый фон
         }
 
+        /// <summary>
+        /// Кэш параметров снега. Считывается из настроек один раз при запуске/обновлении
+        /// снега, чтобы кадровый цикл не трогал БД и не создавал мусор.
+        /// </summary>
+        private sealed class SnowConfig
+        {
+            /// <summary>Сколько частиц выпускать в секунду (суммарно).</summary>
+            public double EmissionsPerSecond = 120;
+            /// <summary>Базовое время жизни частицы в «тиках» движка.</summary>
+            public int Lifetime = 900;
+            /// <summary>Включён ли переменчивый ветер.</summary>
+            public bool WindVariable;
+            /// <summary>Включено ли мерцание (разброс размера частиц).</summary>
+            public bool Twinkle;
+            /// <summary>Появляются ли редкие крупные снежинки (передний план).</summary>
+            public bool BigFlakes;
+            /// <summary>Базовый размер частиц.</summary>
+            public double Scalar;
+            /// <summary>Форма частиц ("circle", "square", "star"...).</summary>
+            public string Shape = "circle";
+            /// <summary>
+            /// Набор доступных форм частиц. Форма выбирается случайно для каждой
+            /// снежинки — это позволяет смешивать несколько форм сразу.
+            /// </summary>
+            public string[] Shapes = new[] { "circle" };
+            /// <summary>Коэффициент вытянутости овалов (для лепестков), либо null.</summary>
+            public double? OvalScalar;
+            /// <summary>Палитра цветов без учёта прозрачности.</summary>
+            public IReadOnlyList<Color> Palette = SnowRainbowColors;
+            /// <summary>Прозрачность (0..1).</summary>
+            public double Opacity = 0.5;
+
+            public static readonly SnowConfig Default = new();
+        }
+
+        /// <summary>
+        /// Считывает настройки снега из БД и собирает SnowConfig. Вызывается редко
+        /// (при старте и при изменении настроек), поэтому здесь допустимы обращения к БД.
+        /// </summary>
+        private SnowConfig LoadSnowConfig()
+        {
+            var cfg = new SnowConfig();
+
+            // Количество снежинок -> интенсивность эмиссии (частиц в секунду).
+            // Плавный поток: чем больше «количество», тем плотнее снег.
+            int total = GetIntSetting("snowflakesCount", 100);
+            if (total < 1) total = 1;
+            // Каждая «единица» настройки ≈ 1.2 частицы/сек — равномерный поток.
+            cfg.EmissionsPerSecond = Math.Clamp(total * 1.2, 10, 1200);
+
+            cfg.Lifetime = GetIntSetting("snowflakesLifetime", 900);
+            if (cfg.Lifetime < 20) cfg.Lifetime = 20;
+
+            cfg.WindVariable = SettingsTable.GetSetting("snowflakesWindVariability")?.settingValue == "1";
+
+            // Мерцание (небольшой разброс размера) — оставляем, оно делает снег
+            // «живым». А вот редкие КРУПНЫЕ снежинки (BigFlakes, ×1.8) давали заметно
+            // более крупные частицы, чем в исходном DevWinUI — отключаем для
+            // однородного вида, как было раньше.
+            cfg.Twinkle = true;
+            cfg.BigFlakes = false;
+
+            // Форма частиц. Приоритет:
+            // 1) пользовательский выбор форм (snowflakesShapes — набор чекбоксов);
+            // 2) пресет цвета (например, «лепестки сакуры» — овалы);
+            // 3) по умолчанию круг.
+            var presetName = SettingsTable.GetSetting("snowflakesColorPreset")?.settingValue;
+            cfg.Shape = "circle";
+            cfg.Shapes = new[] { "circle" };
+            cfg.OvalScalar = null;
+
+            var shapesSetting = SettingsTable.GetSetting("snowflakesShapes")?.settingValue;
+            var userShapes = ParseShapeList(shapesSetting);
+            if (userShapes.Count > 0)
+            {
+                cfg.Shapes = userShapes.ToArray();
+                cfg.Shape = cfg.Shapes[0];
+            }
+            else if (!string.IsNullOrEmpty(presetName) && PresetShapes.TryGetValue(presetName, out var presetShape))
+            {
+                cfg.Shape = presetShape.Shape;
+                cfg.Shapes = new[] { presetShape.Shape };
+                cfg.OvalScalar = presetShape.OvalScalar;
+            }
+
+            // Прозрачность снежинок (0..100%), по умолчанию 50%.
+            // ВАЖНО: движок ConfettiCannon сам управляет альфой (затухание по времени
+            // жизни) и игнорирует альфу в заданных цветах. Поэтому «прозрачность»
+            // реализуем смешиванием цвета снежинки с цветом фона.
+            int opacityPercent = GetIntSetting("snowflakesOpacity", 50);
+            opacityPercent = Math.Clamp(opacityPercent, 0, 100);
+            cfg.Opacity = opacityPercent / 100.0;
+
+            // Палитра цветов: пресет -> радуга -> однотонный цвет.
+            var useRainbow = SettingsTable.GetSetting("snowflakesUseRainbowColors")?.settingValue == "1";
+            if (!string.IsNullOrEmpty(presetName) && ColorPresets.TryGetValue(presetName, out var presetColors))
+            {
+                cfg.Palette = presetColors;
+            }
+            else if (useRainbow)
+            {
+                cfg.Palette = SnowRainbowColors;
+            }
+            else
+            {
+                var colorStr = SettingsTable.GetSetting("snowflakesColor")?.settingValue;
+                var baseColor = !string.IsNullOrEmpty(colorStr)
+                    ? ParseColor(colorStr)
+                    : Color.FromArgb(255, 255, 255, 255); // по умолчанию белый
+                cfg.Palette = new[] { baseColor };
+            }
+
+            cfg.Scalar = 0.6;
+            return cfg;
+        }
+
         #endregion
 
         public void FireConfetti()
@@ -597,6 +760,29 @@ namespace VK_UI3.Services
             }
 
             return options;
+        }
+
+        /// <summary>
+        /// Разбирает строку форм "circle,snowflake" в список кодов форм.
+        /// Возвращает только известные движку формы, без дубликатов.
+        /// </summary>
+        private static List<string> ParseShapeList(string value)
+        {
+            var known = new HashSet<string>
+            {
+                "circle", "square", "star", "heart", "snowflake", "hexagon", "triangle", "leaf"
+            };
+
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(value))
+                return result;
+
+            foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (known.Contains(part) && !result.Contains(part))
+                    result.Add(part);
+            }
+            return result;
         }
 
         private int GetIntSetting(string key, int defaultValue)

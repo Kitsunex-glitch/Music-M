@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:VK_UI3.Confetti"
+    xmlns:win2d="using:Microsoft.Graphics.Canvas.UI.Xaml">
+
+    <!--
+        Implicit-стиль для локального ConfettiCannon. Шаблон задаём прямо здесь
+        (без BasedOn), чтобы не зависеть от порядка ресурсов и не конфликтовать
+        с одноимённым стилем DevWinUI.
+
+        ВАЖНО: используется CanvasControl (а НЕ CanvasAnimatedControl).
+        CanvasAnimatedControl крутит собственный фоновый render-поток Win2D, из-за
+        чего OnUpdate/OnDraw выполняются не на UI-потоке и любое взаимодействие с
+        ним (Paused/Size/RemoveFromVisualTree/Device) при выгрузке или пересоздании
+        контрола даёт нативный AccessViolation/FailFast (0xC0000602 / 0xC000027B),
+        который НЕ ловится managed try/catch. CanvasControl прозрачен и не имеет
+        своего цикла: кадры двигает CompositionTarget.Rendering (UI-поток), а
+        перерисовка запрашивается через Invalidate() — как в BetterLyric.
+    -->
+    <Style TargetType="local:ConfettiCannon">
+        <Setter Property="ClearColor" Value="Transparent" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:ConfettiCannon">
+                    <!--
+                        ClearColor НЕ задаём через TemplateBinding: CanvasControl —
+                        это не Control, и TemplateBinding на его свойства из шаблона
+                        падает с XamlParseException («Failed to assign to property
+                        CanvasControl.ClearColor»). Значение устанавливается
+                        программно в OnApplyTemplate/OnClearColorChanged.
+                    -->
+                    <win2d:CanvasControl x:Name="PART_Canvas" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.9.34407.89
+# Visual Studio Version 18
+VisualStudioVersion = 18.10.12210.168 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SetupLib", "SetupLib\SetupLib.csproj", "{238AFC25-373E-4F03-85C4-743B673CCEA3}"
 EndProject
@@ -460,11 +460,11 @@ Global
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {4D492F0F-D505-4E4D-80F6-CC8F4C745AC2}
+	EndGlobalSection
 	GlobalSection(StartupProjects) = postSolution
 		{3074CE09-1E1F-4A30-A782-0D2641345E9D} = Start
 		{9F3A7B21-4C5E-4D8A-9B12-6E7F0A1C2D34} = Start
-	EndGlobalSection
-	GlobalSection(ExtensibilityGlobals) = postSolution
-		SolutionGuid = {4D492F0F-D505-4E4D-80F6-CC8F4C745AC2}
 	EndGlobalSection
 EndGlobal

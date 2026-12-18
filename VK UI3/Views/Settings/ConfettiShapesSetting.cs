@@ -13,8 +13,16 @@ namespace VK_UI3.Views.Settings
             this.Items.Add("square");
             this.Items.Add("circle");
             this.Items.Add("star");
+            this.Items.Add("heart");
+            this.Items.Add("snowflake");
+            this.Items.Add("hexagon");
+            this.Items.Add("triangle");
+            this.Items.Add("leaf");
             this.Items.Add("square,circle");
             this.Items.Add("square,circle,star");
+            this.Items.Add("heart,circle");
+            this.Items.Add("snowflake,circle");
+            this.Items.Add("square,circle,star,heart,snowflake");
 
             this.Loaded += ConfettiShapesSetting_Loaded;
             this.SelectionChanged += OnSelectionChanged;
@@ -22,7 +30,7 @@ namespace VK_UI3.Views.Settings
             this.Style = Application.Current.Resources["DefaultComboBoxStyle"] as Style;
 
             AutomationProperties.SetName(this, "Формы частиц конфетти");
-            AutomationProperties.SetHelpText(this, "Выберите форму частиц конфетти: квадраты, круги, звёзды или их комбинации");
+            AutomationProperties.SetHelpText(this, "Выберите форму частиц конфетти: квадраты, круги, звёзды, сердечки, снежинки, шестиугольники, треугольники, листики или их комбинации");
         }
 
         private void ConfettiShapesSetting_Loaded(object sender, RoutedEventArgs e)
@@ -39,8 +47,10 @@ namespace VK_UI3.Views.Settings
                         return;
                     }
                 }
-                // По умолчанию square,circle
-                this.SelectedIndex = 3;
+                // По умолчанию square,circle (ищем по значению, а не по индексу —
+                // список форм может меняться).
+                int def = this.Items.IndexOf("square,circle");
+                this.SelectedIndex = def >= 0 ? def : 0;
             });
         }
 

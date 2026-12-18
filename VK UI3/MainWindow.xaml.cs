@@ -1096,11 +1096,13 @@ namespace VK_UI3
             ConfettiService?.StartSnowContinuousMode();
         }
 
-        /// <summary>Останавливает снег (FireSnow).</summary>
+        /// <summary>Останавливает снег (FireSnow) и убирает уже летящие снежинки.</summary>
         public void StopSnow()
         {
             IsSnowEnabled = false;
             ConfettiService?.StopSnowContinuousMode();
+            // Полностью очищаем экран от уже созданных снежинок.
+            ConfettiService?.ClearSnow();
         }
 
         /// <summary>

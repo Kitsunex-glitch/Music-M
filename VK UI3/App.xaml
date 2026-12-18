@@ -12,6 +12,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="ms-appx:///DevWinUI/Themes/Generic.xaml" />
+                <!--  Локальный ConfettiCannon (с удалением частиц за границами экрана)  -->
+                <ResourceDictionary Source="ms-appx:///Themes/ConfettiCannon.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
 

@@ -42,7 +42,7 @@
     <AppxBundlePlatforms>x64</AppxBundlePlatforms>
     <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
     <AppxPackageDir>AppPackages\</AppxPackageDir>
-    <PackageCertificateThumbprint>449A3DFFA855FD3FD0427590542E26C14343F6E7</PackageCertificateThumbprint>
+    <PackageCertificateThumbprint>79874D1D2DF35A173249FA5BEFE6C38A3CD5C718</PackageCertificateThumbprint>
   </PropertyGroup>
   <!-- Генерация MSIX при сборке (для быстрого развёртывания виджета отдельно). -->
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">

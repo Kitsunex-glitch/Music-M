@@ -63,7 +63,7 @@
     <CsWinRTEnabled>false</CsWinRTEnabled>
     <GenerateTestArtifacts>True</GenerateTestArtifacts>
     <AppxSymbolPackageEnabled>False</AppxSymbolPackageEnabled>
-    <PackageCertificateThumbprint>449A3DFFA855FD3FD0427590542E26C14343F6E7</PackageCertificateThumbprint>
+    <PackageCertificateThumbprint>79874D1D2DF35A173249FA5BEFE6C38A3CD5C718</PackageCertificateThumbprint>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <AppxBundle>Never</AppxBundle>

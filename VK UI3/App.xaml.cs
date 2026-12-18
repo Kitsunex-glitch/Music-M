@@ -481,9 +481,26 @@ namespace VK_UI3
 
                 Event @event = new Event("Exception", DateTime.Now, eventParams: listParams);
 
-                // Синхронное ожидание завершения отправки с таймаутом
-                var task = new MusicMStatDefaultGate().SendEvent(@event);
-                task.Wait(TimeSpan.FromSeconds(5));
+                // ВАЖНО: НЕ блокируем поток вызовом .Wait()/.Result.
+                // SendExceptionStat вызывается из глобального обработчика
+                // UnhandledException (UI-поток). Блокировка UI-потока приводила к
+                // deadlock (продолжение SendEvent ждало UI-поток), а затем к
+                // FailFast/0xC000027B в Microsoft.ui.xaml.dll. Отправляем в фоне.
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        var sendTask = new MusicMStatDefaultGate().SendEvent(@event);
+                        var completed = await Task.WhenAny(sendTask, Task.Delay(TimeSpan.FromSeconds(5), cts.Token));
+                        if (completed != sendTask)
+                            cts.Cancel();
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"SendExceptionStat error: {ex.Message}");
+                    }
+                });
             }
             catch (Exception ex)
             {

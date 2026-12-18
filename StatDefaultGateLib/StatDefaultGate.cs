@@ -1,4 +1,6 @@
-﻿using Newtonsoft.Json;
+﻿using System;
+using System.Net.Http;
+using Newtonsoft.Json;
 using StatDefaultGateLib.Models;
 
 namespace StatDefaultGateLib
@@ -23,6 +25,11 @@ namespace StatDefaultGateLib
             Token = token;
         }
 
+        /// <summary>
+        /// Отправляет событие на сервер статистики. Все async-операции используют
+        /// ConfigureAwait(false), чтобы не пытаться вернуться в UI-поток (иначе
+        /// возможен deadlock, если вызывающий код синхронно ждёт задачу).
+        /// </summary>
         public async Task SendEvent(Event @event) {
 
             // Если сбор статистики отключён — не отправляем
@@ -31,17 +38,16 @@ namespace StatDefaultGateLib
 
             try
             {
-
-                var client = new HttpClient();
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
                 var request = new HttpRequestMessage(HttpMethod.Post, $"{StatDefaultGateUri}events");
                 request.Headers.Add("token", Token);
                 var content = new StringContent(
                     JsonConvert.SerializeObject(@event)
                     , null, "application/json");
                 request.Content = content;
-                var response = await client.SendAsync(request);
+                var response = await client.SendAsync(request).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
-                Console.WriteLine(await response.Content.ReadAsStringAsync());
+                Console.WriteLine(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
 
             }
             catch (Exception e)

@@ -201,7 +201,7 @@ namespace VK_UI3.Views.Share
 
                             break;
                         case "user":
-                            messConv.user = a.Profiles.Where(profile => profile.Id == item.Conversation.Peer.LocalId).FirstOrDefault();
+                            messConv.user = a.Profiles?.Where(profile => profile.Id == item.Conversation.Peer.LocalId).FirstOrDefault();
                             break;
                         case "group":
                             messConv.group = a.Groups.Where(group => group.Id == item.Conversation.Peer.LocalId).FirstOrDefault();

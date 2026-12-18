@@ -137,6 +137,9 @@
                 AutomationProperties.HelpText="Включает имитацию меняющегося направления ветра: снежинки будут плавно сносить то в одну, то в другую сторону."
                 AutomationProperties.Name="Переменчивый ветер" />
 
+            <!-- Формы снежинок (несколько чекбоксов) -->
+            <local:SnowflakesShapesSetting />
+
             <!-- Пресет цветов -->
             <StackPanel>
                 <TextBlock
