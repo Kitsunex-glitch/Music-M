@@ -204,7 +204,7 @@ namespace VK_UI3.Views.Share
                             messConv.user = a.Profiles?.Where(profile => profile.Id == item.Conversation.Peer.LocalId).FirstOrDefault();
                             break;
                         case "group":
-                            messConv.group = a.Groups.Where(group => group.Id == item.Conversation.Peer.LocalId).FirstOrDefault();
+                            messConv.group = a.Groups?.Where(group => group.Id == item.Conversation.Peer.LocalId).FirstOrDefault();
                             break;
                         case "email":
 

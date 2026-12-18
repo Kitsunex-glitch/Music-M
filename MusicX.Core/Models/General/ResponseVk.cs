@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 
+using MusicX.Core.Models.Mix;
 using VkNet.Model;
 
 namespace MusicX.Core.Models.General
@@ -87,6 +88,12 @@ namespace MusicX.Core.Models.General
 
         [JsonProperty("concerts")]
         public List<Concert> Concerts { get; set; }
+
+        /// <summary>
+        /// Корневые сущности VK Микса (описание, анимированный фон, настройки).
+        /// </summary>
+        [JsonProperty("audio_stream_mixes")]
+        public List<AudioStreamMix> AudioStreamMixes { get; set; }
 
   
     }

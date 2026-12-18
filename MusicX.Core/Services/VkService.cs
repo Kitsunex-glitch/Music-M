@@ -807,7 +807,6 @@ namespace MusicX.Core.Services
 
                 var json = await apiInvoke.InvokeAsync("stats.trackEvents", parameters);
 
-                logger.Info("Successful invoke 'stats.trackEvents' ");
             }catch(Exception ex)
             {
                 Debug.Fail(ex.Message, ex.StackTrace);

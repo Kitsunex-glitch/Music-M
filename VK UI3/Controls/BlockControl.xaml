@@ -91,6 +91,11 @@
             <blocks:ListLinks />
         </DataTemplate>
 
+        <!--  Плитки быстрого доступа (Итоги года, Мои треки, Недавнее, Во сне…)  -->
+        <DataTemplate x:Key="links_featured_list">
+            <blocks:ListLinks />
+        </DataTemplate>
+
 
         <DataTemplate x:Key="action">
             <blocks:Buttons />

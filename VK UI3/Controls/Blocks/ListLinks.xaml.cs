@@ -126,6 +126,12 @@ namespace VK_UI3.Controls.Blocks
                         myControl.ItemTemplate = myControl.Resources["fullTemplate"] as DataTemplate;
                         myControl.ItemsPanelTemplate = myControl.Resources["fullPanel"] as ItemsPanelTemplate;
                         break;
+                    // Лента плиток быстрого доступа (Итоги года, Мои треки, Недавнее, Во сне…).
+                    case "featured_list":
+                        myControl.disableLoadMode = true;
+                        myControl.ItemTemplate = myControl.Resources["featuredTemplate"] as DataTemplate;
+                        myControl.ItemsPanelTemplate = myControl.Resources["featuredPanel"] as ItemsPanelTemplate;
+                        break;
                     case "categories_list":
                         myControl.disableLoadMode = false;
                         myControl.ItemTemplate = myControl.Resources["compactTemplate"] as DataTemplate;

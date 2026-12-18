@@ -116,9 +116,51 @@ namespace VK_UI3.Controls.Blocks
 
             this.block = block;
             //   block.s
+            ApplyMixTitle();
+            ApplySubmixes(block);
             startPalki();
         }
         Block block;
+
+        /// <summary>
+        /// Проставляет заголовок и описание микса из корневой сущности <c>audio_stream_mixes</c>
+        /// (например, «Слушать VK Микс» / «Музыкальные рекомендации для вас»).
+        /// </summary>
+        private void ApplyMixTitle()
+        {
+            if (block?.AudioStreamMixes is not { Count: > 0 }) return;
+
+            var mix = block.AudioStreamMixes[0];
+
+            var commonState = mix.Titles?.CommonState;
+            if (!string.IsNullOrWhiteSpace(commonState))
+                upTextBox.Text = commonState;
+
+            if (!string.IsNullOrWhiteSpace(mix.Description))
+                downTextBox.Text = mix.Description;
+        }
+
+        /// <summary>
+        /// Наполняет ленту подмиксов кнопками из <see cref="Block.Actions"/>
+        /// (Активно, Рок, Работа и т.д.) для layout <c>audio_stream_mix_interactive</c>.
+        /// </summary>
+        private void ApplySubmixes(Block block)
+        {
+            submixItems.ItemsSource = null;
+            submixScroll.Visibility = Visibility.Collapsed;
+
+            if (block.Actions is not { Count: > 0 }) return;
+
+            // Оставляем только кнопки подмиксов (play_vk_mix с mix_id).
+            var submixes = block.Actions
+                .Where(b => b.Action?.Type == "play_vk_mix" && !string.IsNullOrEmpty(b.MixId))
+                .ToList();
+
+            if (submixes.Count == 0) return;
+
+            submixItems.ItemsSource = submixes;
+            submixScroll.Visibility = Visibility.Visible;
+        }
 
         Random random = new Random();
         private void MixControl_Loading(FrameworkElement sender, object args)

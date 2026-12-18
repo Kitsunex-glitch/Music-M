@@ -39,6 +39,11 @@
                     <ItemsWrapGrid MaximumRowsOrColumns="1" Orientation="Vertical" />
                 </ItemsPanelTemplate>
 
+                <!--  Горизонтальная лента плиток быстрого доступа (featured_list)  -->
+                <ItemsPanelTemplate x:Key="featuredPanel">
+                    <ItemsWrapGrid Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+
                 <DataTemplate x:Key="defaultTemplate">
                     <custom:LinksController FocusVisualPrimaryBrush="Transparent" FocusVisualSecondaryThickness="0" />
                 </DataTemplate>
@@ -56,6 +61,11 @@
                         FocusVisualPrimaryBrush="Transparent"
                         FocusVisualSecondaryThickness="0"
                         FullLink="True" />
+                </DataTemplate>
+
+                <!--  Плитка быстрого доступа (Итоги года, Мои треки, Недавнее…)  -->
+                <DataTemplate x:Key="featuredTemplate">
+                    <custom:FeaturedLinkControl />
                 </DataTemplate>
             </customV:UniversalControl.Resources>
 

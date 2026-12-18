@@ -298,6 +298,12 @@
         <Page Update="Controls\Blocks\MixControl.xaml">
             <Generator>MSBuild:Compile</Generator>
         </Page>
+        <Page Update="Controls\FeaturedLinkControl.xaml">
+            <Generator>MSBuild:Compile</Generator>
+        </Page>
+        <Page Update="Controls\SubmixButton.xaml">
+            <Generator>MSBuild:Compile</Generator>
+        </Page>
         <Page Update="Controls\Blocks\Buttons.xaml">
             <Generator>MSBuild:Compile</Generator>
         </Page>

@@ -1,5 +1,6 @@
 ﻿using MusicX.Core.Models;
 using MusicX.Core.Models.General;
+using MusicX.Core.Models.Mix;
 using System.Diagnostics;
 using System.Reflection;
 
@@ -209,6 +210,7 @@ namespace MusicX.Core.Helpers
             FillGroups(block, response);
             FillMarketItems(block, response);    // <-- Заполнение мерча
             FillConcerts(block, response);       // <-- Заполнение концертов
+            FillAudioStreamMixes(block, response); // <-- Заполнение VK Микса
 
             // Универсальное заполнение для простых случаев
             FillEntities(block.CatalogBannerIds, id => response.CatalogBanners?.SingleOrDefault(b => b.Id == id), block.Banners);
@@ -396,6 +398,25 @@ namespace MusicX.Core.Helpers
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Заполняет блок сущностями VK Микса по <c>audio_stream_mixes_ids</c>.
+        /// Позволяет получить анимированный фон и настройки микса прямо из блока.
+        /// </summary>
+        private static void FillAudioStreamMixes(Block block, ResponseData response)
+        {
+            if (block.Audio_Stream_Mixes_Ids == null || block.Audio_Stream_Mixes_Ids.Count == 0)
+                return;
+            if (response.AudioStreamMixes == null || response.AudioStreamMixes.Count == 0)
+                return;
+
+            block.AudioStreamMixes ??= new List<AudioStreamMix>();
+
+            FillEntities(
+                block.Audio_Stream_Mixes_Ids,
+                id => response.AudioStreamMixes.SingleOrDefault(m => m.Id == id),
+                block.AudioStreamMixes);
         }
 
         private static void FillRecommendedPlaylists(Block block, ResponseData response)

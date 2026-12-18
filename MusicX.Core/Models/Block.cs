@@ -1,4 +1,5 @@
-﻿using MusicX.Shared.ListenTogether.Radio;
+﻿using MusicX.Core.Models.Mix;
+using MusicX.Shared.ListenTogether.Radio;
 using Newtonsoft.Json;
 
 namespace MusicX.Core.Models
@@ -124,6 +125,12 @@ namespace MusicX.Core.Models
         public List<MusicOwner> MusicOwners { get; set; } = new List<MusicOwner>();
         public List<AudioFollowingsUpdateInfo> FollowingsUpdateInfos { get; set; } = new List<AudioFollowingsUpdateInfo>();
         public List<Station> Stations { get; set; } = new List<Station>();
+
+        /// <summary>
+        /// Заполненные сущности VK Микса, соответствующие <see cref="Audio_Stream_Mixes_Ids"/>.
+        /// Содержат описание, анимированный фон и настройки микса.
+        /// </summary>
+        public List<AudioStreamMix> AudioStreamMixes { get; set; } = new List<AudioStreamMix>();
 
         [JsonProperty("meta")]
         public MetaBLock? Meta { get; set; }
