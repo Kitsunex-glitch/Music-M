@@ -140,6 +140,7 @@
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
 
+                    <!--
                     <NavigationViewItem
                         AutomationProperties.HelpText="Перейти к вложениям"
                         AutomationProperties.Name="Вложения"
@@ -151,7 +152,7 @@
                                 Glyph="&#xE8F2;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
-
+                    -->
                     <NavigationViewItem
                         AutomationProperties.HelpText="Перейти к рекомендациям"
                         AutomationProperties.Name="Для Вас"

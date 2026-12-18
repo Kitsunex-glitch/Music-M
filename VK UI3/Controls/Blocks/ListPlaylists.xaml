@@ -18,12 +18,8 @@
             <local:VibeControl />
         </DataTemplate>
         <DataTemplate x:Key="cropped">
-            <local:CroppedPlaylistControl />
+            <local:PlaylistControl />
         </DataTemplate>
-
-        <ItemsPanelTemplate x:Key="croppedPanel">
-            <ItemsWrapGrid MaximumRowsOrColumns="1" Orientation="Vertical" />
-        </ItemsPanelTemplate>
     </UserControl.Resources>
     <UserControl.Shadow>
         <ThemeShadow />

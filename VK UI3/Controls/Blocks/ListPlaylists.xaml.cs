@@ -111,7 +111,7 @@ namespace VK_UI3.Controls.Blocks
                     case "list":
                     case "entity_double_grid":
                         myControl.disableLoadMode = true;
-                        myControl.ItemsPanelTemplate = this.Resources["croppedPanel"] as ItemsPanelTemplate;
+                        myControl.ItemsPanelTemplate = (ItemsPanelTemplate)Microsoft.UI.Xaml.Application.Current.Resources["GlobalItemsPanelTemplate"];
                         myControl.ItemTemplate = this.Resources["cropped"] as DataTemplate;
                         break;
                     default:

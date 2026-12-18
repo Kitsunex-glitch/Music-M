@@ -246,6 +246,7 @@ public class CustomSectionsService : ICustomSectionsService
             Id = "profiles",
             Blocks = new()
             {
+                /*
                 new()
                 {
                     Id = Random.Shared.Next().ToString(),
@@ -258,7 +259,7 @@ public class CustomSectionsService : ICustomSectionsService
                     Buttons = buttons
                 },
                 MapLinksBlock(convs),
-
+                */
                 new()
                 {
                     Id = Random.Shared.Next().ToString(),

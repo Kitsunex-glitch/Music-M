@@ -662,7 +662,7 @@ namespace VK_UI3.Views.FullScreen
                 ["my-playlists"] = MyPlaylistsItem,
                 ["playlists"] = PlaylistsItem,
                 ["friends"] = FriendsMusicItem,
-                ["attachments"] = AttachmentsItem,
+              //  ["attachments"] = AttachmentsItem,
                 ["for-you"] = ForYouItem,
             };
 

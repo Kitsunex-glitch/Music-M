@@ -63,9 +63,9 @@
         <StackPanel
             x:Name="root"
             HorizontalAlignment="Stretch"
+            Background="Transparent"
             PointerEntered="Root_PointerEntered"
-            PointerExited="Root_PointerExited"
-            PointerPressed="Root_PointerPressed">
+            PointerExited="Root_PointerExited">
 
             <!--  Обложка: картинка(и) веером или Lottie-анимация  -->
             <Grid

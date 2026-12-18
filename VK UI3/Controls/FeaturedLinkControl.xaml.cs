@@ -39,6 +39,10 @@ namespace VK_UI3.Controls
             animationsChangeImage = new AnimationsChangeImage(coverImage, this.DispatcherQueue);
             animationsChangeLottie = new AnimationsChangeLottie(animPlayer, LottieSource, this.DispatcherQueue);
 
+            // handledEventsToo: true — чтобы получить тап даже если GridView/дочерний
+            // элемент пометил событие обработанным (иначе первый клик «съедается»).
+            this.AddHandler(TappedEvent, new TappedEventHandler(Root_Tapped), handledEventsToo: true);
+
             this.Unloaded += FeaturedLinkControl_Unloaded;
             DataContextChanged += FeaturedLinkControl_DataContextChanged;
         }
@@ -289,73 +293,52 @@ namespace VK_UI3.Controls
             HideAnimation.Begin();
         }
 
-        private async void Root_PointerPressed(object sender, PointerRoutedEventArgs e)
+        private async void Root_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            // Важно: берём ссылку из актуального DataContext, а не из кэшированного поля —
+            // GridView переиспользует контейнеры, и поле может указывать на прошлую плитку.
+            var current = DataContext as MusicX.Core.Models.Link ?? link;
+            if (current == null) return;
+
+            // Помечаем событие обработанным, чтобы GridView не перехватывал тап.
+            e.Handled = true;
+
             try
             {
-                await OpenLinkAsync();
+                await OpenLinkAsync(current);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[FeaturedLinkControl] Open failed: {ex.Message}");
-                TryOpenInBrowser(link?.Url);
+                TryOpenInBrowser(current.Url);
             }
         }
 
-        private async Task OpenLinkAsync()
+        private async Task OpenLinkAsync(MusicX.Core.Models.Link target)
         {
-            if (link == null) return;
+            if (target == null) return;
 
-            var contentType = link.Meta?.ContentType;
+            var url = target.Url;
+            var contentType = target.Meta?.ContentType;
 
-            switch (contentType)
-            {
-                case "group" or "user" or "chat":
-                {
-                    if (Regex.IsMatch(link.Url, @"https://vk\.com/audios\-?[0-9]+$"))
-                    {
-                        var music = await VK.vkService.GetAudioCatalogAsync(link.Url);
-                        MainView.OpenSection(music.Catalog.DefaultSection);
-                        return;
-                    }
-                    TryOpenInBrowser(link.Url);
-                    return;
-                }
+            // === Приоритет по URL (важно: проверяем до contentType-ветвления) ===
 
-                case "audio_playlists" or "audio_albums":
-                {
-                    if (IsPlaylistUrl(link.Url) || IsAlbumUrl(link.Url))
-                    {
-                        var splited = link.Url.Split("/").Last().Split("_");
-                        MainView.OpenPlayList(
-                            long.Parse(splited[1]),
-                            long.Parse(splited[0]),
-                            splited[2]);
-                        return;
-                    }
-
-                    var catalog = await VK.vkService.GetAudioCatalogAsync(link.Url);
-                    MainView.OpenSection(catalog.Catalog.DefaultSection);
-                    return;
-                }
-            }
-
-            // Ссылка на «Мои треки».
-            if (link.Url != null && link.Url.Contains("catalog=my_audios"))
+            // 1. «Мои треки» → личный список аудиозаписей пользователя.
+            if (!string.IsNullOrEmpty(url) && url.Contains("catalog=my_audios"))
             {
                 MainView.OpenMyPage(SectionType.MyListAudio);
                 return;
             }
 
-            // «Итоги года» и прочие мини-приложения.
-            if (VkMiniAppHelper.TryGetMiniAppId(link.Url, out var appId))
+            // 2. Мини-приложение («Итоги года» vk.ru/appXXXX и др.).
+            if (VkMiniAppHelper.TryGetMiniAppId(url, out var appId))
             {
-                var header = string.IsNullOrWhiteSpace(link.Title) ? "Мини-приложение" : link.Title;
+                var header = string.IsNullOrWhiteSpace(target.Title) ? "Мини-приложение" : target.Title;
                 string webviewUrl = null;
 
                 try
                 {
-                    var miniAppResponse = await VK.vkService.GetMiniApp(appId, link.Url);
+                    var miniAppResponse = await VK.vkService.GetMiniApp(appId, url);
                     webviewUrl = miniAppResponse?.Object?.WebviewUrl;
                     if (string.IsNullOrEmpty(webviewUrl))
                         webviewUrl = miniAppResponse?.EmbeddedUri?.ViewUrl;
@@ -366,21 +349,60 @@ namespace VK_UI3.Controls
                 }
 
                 if (string.IsNullOrEmpty(webviewUrl))
-                    webviewUrl = link.Url;
+                    webviewUrl = url;
 
                 MainView.OpenMiniApp(appId, webviewUrl, header);
                 return;
             }
 
-            // Общий случай: ссылка на раздел каталога.
-            if (!string.IsNullOrEmpty(link.Url) && link.Url.Contains("vk.ru/audio"))
+            // 3. Прямая ссылка на альбом/плейлист (vk.ru/music/album|playlist/owner_id_key).
+            if (IsPlaylistUrl(url) || IsAlbumUrl(url))
             {
-                var music = await VK.vkService.GetAudioCatalogAsync(link.Url);
+                var splited = url.Split("/").Last().Split("_");
+                if (splited.Length >= 3 &&
+                    long.TryParse(splited[1], out var albumId) &&
+                    long.TryParse(splited[0], out var ownerId))
+                {
+                    MainView.OpenPlayList(albumId, ownerId, splited[2]);
+                    return;
+                }
+            }
+
+            // === Далее — по типу контента ===
+
+            switch (contentType)
+            {
+                // Профиль/сообщество: музыка сообщества открываем как раздел каталога.
+                case "group" or "user" or "chat":
+                {
+                    if (Regex.IsMatch(url, @"https://vk\.(?:com|ru)/audios\-?[0-9]+$"))
+                    {
+                        var music = await VK.vkService.GetAudioCatalogAsync(url);
+                        MainView.OpenSection(music.Catalog.DefaultSection);
+                        return;
+                    }
+                    TryOpenInBrowser(url);
+                    return;
+                }
+
+                // Плейлисты/альбомы без разобранного URL (например, ?section=recent).
+                case "audio_playlists" or "audio_albums":
+                {
+                    var catalog = await VK.vkService.GetAudioCatalogAsync(url);
+                    MainView.OpenSection(catalog.Catalog.DefaultSection);
+                    return;
+                }
+            }
+
+            // 4. Прочие ссылки на каталог аудио (vk.ru/audio...).
+            if (!string.IsNullOrEmpty(url) && url.Contains("/audio"))
+            {
+                var music = await VK.vkService.GetAudioCatalogAsync(url);
                 MainView.OpenSection(music.Catalog.DefaultSection);
                 return;
             }
 
-            TryOpenInBrowser(link.Url);
+            TryOpenInBrowser(url);
         }
 
         private static void TryOpenInBrowser(string url)
@@ -401,9 +423,9 @@ namespace VK_UI3.Controls
         }
 
         private static bool IsAlbumUrl(string url)
-            => Regex.IsMatch(url, @"https://vk\.com/music/(?:album|playlist)/(?<id>[\-\w]+)$");
+            => !string.IsNullOrEmpty(url) && Regex.IsMatch(url, @"https://vk\.(?:com|ru)/music/(?:album|playlist)/(?<id>[\-\w]+)");
 
         private static bool IsPlaylistUrl(string url)
-            => Regex.IsMatch(url, @"https://vk\.ru/music/playlist/\d+_\d+_[a-z0-9]+$");
+            => !string.IsNullOrEmpty(url) && Regex.IsMatch(url, @"https://vk\.(?:com|ru)/music/playlist/\d+_\d+_[a-z0-9]+");
     }
 }
