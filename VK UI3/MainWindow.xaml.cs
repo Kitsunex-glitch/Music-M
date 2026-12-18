@@ -1018,9 +1018,19 @@ namespace VK_UI3
         private void InitializeSnow()
         {
             // В новогодний период снег включается автоматически (и получает
-            // праздничный вид), даже если ранее он был выключен.
+            // праздничный вид), но только если пользователь не отключил его
+            // вручную в ЭТОМ новогоднем сезоне. В следующий новогодний период
+            // сезон сменится, и снег снова включится автоматически.
             if (IsNewYearPeriod())
             {
+                if (IsSnowDismissedForCurrentSeason())
+                {
+                    // Пользователь вручную выключил снег в текущем сезоне —
+                    // уважаем выбор и не включаем автоматически.
+                    StopSnow();
+                    return;
+                }
+
                 ApplyNewYearDefaults();
                 StartSnow();
                 return;
@@ -1042,6 +1052,58 @@ namespace VK_UI3
             {
                 StopSnow();
             }
+        }
+
+        /// <summary>
+        /// Ключ настройки, в котором хранится идентификатор новогоднего сезона,
+        /// в котором пользователь вручную отключил снег. Пока сезон совпадает,
+        /// снег не включается автоматически; со сменой сезона — включается снова.
+        /// </summary>
+        private const string SnowDismissedSeasonSettingKey = "snowflakesDismissedSeason";
+
+        /// <summary>
+        /// Идентификатор текущего новогоднего сезона. Уникален для каждого
+        /// новогоднего периода, поэтому при переходе на следующий период
+        /// значение меняется и ручное отключение «сбрасывается».
+        /// Новогодний период охватывает декабрь и январь, поэтому для января
+        /// сезоном считается предыдущий календарный год.
+        /// </summary>
+        private static string GetCurrentSeasonId()
+        {
+            var now = DateTime.Now;
+            int seasonYear = now.Month == 1 ? now.Year - 1 : now.Year;
+            return $"newyear-{seasonYear}";
+        }
+
+        /// <summary>
+        /// Проверяет, отключил ли пользователь снег вручную в текущем
+        /// новогоднем сезоне.
+        /// </summary>
+        private static bool IsSnowDismissedForCurrentSeason()
+        {
+            var dismissed = SettingsTable.GetSetting(SnowDismissedSeasonSettingKey);
+            return dismissed != null && dismissed.settingValue == GetCurrentSeasonId();
+        }
+
+        /// <summary>
+        /// Отмечает, что пользователь вручную выключил снег в текущем новогоднем
+        /// сезоне. Вызывается из настроек при снятии галочки «Включить снежинки».
+        /// Вне новогоднего периода ничего не записывает, чтобы не влиять на
+        /// следующий новогодний сезон.
+        /// </summary>
+        public void MarkSnowDismissedForCurrentSeason()
+        {
+            if (IsNewYearPeriod())
+                SettingsTable.SetSetting(SnowDismissedSeasonSettingKey, GetCurrentSeasonId());
+        }
+
+        /// <summary>
+        /// Сбрасывает отметку о ручном отключении снега для текущего сезона.
+        /// Вызывается при повторном включении галочки «Включить снежинки».
+        /// </summary>
+        public void ClearSnowDismissedForCurrentSeason()
+        {
+            SettingsTable.SetSetting(SnowDismissedSeasonSettingKey, string.Empty);
         }
 
         /// <summary>

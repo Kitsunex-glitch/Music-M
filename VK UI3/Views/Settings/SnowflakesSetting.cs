@@ -38,12 +38,24 @@ namespace VK_UI3.Views.Settings
         private void SnowflakesSetting_Unchecked(object sender, RoutedEventArgs e)
         {
             SettingsTable.SetSetting("snowflakesEnabled", "0");
+
+            // В новогодний период запоминаем, что пользователь вручную выключил
+            // снег в текущем сезоне, чтобы он не включался автоматически при
+            // следующих запусках. В следующий новогодний период сезон сменится,
+            // и снег снова включится автоматически.
+            MainWindow.mainWindow?.MarkSnowDismissedForCurrentSeason();
+
             MainWindow.mainWindow?.StopSnow();
         }
 
         private void SnowflakesSetting_Checked(object sender, RoutedEventArgs e)
         {
             SettingsTable.SetSetting("snowflakesEnabled", "1");
+
+            // Пользователь включил снег вручную — сбрасываем отметку о том, что
+            // он был отключён в текущем новогоднем сезоне.
+            MainWindow.mainWindow?.ClearSnowDismissedForCurrentSeason();
+
             MainWindow.mainWindow?.StartSnow();
         }
     }
