@@ -16,6 +16,8 @@
                 <ResourceDictionary Source="ms-appx:///Themes/ConfettiCannon.xaml" />
                 <!--  Визуализатор громкости для нижней панели плеера  -->
                 <ResourceDictionary Source="ms-appx:///Themes/AudioVisualizer.xaml" />
+                <!--  Контрол Antigravity (перенесён из DevWinUI)  -->
+                <ResourceDictionary Source="ms-appx:///Themes/Antigravity.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
 

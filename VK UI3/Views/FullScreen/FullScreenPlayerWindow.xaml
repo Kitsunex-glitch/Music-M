@@ -3,6 +3,7 @@
     x:Class="VK_UI3.Views.FullScreen.FullScreenPlayerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:antigravity="using:VK_UI3.Visualization.Antigravity"
     xmlns:controls="using:VK_UI3.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dev="using:DevWinUI"
@@ -58,6 +59,18 @@
                     <GradientStop Offset="1" Color="#FF0C0C0E" />
                 </LinearGradientBrush>
             </Grid.Background>
+
+            <!--  Antigravity: интерактивный фон из частиц (перенесён из DevWinUI).
+                  Реагирует на наведение указателя и клик (ClickBurst).  -->
+            <antigravity:Antigravity
+                x:Name="AntigravityBackground"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                AudioReactive="True"
+                AutoAnimate="True"
+                ClickBurst="True"
+                IsInteractive="True"
+                Opacity="0.6" />
 
             <winui:OpacityMaskView>
                 <winui:OpacityMaskView.OpacityMask>

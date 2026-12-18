@@ -115,6 +115,23 @@ namespace VK_UI3.Views.FullScreen
             RootGrid.KeyDown += RootGrid_KeyDown;
             RootGrid.Loaded += RootGrid_Loaded;
 
+            // Antigravity перекрыт другими элементами и не получает pointer-события
+            // напрямую. Транслируем координаты указателя с RootGrid, слушая события
+            // даже уже обработанные (handledEventsToo: true), чтобы частицы
+            // реагировали на наведение/клик по всей поверхности окна.
+            RootGrid.AddHandler(
+                Microsoft.UI.Xaml.UIElement.PointerMovedEvent,
+                new Microsoft.UI.Xaml.Input.PointerEventHandler(RootGrid_AntigravityPointerMoved),
+                handledEventsToo: true);
+            RootGrid.AddHandler(
+                Microsoft.UI.Xaml.UIElement.PointerExitedEvent,
+                new Microsoft.UI.Xaml.Input.PointerEventHandler(RootGrid_AntigravityPointerExited),
+                handledEventsToo: true);
+            RootGrid.AddHandler(
+                Microsoft.UI.Xaml.UIElement.PointerPressedEvent,
+                new Microsoft.UI.Xaml.Input.PointerEventHandler(RootGrid_AntigravityPointerPressed),
+                handledEventsToo: true);
+
             // Левое меню: разделы открываются вкладками этого окна.
             if (NavMenu != null)
             {
@@ -243,7 +260,35 @@ namespace VK_UI3.Views.FullScreen
             // при движении — возвращается рейкой иконок.
             if (_menuHidesWithOverlay)
                 NavMenu?.SetRailVisible(visible);
+
+            // Элементы скрыты -> Antigravity переходит в режим линии-осциллограммы,
+            // а курсор прячется. При показе — наоборот. Учитываем настройку.
+            if (AntigravityBackground != null)
+                AntigravityBackground.LineMode = _antigravityLineEnabled && !visible;
+
+            _hideCursor = !visible;
+            if (visible)
+            {
+                // Возвращаем системный курсор.
+                SetCursor(LoadCursor(IntPtr.Zero, IDC_ARROW));
+            }
+            else
+            {
+                // Прячем курсор.
+                SetCursor(IntPtr.Zero);
+            }
         }
+
+        // ---- Скрытие курсора (WinUI 3 не умеет это через ProtectedCursor) ----
+        private bool _hideCursor;
+
+        private static readonly IntPtr IDC_ARROW = new IntPtr(32512);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetCursor(IntPtr hCursor);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr LoadCursor(IntPtr hInstance, IntPtr lpCursorName);
 
         /// <summary>Меню развернулось — держим оверлей видимым, пока пользователь в нём.</summary>
         private void NavMenu_PaneOpenChanged(object sender, bool isOpen)
@@ -345,6 +390,9 @@ namespace VK_UI3.Views.FullScreen
 
             _autoHide.Start();
 
+            // Antigravity: пауза анимации, когда плеер не играет (экономия CPU/батареи).
+            HookAntigravityPlaybackState();
+
             // Стартовое состояние оверлея — лента вкладок подстраивается сразу,
             // без ожидания первого события видимости.
             TabHost?.SetOverlayVisible(!_autoHide.IsHidden);
@@ -368,6 +416,7 @@ namespace VK_UI3.Views.FullScreen
 
             _autoHide.VisibilityChanged -= AutoHide_VisibilityChanged;
             _autoHide.Detach();
+            UnhookAntigravityPlaybackState();
             _viewModel.Detach();
 
             if (_isAnalyzerAttached)
@@ -604,6 +653,140 @@ namespace VK_UI3.Views.FullScreen
         #endregion
 
         #region Input
+
+        /// <summary>
+        /// Транслирует позицию указателя в Antigravity (он перекрыт другими
+        /// элементами и не получает pointer-события сам). Координаты переводятся
+        /// из системы RootGrid в систему контрола.
+        /// </summary>
+        private void RootGrid_AntigravityPointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            if (AntigravityBackground == null) return;
+            try
+            {
+                var pos = e.GetCurrentPoint(RootGrid).Position;
+
+                // П.7: курсор прячем только когда элементы скрыты И указатель НЕ над
+                // панелью управления (иначе пользователь не найдёт кнопки).
+                if (_hideCursor && !IsPointerOverControls(pos))
+                    SetCursor(IntPtr.Zero);
+                else if (_hideCursor)
+                    SetCursor(LoadCursor(IntPtr.Zero, IDC_ARROW));
+
+                var transform = RootGrid.TransformToVisual(AntigravityBackground);
+                var local = transform.TransformPoint(pos);
+                AntigravityBackground.ExternalPointerMove(local);
+            }
+            catch
+            {
+                // Трансформация недоступна (контрол не в дереве) — игнорируем.
+            }
+        }
+
+        /// <summary>Указатель (в координатах RootGrid) находится над панелью управления.</summary>
+        private bool IsPointerOverControls(Windows.Foundation.Point posInRootGrid)
+        {
+            try
+            {
+                if (Controls == null) return false;
+                var t = RootGrid.TransformToVisual(Controls);
+                var local = t.TransformPoint(posInRootGrid);
+                return local.X >= 0 && local.Y >= 0
+                    && local.X <= Controls.ActualWidth && local.Y <= Controls.ActualHeight;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void RootGrid_AntigravityPointerExited(object sender, PointerRoutedEventArgs e)
+        {
+            AntigravityBackground?.ExternalPointerExit();
+        }
+
+        private void RootGrid_AntigravityPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            AntigravityBackground?.ExternalPointerClick();
+        }
+
+        /// <summary>Подписка на состояние плеера для паузы Antigravity.</summary>
+        private void HookAntigravityPlaybackState()
+        {
+            ApplyAntigravitySettings();
+
+            var player = VK_UI3.Services.MediaPlayerService.MediaPlayer;
+            if (player?.PlaybackSession == null) return;
+
+            player.PlaybackSession.PlaybackStateChanged -= PlaybackSession_AntigravityStateChanged;
+            player.PlaybackSession.PlaybackStateChanged += PlaybackSession_AntigravityStateChanged;
+            UpdateAntigravityPause();
+        }
+
+        /// <summary>Разрешён ли режим линии-осциллограммы (настройка).</summary>
+        private bool _antigravityLineEnabled = true;
+
+        /// <summary>
+        /// Применяет пользовательские настройки Antigravity (раздел настроек) к фону.
+        /// </summary>
+        private void ApplyAntigravitySettings()
+        {
+            if (AntigravityBackground == null) return;
+
+            bool GetBool(string key, bool def)
+            {
+                var s = DB.SettingsTable.GetSetting(key);
+                return s != null ? s.settingValue.Equals("1") : def;
+            }
+            int GetInt(string key, int def)
+            {
+                var s = DB.SettingsTable.GetSetting(key);
+                return s != null && int.TryParse(s.settingValue, out var v) ? v : def;
+            }
+
+            bool enabled = GetBool("antigravityEnabled", true);
+            AntigravityBackground.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (!enabled) return;
+
+            AntigravityBackground.AudioReactive = GetBool("antigravityAudioReactive", true);
+            AntigravityBackground.IsInteractive = GetBool("antigravityInteractive", true);
+            AntigravityBackground.ParticleCount = GetInt("antigravityParticleCount", 1200);
+            AntigravityBackground.Opacity = GetInt("antigravityOpacity", 60) / 100.0;
+            AntigravityBackground.ColorMode =
+                (VK_UI3.Visualization.Antigravity.AntigravityColorMode)GetInt("antigravityColorMode", 0);
+            AntigravityBackground.ParticleShape =
+                (VK_UI3.Visualization.Antigravity.AntigravityParticleShape)GetInt("antigravityShape", 0);
+
+            // Режим линии учитывает настройку + текущее состояние оверлея.
+            _antigravityLineEnabled = GetBool("antigravityLineMode", true);
+            AntigravityBackground.LineMode = _antigravityLineEnabled && _autoHide.IsHidden;
+        }
+
+        private void UnhookAntigravityPlaybackState()
+        {
+            var player = VK_UI3.Services.MediaPlayerService.MediaPlayer;
+            if (player?.PlaybackSession == null) return;
+
+            player.PlaybackSession.PlaybackStateChanged -= PlaybackSession_AntigravityStateChanged;
+        }
+
+        private void PlaybackSession_AntigravityStateChanged(Windows.Media.Playback.MediaPlaybackSession sender, object args)
+        {
+            UpdateAntigravityPause();
+        }
+
+        /// <summary>
+        /// Antigravity анимируется только когда плеер играет. На паузе/остановке —
+        /// анимация останавливается (частицы «замирают»), экономится CPU.
+        /// </summary>
+        private void UpdateAntigravityPause()
+        {
+            if (AntigravityBackground == null) return;
+
+            var session = VK_UI3.Services.MediaPlayerService.MediaPlayer?.PlaybackSession;
+            bool playing = session?.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing;
+            AntigravityBackground.IsPaused = !playing;
+        }
 
         private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
         {
@@ -1265,8 +1448,32 @@ namespace VK_UI3.Views.FullScreen
             // возврате к этому треку палитра пересчитывалась бы заново).
             CoverPaletteService.Publish(palette, paletteUrl);
 
+            // Antigravity: палитра частиц из цветов обложки, чтобы фон «сливался».
+            ApplyAntigravityPalette(palette, duration, generation);
+
             // Цвета текста песни анимируются так же, как остальные элементы окна.
             _ownLyricsPage?.ApplyCoverPaletteAnimated(palette, animate);
+        }
+
+        /// <summary>
+        /// Передаёт палитру обложки в Antigravity: частицы окрашиваются в цвета
+        /// обложки, а не в фиксированный градиент темы.
+        /// </summary>
+        private void ApplyAntigravityPalette(CoverPalette palette, TimeSpan duration, uint generation)
+        {
+            if (AntigravityBackground == null) return;
+
+            // Градиент из акцента и светлого акцента обложки.
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Windows.Foundation.Point(0, 0),
+                EndPoint = new Windows.Foundation.Point(1, 1)
+            };
+            brush.GradientStops.Add(new GradientStop { Offset = 0, Color = palette.Accent });
+            brush.GradientStops.Add(new GradientStop { Offset = 0.5, Color = palette.AccentLight });
+            brush.GradientStops.Add(new GradientStop { Offset = 1, Color = palette.Accent });
+
+            AntigravityBackground.Palette = brush;
         }
 
         /// <summary>

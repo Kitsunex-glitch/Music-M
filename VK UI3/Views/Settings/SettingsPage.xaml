@@ -128,6 +128,8 @@
                      
                      
                             <local:ConfettiSettingsExpander AutomationProperties.HelpText="Настройки анимации конфетти" AutomationProperties.Name="Настройки конфетти" />
+
+                            <local:AntigravitySettingsExpander AutomationProperties.HelpText="Настройки анимированного фона Antigravity на полноэкранном плеере" AutomationProperties.Name="Настройки Antigravity" />
                 
                         <Border>
                             <local:HighlightPlayedTracks AutomationProperties.HelpText="Выделяет цветом треки, которые были полностью прослушаны" AutomationProperties.Name="Выделять полностью прослушанные треки" />

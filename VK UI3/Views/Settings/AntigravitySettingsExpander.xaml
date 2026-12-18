@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Expander
+    x:Class="VK_UI3.Views.Settings.AntigravitySettingsExpander"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:VK_UI3.Views.Settings"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    HorizontalAlignment="Stretch"
+    Margin="5"
+    HorizontalContentAlignment="Stretch"
+    IsExpanded="False"
+    mc:Ignorable="d">
+
+    <Expander.Header>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon
+                VerticalAlignment="Center"
+                FontSize="16"
+                Glyph="&#xE945;" />
+            <TextBlock
+                VerticalAlignment="Center"
+                FontWeight="SemiBold"
+                Text="Настройки Antigravity" />
+        </StackPanel>
+    </Expander.Header>
+
+    <Expander.Content>
+        <StackPanel Spacing="12">
+            <TextBlock
+                Opacity="0.7"
+                Text="Анимированный фон из частиц на полноэкранном плеере."
+                TextWrapping="Wrap" />
+
+            <local:AntigravityEnabledSetting
+                AutomationProperties.HelpText="Включает или выключает анимированный фон из частиц на полноэкранном плеере"
+                AutomationProperties.Name="Включить фон Antigravity" />
+
+            <local:AntigravityAudioReactiveSetting
+                AutomationProperties.HelpText="Частицы двигаются в такт звуку, используя спектр воспроизводимого трека"
+                AutomationProperties.Name="Реакция на музыку" />
+
+            <local:AntigravityLineModeSetting
+                AutomationProperties.HelpText="Когда элементы управления скрыты, часть частиц выстраивается в линию, визуализирующую звук"
+                AutomationProperties.Name="Линия-осциллограмма при скрытии элементов" />
+
+            <local:AntigravityInteractiveSetting
+                AutomationProperties.HelpText="Частицы реагируют на наведение указателя и клик"
+                AutomationProperties.Name="Реакция на курсор" />
+
+            <StackPanel>
+                <TextBlock Text="Количество частиц" />
+                <local:AntigravityParticleCountSetting
+                    AutomationProperties.HelpText="Количество частиц фона Antigravity (больше — красивее, но выше нагрузка)"
+                    AutomationProperties.Name="Количество частиц" />
+            </StackPanel>
+
+            <StackPanel>
+                <TextBlock Text="Прозрачность (%)" />
+                <local:AntigravityOpacitySetting
+                    AutomationProperties.HelpText="Прозрачность фона Antigravity в процентах"
+                    AutomationProperties.Name="Прозрачность фона" />
+            </StackPanel>
+
+            <StackPanel>
+                <TextBlock Text="Режим цвета" />
+                <local:AntigravityColorModeSetting
+                    AutomationProperties.HelpText="Режим окрашивания частиц Antigravity"
+                    AutomationProperties.Name="Режим цвета частиц" />
+            </StackPanel>
+
+            <StackPanel>
+                <TextBlock Text="Форма частиц" />
+                <local:AntigravityShapeSetting
+                    AutomationProperties.HelpText="Форма частиц Antigravity"
+                    AutomationProperties.Name="Форма частиц" />
+            </StackPanel>
+        </StackPanel>
+    </Expander.Content>
+</Expander>
