@@ -10,6 +10,8 @@
 
 
         <CsWinRTEnabled>false</CsWinRTEnabled>
+        <!-- Аудио-эффект визуализации использует unsafe-доступ к буферу PCM. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <AssemblyName>Music_M_UI3</AssemblyName>
         <RootNamespace>VK_UI3</RootNamespace>
         <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -163,6 +165,7 @@
         <PackageReference Include="CommunityToolkit.WinUI.Lottie" Version="8.1.240821" />
         <PackageReference Include="DevWinUI" Version="10.1.0" />
         <PackageReference Include="DevWinUI.Base" Version="10.1.0" />
+        <PackageReference Include="FFmpeg.AutoGen" Version="7.1.1" />
         <PackageReference Include="FFmpegInteropX" Version="2.0.0-pre3" />
         <PackageReference Include="Microsoft.AspNet.WebApi.Client" Version="6.0.0" />
 

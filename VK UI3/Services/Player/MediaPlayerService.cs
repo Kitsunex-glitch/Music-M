@@ -202,6 +202,13 @@ namespace VK_UI3.Services
             {
                 _mediaPlayer.AudioCategory = MediaPlayerAudioCategory.Media;
 
+                // ВАЖНО: НЕ добавляем аудио-эффект (AddAudioEffect) для визуализации.
+                // В Unpacked-режиме WinRT-класс эффекта не зарегистрирован (нет
+                // манифеста активируемого класса), из-за чего медиапайплайн падал
+                // (_com_error / «Интерфейс не поддерживается») и воспроизведение
+                // прекращалось. Визуализация берёт звук другим способом —
+                // отдельным процессом ffmpeg (см. VK_UI3.Visualization.AudioFfmpegAnalyzer).
+
                 // CommandManager нужен для глобальной обработки медиа-клавиш через SMTC.
                 _mediaPlayer.CommandManager.IsEnabled = true;
 

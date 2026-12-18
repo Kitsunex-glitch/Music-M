@@ -14,6 +14,8 @@
                 <ResourceDictionary Source="ms-appx:///DevWinUI/Themes/Generic.xaml" />
                 <!--  Локальный ConfettiCannon (с удалением частиц за границами экрана)  -->
                 <ResourceDictionary Source="ms-appx:///Themes/ConfettiCannon.xaml" />
+                <!--  Визуализатор громкости для нижней панели плеера  -->
+                <ResourceDictionary Source="ms-appx:///Themes/AudioVisualizer.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
 

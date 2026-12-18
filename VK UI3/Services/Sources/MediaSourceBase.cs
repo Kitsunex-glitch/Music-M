@@ -16,6 +16,7 @@ using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
 using WinRT;
 using VK_UI3.Services;
+using VK_UI3.Visualization;
 
 namespace MusicX.Services.Player.Sources;
 
@@ -250,6 +251,9 @@ public abstract class MediaSourceBase : ITrackMediaSource
 
                 Debug.WriteLine($"[FFMedia] Starting playback at position: {position}");
 
+                // Старт/перемотка — сбрасываем буфер визуализации волны.
+                AudioWaveformTracker.Clear();
+
                 args.Request.SetActualStartPosition(position);
                 consecutiveErrors = 0;
 
@@ -458,7 +462,12 @@ public abstract class MediaSourceBase : ITrackMediaSource
                     var blockSize = frame.NumSamples * Unsafe.SizeOf<short>();
                     var array = new byte[frame.NumChannels * blockSize];
 
-                    frame.GetChannelData<short>(0).CopyTo(MemoryMarshal.Cast<byte, short>(array));
+                    var destSpan = MemoryMarshal.Cast<byte, short>(array);
+                    frame.GetChannelData<short>(0).CopyTo(destSpan);
+
+                    // Отдаём семплы в визуализатор: пик привязывается к таймкоду
+                    // кадра, а UI читает его по текущей позиции плеера (см. AudioVisualizer).
+                    AudioWaveformTracker.PushSamples(position, destSpan);
 
                     frame.Dispose();
 
