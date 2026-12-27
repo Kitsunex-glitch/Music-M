@@ -6,11 +6,11 @@
     xmlns:antigravity="using:VK_UI3.Visualization.Antigravity"
     xmlns:constrols="using:VK_UI3.Controls"
     xmlns:controls="using:VK_UI3.Views.ModalsPages"
-    xmlns:visualization="using:VK_UI3.Visualization"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:helpers="using:VK_UI3.Helpers"
     xmlns:local1="using:VK_UI3.Converters"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:visualization="using:VK_UI3.Visualization"
     x:Name="pageRa"
     Clip="{x:Null}"
     IsEnabled="True"
@@ -146,7 +146,7 @@
 
 
             <Grid
-                Grid.Column="2"
+                Grid.ColumnSpan="4"
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Stretch">
                 <!--  Antigravity: интерактивный фон из частиц — фоновый слой под кнопками  -->
@@ -164,119 +164,119 @@
                     Padding="0,0,0,0"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
-                <StackPanel
-                    Grid.Column="1"
-                    Margin="0,0,0,0"
-                    Padding="0"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Stretch"
-                    CornerRadius="8"
-                    Orientation="Horizontal">
-
-                    <Button
-                        x:Name="repeatBTN"
-                        Grid.Column="4"
-                        Width="35"
-                        Height="35"
-                        Margin="0,0,8,0"
-                        Padding="0"
-                        AutomationProperties.HelpText="Переключает режим: повтор одного трека, повтор всех треков, перемешать"
-                        AutomationProperties.Name="Режим воспроизведения"
-                        Background="Transparent"
-                        Tapped="repeatBTN_Tapped">
-                        <FontIcon
-                            x:Name="repeatBTNIcon"
-                            FontSize="14"
-                            Glyph="" />
-                    </Button>
-
-
-                    <Button
-                        x:Name="PreviousBTN"
-                        Grid.Column="0"
-                        Width="35"
-                        Height="35"
+                    <StackPanel
+                        Grid.Column="1"
                         Margin="0,0,0,0"
                         Padding="0"
-                        AutomationProperties.HelpText="Переходит к предыдущему треку"
-                        AutomationProperties.Name="Предыдущий трек"
-                        Background="Transparent"
-                        FocusVisualPrimaryBrush="Transparent"
-                        FocusVisualSecondaryThickness="0"
-                        Tapped="PreviousBTN_Tapped">
-                        <FontIcon FontSize="12" Glyph="" />
-                    </Button>
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Stretch"
+                        CornerRadius="8"
+                        Orientation="Horizontal">
 
-                    <Button
-                        x:Name="PlayButtonHost"
-                        Width="40"
-                        Height="40"
-                        Margin="8,0,8,0"
-                        Padding="0"
-                        AutomationProperties.HelpText="Запускает или останавливает воспроизведение текущего трека"
-                        AutomationProperties.Name="Воспроизвести"
-                        Background="Transparent"
-                        Tapped="Button_Play_Tapped">
-                        <FontIcon
-                            x:Name="PlayBTN"
-                            FontSize="14"
-                            Glyph="" />
-                    </Button>
-
-                    <Button
-                        x:Name="NextBTN"
-                        Width="35"
-                        Height="35"
-                        Margin="0,0,8,0"
-                        Padding="0"
-                        AutomationProperties.HelpText="Переходит к следующему треку"
-                        AutomationProperties.Name="Следующий трек"
-                        Background="Transparent"
-                        Tapped="NextBTN_Tapped">
-                        <FontIcon FontSize="12" Glyph="" />
-                    </Button>
+                        <Button
+                            x:Name="repeatBTN"
+                            Grid.Column="4"
+                            Width="35"
+                            Height="35"
+                            Margin="0,0,8,0"
+                            Padding="0"
+                            AutomationProperties.HelpText="Переключает режим: повтор одного трека, повтор всех треков, перемешать"
+                            AutomationProperties.Name="Режим воспроизведения"
+                            Background="Transparent"
+                            Tapped="repeatBTN_Tapped">
+                            <FontIcon
+                                x:Name="repeatBTNIcon"
+                                FontSize="14"
+                                Glyph="" />
+                        </Button>
 
 
+                        <Button
+                            x:Name="PreviousBTN"
+                            Grid.Column="0"
+                            Width="35"
+                            Height="35"
+                            Margin="0,0,0,0"
+                            Padding="0"
+                            AutomationProperties.HelpText="Переходит к предыдущему треку"
+                            AutomationProperties.Name="Предыдущий трек"
+                            Background="Transparent"
+                            FocusVisualPrimaryBrush="Transparent"
+                            FocusVisualSecondaryThickness="0"
+                            Tapped="PreviousBTN_Tapped">
+                            <FontIcon FontSize="12" Glyph="" />
+                        </Button>
+
+                        <Button
+                            x:Name="PlayButtonHost"
+                            Width="40"
+                            Height="40"
+                            Margin="8,0,8,0"
+                            Padding="0"
+                            AutomationProperties.HelpText="Запускает или останавливает воспроизведение текущего трека"
+                            AutomationProperties.Name="Воспроизвести"
+                            Background="Transparent"
+                            Tapped="Button_Play_Tapped">
+                            <FontIcon
+                                x:Name="PlayBTN"
+                                FontSize="14"
+                                Glyph="" />
+                        </Button>
+
+                        <Button
+                            x:Name="NextBTN"
+                            Width="35"
+                            Height="35"
+                            Margin="0,0,8,0"
+                            Padding="0"
+                            AutomationProperties.HelpText="Переходит к следующему треку"
+                            AutomationProperties.Name="Следующий трек"
+                            Background="Transparent"
+                            Tapped="NextBTN_Tapped">
+                            <FontIcon FontSize="12" Glyph="" />
+                        </Button>
 
 
-                    <Button
-                        x:Name="VolumeButton"
-                        Grid.Column="4"
-                        Width="35"
-                        Height="35"
-                        Padding="0"
-                        AutomationProperties.HelpText="Открывает регулятор громкости"
-                        AutomationProperties.Name="Громкость"
-                        Background="Transparent">
-                        <FontIcon FontSize="14" Glyph="&#xE995;" />
-                        <Button.Flyout>
-                            <Flyout>
-                                <Grid Height="27" Margin="-15">
-                                    <Slider
-                                        x:Name="SoundSlider"
-                                        Grid.Column="2"
-                                        Width="150"
-                                        Margin="10,-1,10,0"
-                                        VerticalAlignment="Top"
-                                        AutomationProperties.HelpText="Регулирует громкость воспроизведения. Используйте стрелки влево и вправо."
-                                        AutomationProperties.Name="Громкость"
-                                        Background="AliceBlue"
-                                        Minimum="0"
-                                        Orientation="Horizontal"
-                                        PointerEntered="SoundSlider_PointerEntered"
-                                        PointerExited="SoundSlider_PointerExited"
-                                        StepFrequency="1"
-                                        ValueChanged="SoundSlider_ValueChanged"
-                                        Value="{x:Bind simpleAudioBind, Mode=TwoWay}" />
-                                </Grid>
-                            </Flyout>
-                        </Button.Flyout>
-
-                    </Button>
 
 
+                        <Button
+                            x:Name="VolumeButton"
+                            Grid.Column="4"
+                            Width="35"
+                            Height="35"
+                            Padding="0"
+                            AutomationProperties.HelpText="Открывает регулятор громкости"
+                            AutomationProperties.Name="Громкость"
+                            Background="Transparent">
+                            <FontIcon FontSize="14" Glyph="&#xE995;" />
+                            <Button.Flyout>
+                                <Flyout>
+                                    <Grid Height="27" Margin="-15">
+                                        <Slider
+                                            x:Name="SoundSlider"
+                                            Grid.Column="2"
+                                            Width="150"
+                                            Margin="10,-1,10,0"
+                                            VerticalAlignment="Top"
+                                            AutomationProperties.HelpText="Регулирует громкость воспроизведения. Используйте стрелки влево и вправо."
+                                            AutomationProperties.Name="Громкость"
+                                            Background="AliceBlue"
+                                            Minimum="0"
+                                            Orientation="Horizontal"
+                                            PointerEntered="SoundSlider_PointerEntered"
+                                            PointerExited="SoundSlider_PointerExited"
+                                            StepFrequency="1"
+                                            ValueChanged="SoundSlider_ValueChanged"
+                                            Value="{x:Bind simpleAudioBind, Mode=TwoWay}" />
+                                    </Grid>
+                                </Flyout>
+                            </Button.Flyout>
+
+                        </Button>
+
+
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
             </Grid>
 
 
