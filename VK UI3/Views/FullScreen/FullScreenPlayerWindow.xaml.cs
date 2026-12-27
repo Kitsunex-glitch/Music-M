@@ -155,6 +155,19 @@ namespace VK_UI3.Views.FullScreen
 
             if (isActive && TabHost is VK_UI3.Views.Tabs.ITabShell shell)
                 VK_UI3.Views.Tabs.TabShellRegistry.NotifyActivated(shell);
+
+            // При потере фокуса возвращаем системный курсор (он мог быть скрыт
+            // автоскрытием оверлея), а при активации — перечитываем настройки
+            // Antigravity, чтобы изменения из окна настроек применялись без
+            // переоткрытия полноэкранного плеера.
+            if (!isActive)
+            {
+                RestoreSystemCursor();
+            }
+            else
+            {
+                ApplyAntigravitySettings();
+            }
         }
 
         /// <summary>
@@ -290,6 +303,13 @@ namespace VK_UI3.Views.FullScreen
         [DllImport("user32.dll")]
         private static extern IntPtr LoadCursor(IntPtr hInstance, IntPtr lpCursorName);
 
+        /// <summary>Возвращает системный курсор (после скрытия автоскрытием оверлея).</summary>
+        private void RestoreSystemCursor()
+        {
+            _hideCursor = false;
+            SetCursor(LoadCursor(IntPtr.Zero, IDC_ARROW));
+        }
+
         /// <summary>Меню развернулось — держим оверлей видимым, пока пользователь в нём.</summary>
         private void NavMenu_PaneOpenChanged(object sender, bool isOpen)
         {
@@ -417,6 +437,7 @@ namespace VK_UI3.Views.FullScreen
             _autoHide.VisibilityChanged -= AutoHide_VisibilityChanged;
             _autoHide.Detach();
             UnhookAntigravityPlaybackState();
+            RestoreSystemCursor();
             _viewModel.Detach();
 
             if (_isAnalyzerAttached)
@@ -715,6 +736,11 @@ namespace VK_UI3.Views.FullScreen
         {
             ApplyAntigravitySettings();
 
+            // Настройки Antigravity меняются в окне настроек — подписываемся на
+            // уведомления, чтобы режим линии применялся сразу, без переоткрытия окна.
+            VK_UI3.Visualization.Antigravity.AntigravitySettingsStore.Changed -= OnAntigravitySettingsChanged;
+            VK_UI3.Visualization.Antigravity.AntigravitySettingsStore.Changed += OnAntigravitySettingsChanged;
+
             var player = VK_UI3.Services.MediaPlayerService.MediaPlayer;
             if (player?.PlaybackSession == null) return;
 
@@ -733,37 +759,30 @@ namespace VK_UI3.Views.FullScreen
         {
             if (AntigravityBackground == null) return;
 
-            bool GetBool(string key, bool def)
-            {
-                var s = DB.SettingsTable.GetSetting(key);
-                return s != null ? s.settingValue.Equals("1") : def;
-            }
-            int GetInt(string key, int def)
-            {
-                var s = DB.SettingsTable.GetSetting(key);
-                return s != null && int.TryParse(s.settingValue, out var v) ? v : def;
-            }
-
-            bool enabled = GetBool("antigravityEnabled", true);
-            AntigravityBackground.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-            if (!enabled) return;
-
-            AntigravityBackground.AudioReactive = GetBool("antigravityAudioReactive", true);
-            AntigravityBackground.IsInteractive = GetBool("antigravityInteractive", true);
-            AntigravityBackground.ParticleCount = GetInt("antigravityParticleCount", 1200);
-            AntigravityBackground.Opacity = GetInt("antigravityOpacity", 60) / 100.0;
-            AntigravityBackground.ColorMode =
-                (VK_UI3.Visualization.Antigravity.AntigravityColorMode)GetInt("antigravityColorMode", 0);
-            AntigravityBackground.ParticleShape =
-                (VK_UI3.Visualization.Antigravity.AntigravityParticleShape)GetInt("antigravityShape", 0);
+            var snapshot = VK_UI3.Visualization.Antigravity.AntigravitySettingsStore.Read();
+            AntigravityBackground.ApplySettings(snapshot);
 
             // Режим линии учитывает настройку + текущее состояние оверлея.
-            _antigravityLineEnabled = GetBool("antigravityLineMode", true);
+            _antigravityLineEnabled = snapshot.LineMode;
+            AntigravityBackground.LineMode = _antigravityLineEnabled && _autoHide.IsHidden;
+        }
+
+        /// <summary>
+        /// Настройки Antigravity изменились: контрол применит их сам (он тоже
+        /// подписан на уведомления), а окно обновит режим линии под состояние оверлея.
+        /// </summary>
+        private void OnAntigravitySettingsChanged(object? sender, VK_UI3.Visualization.Antigravity.AntigravitySettingsSnapshot snapshot)
+        {
+            if (AntigravityBackground == null) return;
+
+            _antigravityLineEnabled = snapshot.LineMode;
             AntigravityBackground.LineMode = _antigravityLineEnabled && _autoHide.IsHidden;
         }
 
         private void UnhookAntigravityPlaybackState()
         {
+            VK_UI3.Visualization.Antigravity.AntigravitySettingsStore.Changed -= OnAntigravitySettingsChanged;
+
             var player = VK_UI3.Services.MediaPlayerService.MediaPlayer;
             if (player?.PlaybackSession == null) return;
 
@@ -785,7 +804,22 @@ namespace VK_UI3.Views.FullScreen
 
             var session = VK_UI3.Services.MediaPlayerService.MediaPlayer?.PlaybackSession;
             bool playing = session?.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing;
-            AntigravityBackground.IsPaused = !playing;
+
+            // PlaybackStateChanged приходит из потока MediaPlayer (MTA), а IsPaused —
+            // DependencyProperty, которую можно менять только в UI-потоке.
+            var dispatcher = DispatcherQueue;
+            if (dispatcher == null || dispatcher.HasThreadAccess)
+            {
+                AntigravityBackground.IsPaused = !playing;
+            }
+            else
+            {
+                dispatcher.TryEnqueue(() =>
+                {
+                    if (AntigravityBackground != null)
+                        AntigravityBackground.IsPaused = !playing;
+                });
+            }
         }
 
         private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)

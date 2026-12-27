@@ -48,6 +48,14 @@
                 AutomationProperties.HelpText="Частицы реагируют на наведение указателя и клик"
                 AutomationProperties.Name="Реакция на курсор" />
 
+            <local:AntigravityClickBurstSetting
+                AutomationProperties.HelpText="При клике по фону частицы разлетаются от курсора"
+                AutomationProperties.Name="Взрыв частиц по клику" />
+
+            <local:AntigravityAutoAnimateSetting
+                AutomationProperties.HelpText="Когда курсор не двигается, «магнит» частиц плавно перемещается сам"
+                AutomationProperties.Name="Автоанимация без курсора" />
+
             <StackPanel>
                 <TextBlock Text="Количество частиц" />
                 <local:AntigravityParticleCountSetting
@@ -75,6 +83,116 @@
                     AutomationProperties.HelpText="Форма частиц Antigravity"
                     AutomationProperties.Name="Форма частиц" />
             </StackPanel>
+
+            <Expander
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                IsExpanded="False">
+                <Expander.Header>
+                    <TextBlock Text="Дополнительные параметры" />
+                </Expander.Header>
+                <Expander.Content>
+                    <StackPanel Spacing="12">
+                        <StackPanel>
+                            <TextBlock Text="Размер частиц (%)" />
+                            <local:AntigravityParticleSizeSetting
+                                AutomationProperties.HelpText="Размер частиц Antigravity в процентах"
+                                AutomationProperties.Name="Размер частиц" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Радиус притяжения (px)" />
+                            <local:AntigravityMagnetRadiusSetting
+                                AutomationProperties.HelpText="Радиус притяжения частиц к курсору в пикселях"
+                                AutomationProperties.Name="Радиус притяжения" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Радиус кольца (px)" />
+                            <local:AntigravityRingRadiusSetting
+                                AutomationProperties.HelpText="Радиус кольца, в которое выстраиваются частицы вокруг курсора"
+                                AutomationProperties.Name="Радиус кольца" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Скорость волны (%)" />
+                            <local:AntigravityWaveSpeedSetting
+                                AutomationProperties.HelpText="Скорость волны по кольцу частиц в процентах"
+                                AutomationProperties.Name="Скорость волны" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Амплитуда волны (%)" />
+                            <local:AntigravityWaveAmplitudeSetting
+                                AutomationProperties.HelpText="Амплитуда волны по кольцу частиц в процентах"
+                                AutomationProperties.Name="Амплитуда волны" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Число волн" />
+                            <local:AntigravityWaveCountSetting
+                                AutomationProperties.HelpText="Число волн по кольцу частиц"
+                                AutomationProperties.Name="Число волн" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Скорость смены цвета (%)" />
+                            <local:AntigravityColorSpeedSetting
+                                AutomationProperties.HelpText="Скорость смены цвета частиц в процентах"
+                                AutomationProperties.Name="Скорость смены цвета" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Скорость вращения (%)" />
+                            <local:AntigravityRotationSpeedSetting
+                                AutomationProperties.HelpText="Скорость вращения кольца частиц в процентах, может быть отрицательной"
+                                AutomationProperties.Name="Скорость вращения" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Глубина сцены (%)" />
+                            <local:AntigravityDepthFactorSetting
+                                AutomationProperties.HelpText="Глубина сцены: разброс размера и яркости частиц в процентах"
+                                AutomationProperties.Name="Глубина сцены" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Скорость пульсации (%)" />
+                            <local:AntigravityPulseSpeedSetting
+                                AutomationProperties.HelpText="Скорость пульсации частиц в процентах"
+                                AutomationProperties.Name="Скорость пульсации" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Сила поля" />
+                            <local:AntigravityFieldStrengthSetting
+                                AutomationProperties.HelpText="Сила поля: насколько частицы разбросаны по кольцу"
+                                AutomationProperties.Name="Сила поля" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Базовая яркость (%)" />
+                            <local:AntigravityAmbientSetting
+                                AutomationProperties.HelpText="Базовая яркость частиц вне «магнита» в процентах"
+                                AutomationProperties.Name="Базовая яркость" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Разброс пульсации (%)" />
+                            <local:AntigravityVarianceSetting
+                                AutomationProperties.HelpText="Разброс пульсации частиц в процентах"
+                                AutomationProperties.Name="Разброс пульсации" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Text="Скорость отклика (%)" />
+                            <local:AntigravityLerpSpeedSetting
+                                AutomationProperties.HelpText="Скорость отклика частиц на движение курсора в процентах"
+                                AutomationProperties.Name="Скорость отклика" />
+                        </StackPanel>
+                    </StackPanel>
+                </Expander.Content>
+            </Expander>
         </StackPanel>
     </Expander.Content>
 </Expander>

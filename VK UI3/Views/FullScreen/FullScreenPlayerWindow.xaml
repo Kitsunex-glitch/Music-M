@@ -60,17 +60,7 @@
                 </LinearGradientBrush>
             </Grid.Background>
 
-            <!--  Antigravity: интерактивный фон из частиц (перенесён из DevWinUI).
-                  Реагирует на наведение указателя и клик (ClickBurst).  -->
-            <antigravity:Antigravity
-                x:Name="AntigravityBackground"
-                HorizontalAlignment="Stretch"
-                VerticalAlignment="Stretch"
-                AudioReactive="True"
-                AutoAnimate="True"
-                ClickBurst="True"
-                IsInteractive="True"
-                Opacity="0.6" />
+
 
             <winui:OpacityMaskView>
                 <winui:OpacityMaskView.OpacityMask>
@@ -100,6 +90,22 @@
                 </Grid>
             </winui:OpacityMaskView>
         </Grid>
+
+        <!--
+            Antigravity: интерактивный фон из частиц (перенесён из DevWinUI).
+            Реагирует на наведение указателя и клик (ClickBurst).
+        -->
+        <antigravity:Antigravity
+            x:Name="AntigravityBackground"
+            Grid.ColumnSpan="2"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            AudioReactive="True"
+            AutoAnimate="True"
+            Background="Transparent"
+            ClickBurst="True"
+            IsInteractive="True"
+            Opacity="1" />
 
         <!--  ================= ЛЕВАЯ ПОЛОВИНА: обложка + управление =================  -->
         <Grid x:Name="LeftPane" Grid.Column="0">
@@ -247,7 +253,7 @@
                 Шапка вкладки «Текст и очередь»: переключатель и действия над текстом.
                 Border (а не Grid) — у него есть Padding, который анимируется вместе с Height:
                 при автоскрытии оверлея шапка плавно схлопывается в 0 (AddCollapsible).
-
+                
                 Padding="20,20,20,20" — ЭТАЛОН отступов шапки. Это значение запоминается
                 в FullScreenAutoHideBehavior.AddCollapsible и ровно к нему шапка
                 возвращается при появлении оверлея (в анимации идёт от 0 до этих же цифр).

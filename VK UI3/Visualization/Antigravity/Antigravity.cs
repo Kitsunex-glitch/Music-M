@@ -12,7 +12,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using VK_UI3.Visualization;
-using Windows.Media.Playback;
 using Windows.UI;
 
 namespace VK_UI3.Visualization.Antigravity
@@ -100,9 +99,6 @@ namespace VK_UI3.Visualization.Antigravity
         private double _frameAccumulator;
         private int _audioFrameCounter;
         private readonly Stopwatch _renderClock = new();
-
-        // Состояние воспроизведения (для паузы анимации).
-        private MediaPlayer? _mediaPlayer;
 
         public Antigravity()
         {
@@ -321,18 +317,66 @@ namespace VK_UI3.Visualization.Antigravity
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             _isUnloaded = false;
-            _mediaPlayer = VK_UI3.Services.MediaPlayerService.MediaPlayer;
             WatchBrush(Palette ?? Foreground);
             AttachCanvas();
             UpdateRenderState();
+
+            // Подписываемся на изменения настроек: контрол сам применяет свежий
+            // снимок, поэтому параметры меняются сразу в любом окне (полноэкранный
+            // плеер, нижняя панель и т. д.).
+            AntigravitySettingsStore.Changed -= OnSettingsStoreChanged;
+            AntigravitySettingsStore.Changed += OnSettingsStoreChanged;
+            ApplySettings(AntigravitySettingsStore.Read());
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             _isUnloaded = true;
+            AntigravitySettingsStore.Changed -= OnSettingsStoreChanged;
             StopRenderLoop();
             DetachCanvas();
             UnwatchBrush();
+        }
+
+        private void OnSettingsStoreChanged(object? sender, AntigravitySettingsSnapshot snapshot)
+        {
+            ApplySettings(snapshot);
+        }
+
+        /// <summary>
+        /// Применяет снимок настроек из <see cref="AntigravitySettingsStore"/>.
+        /// <see cref="LineMode"/> не трогаем: им управляет окно (режим линии зависит
+        /// от того, скрыт ли оверлей), а в нижней панели он задаётся разметкой.
+        /// </summary>
+        public void ApplySettings(AntigravitySettingsSnapshot snapshot)
+        {
+            if (snapshot is null) return;
+
+            Visibility = snapshot.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (!snapshot.Enabled) return;
+
+            AudioReactive = snapshot.AudioReactive;
+            IsInteractive = snapshot.Interactive;
+            ClickBurst = snapshot.ClickBurst;
+            AutoAnimate = snapshot.AutoAnimate;
+            ParticleCount = snapshot.ParticleCount;
+            Opacity = snapshot.Opacity;
+            ColorMode = snapshot.ColorMode;
+            ParticleShape = snapshot.Shape;
+            MagnetRadius = snapshot.MagnetRadius;
+            RingRadius = snapshot.RingRadius;
+            WaveSpeed = snapshot.WaveSpeed;
+            WaveAmplitude = snapshot.WaveAmplitude;
+            WaveCount = snapshot.WaveCount;
+            ParticleSize = snapshot.ParticleSize;
+            ColorSpeed = snapshot.ColorSpeed;
+            RotationSpeed = snapshot.RotationSpeed;
+            DepthFactor = snapshot.DepthFactor;
+            PulseSpeed = snapshot.PulseSpeed;
+            FieldStrength = snapshot.FieldStrength;
+            Ambient = snapshot.Ambient;
+            ParticleVariance = snapshot.Variance;
+            LerpSpeed = snapshot.LerpSpeed;
         }
 
         private void AttachCanvas()
@@ -362,10 +406,62 @@ namespace VK_UI3.Visualization.Antigravity
 
             canvas.CreateResources -= Canvas_CreateResources;
             canvas.Draw -= Canvas_Draw;
-            canvas.RemoveFromVisualTree();
-            _root?.Children.Remove(canvas);
 
-            DisposeResources();
+            // ВАЖНО: RemoveFromVisualTree() уничтожает CanvasDevice. Синхронный вызов
+            // прямо в Unloaded даёт гонку с отрисовкой текущего кадра — освобождение
+            // COM-объекта падает с AccessViolation в Microsoft.Graphics.Canvas.dll.
+            // Откладываем освобождение на следующий проход диспетчера (как в BetterLyric).
+            ReleaseCanvasDeferred(canvas);
+        }
+
+        /// <summary>
+        /// Освобождает <see cref="CanvasControl"/> на следующем проходе диспетчера,
+        /// когда текущий кадр отрисовки гарантированно завершён.
+        /// </summary>
+        private void ReleaseCanvasDeferred(CanvasControl canvasToRelease)
+        {
+            var dispatcher = DispatcherQueue;
+            if (dispatcher == null)
+            {
+                SafeReleaseCanvas(canvasToRelease);
+                return;
+            }
+
+            if (!dispatcher.TryEnqueue(() => SafeReleaseCanvas(canvasToRelease)))
+            {
+                // Диспетчер уже остановлен (закрытие окна) — пробуем синхронно.
+                SafeReleaseCanvas(canvasToRelease);
+            }
+        }
+
+        /// <summary>Снимает канвас с дерева, не роняя приложение, если device уже уничтожен.</summary>
+        private void SafeReleaseCanvas(CanvasControl canvasToRelease)
+        {
+            try
+            {
+                canvasToRelease.RemoveFromVisualTree();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Antigravity] RemoveFromVisualTree failed: {ex.Message}");
+            }
+
+            try
+            {
+                _root?.Children.Remove(canvasToRelease);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Antigravity] Remove from root failed: {ex.Message}");
+            }
+
+            // Если за время отложенного освобождения уже подключён новый канвас,
+            // его ресурсы (геометрии/стиль) трогать нельзя — их создаст/пересоздаст
+            // собственный CreateResources нового канваса.
+            if (_canvas is null)
+            {
+                DisposeResources();
+            }
         }
 
         private void DisposeResources()
@@ -376,12 +472,12 @@ namespace VK_UI3.Visualization.Antigravity
                 {
                     foreach (var face in _triangleFaces)
                     {
-                        face.Dispose();
+                        try { face.Dispose(); } catch { /* device уже потерян */ }
                     }
                     _triangleFaces = null;
                 }
 
-                _capStyle?.Dispose();
+                try { _capStyle?.Dispose(); } catch { /* device уже потерян */ }
                 _capStyle = null;
             }
         }
@@ -696,7 +792,7 @@ namespace VK_UI3.Visualization.Antigravity
                     float uu = 0.2f + u * span;
 
                     float bandIdx = u * (RealtimeAudioMeter.BandCount - 1);
-                    int b0 = (int)bandIdx;
+                    int b0 = Math.Clamp((int)bandIdx, 0, RealtimeAudioMeter.BandCount - 1);
                     int b1 = Math.Min(b0 + 1, RealtimeAudioMeter.BandCount - 1);
                     float bf = bandIdx - b0;
                     float level = _audioBands[b0] + (_audioBands[b1] - _audioBands[b0]) * bf;
@@ -714,9 +810,16 @@ namespace VK_UI3.Visualization.Antigravity
                 {
                     inside = true;
                     var angle = MathF.Atan2(rel.Y, rel.X) + _orbit;
-                    float band = s.AudioReactive
-                        ? _audioBands[(int)(((angle / MathF.Tau + 0.5f) % 1f) * (RealtimeAudioMeter.BandCount - 1))]
-                        : 0f;
+                    float band = 0f;
+                    if (s.AudioReactive)
+                    {
+                        float bandT = (angle / MathF.Tau + 0.5f) % 1f;
+                        if (bandT < 0f) bandT += 1f;
+                        int bandIndex = Math.Clamp(
+                            (int)(bandT * (RealtimeAudioMeter.BandCount - 1)),
+                            0, RealtimeAudioMeter.BandCount - 1);
+                        band = _audioBands[bandIndex];
+                    }
                     var wave = MathF.Sin(waveTime + angle * s.WaveCount) * (waveBase + band * s.Ring * 0.25f);
                     var r = s.Ring * ringScale + wave + p.RadiusOffset * fieldDeviation;
                     tgt = mouse + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * r;
@@ -841,6 +944,23 @@ namespace VK_UI3.Visualization.Antigravity
                             session.Transform = Matrix3x2.Identity;
                             break;
                         }
+                    default:
+                        {
+                            // Неизвестная форма (например, из устаревшей настройки) —
+                            // рисуем капсулу/круг, чтобы частицы не исчезали.
+                            if (capStyle is not null)
+                            {
+                                var dir = new Vector2(MathF.Cos(p.Rot), MathF.Sin(p.Rot));
+                                var len = radius * 1.6f + MathF.Min(p.Speed * 0.03f, radius * 6f);
+                                session.DrawLine(p.Pos - dir * (len * 0.5f), p.Pos + dir * (len * 0.5f),
+                                    Tint(baseColor, alpha), radius * 1.4f, capStyle);
+                            }
+                            else
+                            {
+                                session.FillCircle(p.Pos, radius, Tint(baseColor, alpha));
+                            }
+                            break;
+                        }
                 }
             }
         }
@@ -871,6 +991,9 @@ namespace VK_UI3.Visualization.Antigravity
                     lut = s.LutLinear;
                     break;
             }
+
+            if (lut.Length == 0)
+                return Microsoft.UI.Colors.White;
 
             return lut[(int)(Math.Clamp(t, 0f, 1f) * (LutSize - 1))];
         }

@@ -3,6 +3,7 @@
     x:Class="VK_UI3.Controllers.AudioPlayer"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:antigravity="using:VK_UI3.Visualization.Antigravity"
     xmlns:constrols="using:VK_UI3.Controls"
     xmlns:controls="using:VK_UI3.Views.ModalsPages"
     xmlns:visualization="using:VK_UI3.Visualization"
@@ -148,13 +149,16 @@
                 Grid.Column="2"
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Stretch">
-                <!--  Визуализация громкости (тестовая) — фоновый слой под кнопками  -->
-                <visualization:AudioVisualizer
-                    x:Name="AudioVisualizer"
-                    Height="34"
-                    Margin="24,0,24,0"
+                <!--  Antigravity: интерактивный фон из частиц — фоновый слой под кнопками  -->
+                <antigravity:Antigravity
+                    x:Name="AntigravityBackground"
                     HorizontalAlignment="Stretch"
-                    VerticalAlignment="Bottom"
+                    VerticalAlignment="Stretch"
+                    AudioReactive="True"
+                    AutoAnimate="True"
+                    ClickBurst="True"
+                    IsInteractive="True"
+                    LineMode="False"
                     Opacity="0.5" />
                 <StackPanel
                     Padding="0,0,0,0"

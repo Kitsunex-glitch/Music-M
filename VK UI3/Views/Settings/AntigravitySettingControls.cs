@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using VK_UI3.DB;
+using VK_UI3.Visualization.Antigravity;
 
 namespace VK_UI3.Views.Settings
 {
@@ -15,6 +16,7 @@ namespace VK_UI3.Views.Settings
     public abstract class AntigravityToggleSettingBase : CheckBox
     {
         private bool _isLoaded;
+        private bool _isLoading;
         private readonly string _key;
         private readonly bool _defaultOn;
 
@@ -36,21 +38,33 @@ namespace VK_UI3.Views.Settings
 
         private void OnLoadedInternal(object sender, RoutedEventArgs e)
         {
+            _isLoading = true;
             var setting = SettingsTable.GetSetting(_key);
             IsChecked = setting != null ? setting.settingValue.Equals("1") : _defaultOn;
+            _isLoading = false;
             _isLoaded = true;
         }
 
         private void OnCheckedInternal(object sender, RoutedEventArgs e)
         {
+            if (_isLoading) return;
             SettingsTable.SetSetting(_key, "1");
-            if (_isLoaded) OnValueChanged(true);
+            if (_isLoaded)
+            {
+                OnValueChanged(true);
+                AntigravitySettingsStore.NotifyChanged();
+            }
         }
 
         private void OnUncheckedInternal(object sender, RoutedEventArgs e)
         {
+            if (_isLoading) return;
             SettingsTable.SetSetting(_key, "0");
-            if (_isLoaded) OnValueChanged(false);
+            if (_isLoaded)
+            {
+                OnValueChanged(false);
+                AntigravitySettingsStore.NotifyChanged();
+            }
         }
 
         /// <summary>Вызывается при изменении значения (кроме начальной загрузки).</summary>
@@ -61,6 +75,7 @@ namespace VK_UI3.Views.Settings
     public abstract class AntigravitySliderSettingBase : Slider
     {
         private bool _isLoaded;
+        private bool _isLoading;
         private readonly string _key;
         private readonly int _default;
 
@@ -80,19 +95,22 @@ namespace VK_UI3.Views.Settings
 
         private void OnLoadedInternal(object sender, RoutedEventArgs e)
         {
+            _isLoading = true;
             var setting = SettingsTable.GetSetting(_key);
             Value = setting != null && int.TryParse(setting.settingValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
                 ? v
                 : _default;
+            _isLoading = false;
             _isLoaded = true;
         }
 
         private void OnValueChangedInternal(object sender, RangeBaseValueChangedEventArgs e)
         {
-            if (!_isLoaded) return;
+            if (_isLoading || !_isLoaded) return;
             int value = (int)Math.Round(e.NewValue);
             SettingsTable.SetSetting(_key, value.ToString(CultureInfo.InvariantCulture));
             OnValueChanged(value);
+            AntigravitySettingsStore.NotifyChanged();
         }
 
         /// <summary>Вызывается при изменении значения (кроме начальной загрузки).</summary>
@@ -103,6 +121,7 @@ namespace VK_UI3.Views.Settings
     public abstract class AntigravityComboSettingBase : ComboBox
     {
         private bool _isLoaded;
+        private bool _isLoading;
         private readonly string _key;
         private readonly int _default;
 
@@ -122,18 +141,21 @@ namespace VK_UI3.Views.Settings
 
         private void OnLoadedInternal(object sender, RoutedEventArgs e)
         {
+            _isLoading = true;
             var setting = SettingsTable.GetSetting(_key);
             SelectedIndex = setting != null && int.TryParse(setting.settingValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
                 ? Math.Clamp(v, 0, Items.Count - 1)
                 : _default;
+            _isLoading = false;
             _isLoaded = true;
         }
 
         private void OnSelectionChangedInternal(object sender, SelectionChangedEventArgs e)
         {
-            if (!_isLoaded) return;
+            if (_isLoading || !_isLoaded) return;
             SettingsTable.SetSetting(_key, SelectedIndex.ToString(CultureInfo.InvariantCulture));
             OnValueChanged(SelectedIndex);
+            AntigravitySettingsStore.NotifyChanged();
         }
 
         /// <summary>Вызывается при изменении значения (кроме начальной загрузки).</summary>
@@ -201,6 +223,120 @@ namespace VK_UI3.Views.Settings
         public AntigravityShapeSetting() : base("antigravityShape", 0,
             new[] { "Капсула", "Сфера", "Куб", "Тетраэдр" },
             "Форма частиц Antigravity")
+        { }
+    }
+
+    public sealed class AntigravityClickBurstSetting : AntigravityToggleSettingBase
+    {
+        public AntigravityClickBurstSetting() : base("antigravityClickBurst", true,
+            "Взрыв частиц по клику",
+            "При клике по фону частицы разлетаются от курсора")
+        { }
+    }
+
+    public sealed class AntigravityAutoAnimateSetting : AntigravityToggleSettingBase
+    {
+        public AntigravityAutoAnimateSetting() : base("antigravityAutoAnimate", true,
+            "Автоанимация без курсора",
+            "Когда курсор не двигается, «магнит» частиц плавно перемещается сам")
+        { }
+    }
+
+    public sealed class AntigravityMagnetRadiusSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityMagnetRadiusSetting() : base("antigravityMagnetRadius", 170, 50, 400, 10,
+            "Радиус притяжения частиц к курсору (в пикселях)")
+        { }
+    }
+
+    public sealed class AntigravityRingRadiusSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityRingRadiusSetting() : base("antigravityRingRadius", 120, 20, 300, 10,
+            "Радиус кольца, в которое выстраиваются частицы вокруг курсора")
+        { }
+    }
+
+    public sealed class AntigravityWaveSpeedSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityWaveSpeedSetting() : base("antigravityWaveSpeed", 40, 0, 200, 5,
+            "Скорость волны по кольцу частиц (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityWaveAmplitudeSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityWaveAmplitudeSetting() : base("antigravityWaveAmplitude", 100, 0, 300, 10,
+            "Амплитуда волны по кольцу частиц (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityWaveCountSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityWaveCountSetting() : base("antigravityWaveCount", 3, 1, 10, 1,
+            "Число волн по кольцу частиц")
+        { }
+    }
+
+    public sealed class AntigravityParticleSizeSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityParticleSizeSetting() : base("antigravityParticleSize", 90, 20, 300, 5,
+            "Размер частиц Antigravity (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityColorSpeedSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityColorSpeedSetting() : base("antigravityColorSpeed", 5, 0, 100, 1,
+            "Скорость смены цвета частиц (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityRotationSpeedSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityRotationSpeedSetting() : base("antigravityRotationSpeed", 0, -100, 100, 5,
+            "Скорость вращения кольца частиц (в процентах, может быть отрицательной)")
+        { }
+    }
+
+    public sealed class AntigravityDepthFactorSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityDepthFactorSetting() : base("antigravityDepthFactor", 100, 0, 200, 10,
+            "Глубина сцены: разброс размера и яркости частиц (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityPulseSpeedSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityPulseSpeedSetting() : base("antigravityPulseSpeed", 300, 0, 1000, 10,
+            "Скорость пульсации частиц (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityFieldStrengthSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityFieldStrengthSetting() : base("antigravityFieldStrength", 10, 1, 50, 1,
+            "Сила поля: насколько частицы разбросаны по кольцу")
+        { }
+    }
+
+    public sealed class AntigravityAmbientSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityAmbientSetting() : base("antigravityAmbient", 25, 0, 100, 5,
+            "Базовая яркость частиц вне «магнита» (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityVarianceSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityVarianceSetting() : base("antigravityVariance", 100, 0, 100, 5,
+            "Разброс пульсации частиц (в процентах)")
+        { }
+    }
+
+    public sealed class AntigravityLerpSpeedSetting : AntigravitySliderSettingBase
+    {
+        public AntigravityLerpSpeedSetting() : base("antigravityLerpSpeed", 5, 1, 100, 1,
+            "Скорость отклика частиц на движение курсора (в процентах)")
         { }
     }
 }

@@ -32,7 +32,8 @@
     <Style x:Key="DefaultAntigravityStyle" TargetType="local:Antigravity">
         <Setter Property="IsTabStop" Value="False" />
         <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
-        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+        <!--  Фон прозрачный: контрол — фоновый слой поверх градиента окна  -->
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Palette" Value="{ThemeResource AntigravityPaletteBrush}" />
         <Setter Property="Template">
             <Setter.Value>
