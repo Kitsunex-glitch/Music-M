@@ -1064,6 +1064,19 @@ namespace VK_UI3.Views
                 IsForceNewTab());
         }
 
+        /// <summary>Открывает создатель эдитов для указанного трека.</summary>
+        public static void OpenEditCreator(VkNet.Model.Attachments.Audio track)
+        {
+            if (track == null)
+                return;
+
+            CloseNowPlayingPanel();
+
+            OpenInTab(
+                TabContentFactory.EditCreator(track),
+                IsForceNewTab());
+        }
+
         /// <summary>
         /// Открывает мини-приложение VK (vk.ru/appXXXX) в WebView2 с мостом VkBridge.
         /// </summary>

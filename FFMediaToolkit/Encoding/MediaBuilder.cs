@@ -5,6 +5,7 @@
     using FFMediaToolkit.Common;
     using FFMediaToolkit.Encoding.Internal;
     using FFMediaToolkit.Helpers;
+    using FFmpeg.AutoGen;
 
     /// <summary>
     /// Represents a multimedia file creator.
@@ -69,11 +70,16 @@
         /// </summary>
         /// <param name="settings">The video stream settings.</param>
         /// <returns>This <see cref="MediaBuilder"/> object.</returns>
-        public MediaBuilder WithVideo(VideoEncoderSettings settings)
+        public unsafe MediaBuilder WithVideo(VideoEncoderSettings settings)
         {
             if (FFmpegLoader.IsFFmpegGplLicensed == false && (settings.Codec == VideoCodec.H264 || settings.Codec == VideoCodec.H265))
             {
-                throw new NotSupportedException("The LGPL-licensed FFmpeg build does not contain libx264 and libx265 codecs.");
+                // В LGPL-сборке может не быть libx264/libx265, но может быть другой энкодер
+                // (например, h264_mf через Media Foundation). Проверяем фактическое наличие.
+                if (ffmpeg.avcodec_find_encoder((AVCodecID)settings.Codec) == null)
+                {
+                    throw new NotSupportedException("The LGPL-licensed FFmpeg build does not contain libx264 and libx265 codecs.");
+                }
             }
 
             container.AddVideoStream(settings);

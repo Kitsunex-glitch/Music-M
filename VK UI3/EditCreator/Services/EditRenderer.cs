@@ -1,0 +1,519 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using FFMediaToolkit;
+using FFMediaToolkit.Audio;
+using FFMediaToolkit.Decoding;
+using FFMediaToolkit.Encoding;
+using FFMediaToolkit.Graphics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.UI;
+using VK_UI3.EditCreator.Models;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace VK_UI3.EditCreator.Services
+{
+    /// <summary>Прогресс рендера эдита.</summary>
+    public sealed class RenderProgress
+    {
+        public string Stage { get; init; } = string.Empty;
+
+        /// <summary>Общий прогресс 0..1.</summary>
+        public double Fraction { get; init; }
+    }
+
+    /// <summary>
+    /// Рендерит эдит: декодирует аудио, рисует кадры (обложка/видео/текст) через Win2D
+    /// и кодирует результат в MP4 через FFMediaToolkit.
+    /// </summary>
+    public sealed class EditRenderer
+    {
+        public async Task<string> RenderAsync(
+            EditProject project,
+            EditPlan plan,
+            string outputPath,
+            IProgress<RenderProgress> progress,
+            CancellationToken token,
+            AudioSegment predecoded = null)
+        {
+            if (project == null) throw new ArgumentNullException(nameof(project));
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("Не задан путь вывода.", nameof(outputPath));
+
+            outputPath = Path.GetFullPath(outputPath);
+            var dir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            // 1. Декодируем аудиофрагмент и строим огибающую (если не передано готовое).
+            AudioSegment segment = predecoded;
+            if (segment == null)
+            {
+                progress?.Report(new RenderProgress { Stage = "Декодирование аудио…", Fraction = 0.02 });
+                var audioProgress = new Progress<double>(p =>
+                    progress?.Report(new RenderProgress { Stage = "Декодирование аудио…", Fraction = 0.02 + p * 0.13 }));
+
+                segment = await AudioSegmentDecoder.DecodeAsync(
+                    project.AudioUrl,
+                    project.StartSeconds,
+                    project.EndSeconds,
+                    audioProgress,
+                    token).ConfigureAwait(false);
+            }
+
+            token.ThrowIfCancellationRequested();
+
+            // 2. Готовим энкодер.
+            FFmpegLoader.LoadFFmpeg();
+
+            var format = project.Format ?? StoryFormat.Story9x16;
+
+            // H.264 (avc1) понимают все плееры, включая системный проигрыватель Windows.
+            // MPEG-4 Part 2 (mp4v) многие плееры не воспроизводят, поэтому используем H.264,
+            // если в сборке FFmpeg есть хоть какой-нибудь H.264-энкодер (libx264, h264_mf и т.п.).
+            var videoCodec = IsEncoderAvailable(FFmpeg.AutoGen.AVCodecID.AV_CODEC_ID_H264)
+                ? VideoCodec.H264
+                : VideoCodec.MPEG4;
+
+            var videoSettings = new VideoEncoderSettings(format.Width, format.Height, format.Fps, videoCodec)
+            {
+                Bitrate = 8_000_000,
+                KeyframeRate = Math.Max(1, format.Fps * 2)
+            };
+
+            if (videoCodec == VideoCodec.H264)
+            {
+                videoSettings.CRF = 20;
+                videoSettings.EncoderPreset = EncoderPreset.Fast;
+            }
+
+            // ВАЖНО: AAC-энкодер принимает кадры строго по 1024 сэмпла
+            // (avcodec_send_frame вернёт EINVAL при несовпадении nb_samples и frame_size).
+            var audioSettings = new AudioEncoderSettings(segment.SampleRate, segment.Channels, AudioCodec.AAC)
+            {
+                Bitrate = 192_000,
+                SamplesPerFrame = 1024,
+                SampleFormat = SampleFormat.SingleP
+            };
+
+            using var output = MediaBuilder
+                .CreateContainer(outputPath, ContainerFormat.MP4)
+                .WithVideo(videoSettings)
+                .WithAudio(audioSettings)
+                .Create();
+
+            // 3. Рисуем кадры.
+            var device = CanvasDevice.GetSharedDevice();
+            using var renderTarget = new CanvasRenderTarget(device, format.Width, format.Height, 96);
+
+            CanvasBitmap coverBitmap = await LoadCoverAsync(device, project).ConfigureAwait(false);
+
+            var lyricsRenderer = CreateLyricsRenderer(project, format);
+
+            var clipStreams = new Dictionary<string, MediaFile>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                int totalFrames = Math.Max(1, (int)Math.Ceiling(plan.DurationSeconds * format.Fps));
+                var envelope = segment.Envelope;
+
+                int channels = Math.Max(1, segment.Channels);
+                int totalAudioSamples = segment.InterleavedStereo.Length / channels;
+                int maxAudioSamples = (int)Math.Min(
+                    totalAudioSamples,
+                    (long)Math.Round(totalFrames / (double)format.Fps * segment.SampleRate));
+
+                var audioWriter = new AudioWriter(output, segment, audioSettings.SamplesPerFrame);
+
+                for (int f = 0; f < totalFrames; f++)
+                {
+                    token.ThrowIfCancellationRequested();
+
+                    RenderFrame(
+                        renderTarget,
+                        device,
+                        output,
+                        project,
+                        plan,
+                        format,
+                        coverBitmap,
+                        lyricsRenderer,
+                        clipStreams,
+                        envelope,
+                        f);
+
+                    // Пишем аудио синхронно с видео, чтобы пакеты шли вперемешку
+                    // (иначе муксер буферизует весь звук до конца видео).
+                    int targetSample = (int)Math.Min(
+                        maxAudioSamples,
+                        (long)((f + 1) * (long)segment.SampleRate / format.Fps));
+
+                    audioWriter.WriteUntil(targetSample);
+
+                    if (f % 5 == 0)
+                    {
+                        double p = 0.15 + 0.75 * (f / (double)totalFrames);
+                        progress?.Report(new RenderProgress { Stage = "Рендер кадров…", Fraction = p });
+                    }
+                }
+
+                // Дописываем остаток аудио (если он есть).
+                audioWriter.WriteUntil(maxAudioSamples);
+                audioWriter.Flush();
+            }
+            finally
+            {
+                foreach (var kv in clipStreams)
+                {
+                    try { kv.Value?.Dispose(); } catch { /* ignore */ }
+                }
+
+                coverBitmap?.Dispose();
+            }
+
+            progress?.Report(new RenderProgress { Stage = "Готово", Fraction = 1.0 });
+            return outputPath;
+        }
+
+        private static void RenderFrame(
+            CanvasRenderTarget renderTarget,
+            CanvasDevice device,
+            MediaOutput output,
+            EditProject project,
+            EditPlan plan,
+            StoryFormat format,
+            CanvasBitmap coverBitmap,
+            LyricsFrameRenderer lyricsRenderer,
+            Dictionary<string, MediaFile> clipStreams,
+            AudioEnvelope envelope,
+            int frameIndex)
+        {
+            double t = frameIndex / (double)format.Fps;
+            var scene = plan.SceneAt(t);
+            float energy = envelope?.EnergyAt(t) ?? 0f;
+
+            using (var ds = renderTarget.CreateDrawingSession())
+            {
+                ds.Clear(Colors.Black);
+
+                bool drewVideo = false;
+
+                if (scene != null && scene.Type == EditSceneType.Video && !string.IsNullOrEmpty(scene.VideoPath))
+                {
+                    drewVideo = TryDrawVideoFrame(
+                        ds, device, clipStreams, scene, t, format.Width, format.Height, energy);
+                }
+
+                if (!drewVideo)
+                {
+                    DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, energy, blur: scene?.Type == EditSceneType.Lyrics);
+                }
+
+                if (lyricsRenderer != null && scene != null &&
+                    (scene.Type == EditSceneType.Lyrics || scene.Type == EditSceneType.Cover))
+                {
+                    lyricsRenderer.Draw(ds, (project.StartSeconds + t) * 1000.0, format.Width, format.Height, energy);
+                }
+
+                // Лёгкая виньетка/пульсация от амплитуды.
+                DrawEnergyVignette(ds, format.Width, format.Height, energy);
+            }
+
+            var pixels = renderTarget.GetPixelBytes();
+            var imageData = ImageData.FromArray(pixels, ImagePixelFormat.Bgra32, format.Width, format.Height);
+            output.Video.AddFrame(imageData, TimeSpan.FromSeconds(t));
+        }
+
+        private static LyricsFrameRenderer CreateLyricsRenderer(EditProject project, StoryFormat format)
+        {
+            if (project.Lyrics?.LyricsLines == null || project.Lyrics.LyricsLines.Count == 0)
+                return null;
+
+            // Размер шрифта масштабируем от ширины кадра.
+            float baseFont = Math.Max(28f, format.Width * 0.062f);
+
+            return new LyricsFrameRenderer(
+                project.Lyrics,
+                playedColor: Color.FromArgb(255, 255, 255, 255),
+                unplayedColor: Color.FromArgb(210, 255, 255, 255),
+                strokeColor: Color.FromArgb(200, 0, 0, 0),
+                glowColor: Color.FromArgb(255, 120, 200, 255),
+                fontFamily: "Segoe UI",
+                baseFontSize: baseFont);
+        }
+
+        private static async Task<CanvasBitmap> LoadCoverAsync(CanvasDevice device, EditProject project)
+        {
+            try
+            {
+                if (project.CoverBytes != null && project.CoverBytes.Length > 0)
+                {
+                    using var ms = new MemoryStream(project.CoverBytes);
+                    using var ras = ms.AsRandomAccessStream();
+                    return await CanvasBitmap.LoadAsync(device, ras).AsTask().ConfigureAwait(false);
+                }
+
+                if (!string.IsNullOrWhiteSpace(project.CoverPath) && File.Exists(project.CoverPath))
+                {
+                    return await CanvasBitmap.LoadAsync(device, project.CoverPath).AsTask().ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // обложка недоступна — рисуем градиент
+            }
+
+            return null;
+        }
+
+        private static void DrawCoverBackground(
+            CanvasDrawingSession ds,
+            CanvasBitmap cover,
+            float width,
+            float height,
+            double t,
+            float energy,
+            bool blur)
+        {
+            if (cover == null)
+            {
+                DrawFallbackGradient(ds, width, height, t);
+                return;
+            }
+
+            float zoom = 1.06f + 0.06f * Math.Clamp(energy, 0f, 1f) + 0.02f * (float)Math.Sin(t * 0.7);
+            float panX = (float)Math.Sin(t * 0.25) * width * 0.015f;
+            float panY = (float)Math.Cos(t * 0.21) * height * 0.015f;
+
+            if (blur)
+            {
+                using var blurEffect = new GaussianBlurEffect
+                {
+                    Source = cover,
+                    BlurAmount = 28f,
+                    BorderMode = EffectBorderMode.Hard
+                };
+                DrawBitmapFill(ds, blurEffect, width, height, zoom, panX, panY);
+                ds.FillRectangle(new Rect(0, 0, width, height), Color.FromArgb(120, 0, 0, 0));
+            }
+            else
+            {
+                DrawBitmapFill(ds, cover, width, height, zoom, panX, panY);
+            }
+        }
+
+        private static void DrawFallbackGradient(CanvasDrawingSession ds, float width, float height, double t)
+        {
+            float hue = (float)((t * 12.0) % 360.0);
+            var c1 = ColorFromHsv(hue, 0.55f, 0.35f);
+            var c2 = ColorFromHsv((hue + 60f) % 360f, 0.65f, 0.15f);
+
+            using var brush = new Microsoft.Graphics.Canvas.Brushes.CanvasLinearGradientBrush(ds, c1, c2);
+
+            ds.FillRectangle(new Rect(0, 0, width, height), brush);
+        }
+
+        private static Color ColorFromHsv(float h, float s, float v)
+        {
+            float c = v * s;
+            float x = c * (1 - Math.Abs((h / 60f) % 2 - 1));
+            float m = v - c;
+            float r, g, b;
+
+            if (h < 60) { r = c; g = x; b = 0; }
+            else if (h < 120) { r = x; g = c; b = 0; }
+            else if (h < 180) { r = 0; g = c; b = x; }
+            else if (h < 240) { r = 0; g = x; b = c; }
+            else if (h < 300) { r = x; g = 0; b = c; }
+            else { r = c; g = 0; b = x; }
+
+            return Color.FromArgb(255,
+                (byte)Math.Clamp((r + m) * 255f, 0, 255),
+                (byte)Math.Clamp((g + m) * 255f, 0, 255),
+                (byte)Math.Clamp((b + m) * 255f, 0, 255));
+        }
+
+        private static void DrawBitmapFill(
+            CanvasDrawingSession ds,
+            ICanvasImage image,
+            float targetW,
+            float targetH,
+            float zoom,
+            float panX,
+            float panY)
+        {
+            var bounds = image.GetBounds(ds);
+            float srcW = (float)bounds.Width;
+            float srcH = (float)bounds.Height;
+            if (srcW <= 0 || srcH <= 0)
+                return;
+
+            float scale = Math.Max(targetW / srcW, targetH / srcH) * zoom;
+            float drawW = srcW * scale;
+            float drawH = srcH * scale;
+            float x = (targetW - drawW) / 2f + panX;
+            float y = (targetH - drawH) / 2f + panY;
+
+            ds.DrawImage(image, new Rect(x, y, drawW, drawH), new Rect(0, 0, srcW, srcH));
+        }
+
+        private static bool TryDrawVideoFrame(
+            CanvasDrawingSession ds,
+            CanvasDevice device,
+            Dictionary<string, MediaFile> clipStreams,
+            EditScene scene,
+            double t,
+            float width,
+            float height,
+            float energy)
+        {
+            try
+            {
+                if (!clipStreams.TryGetValue(scene.VideoPath, out var file))
+                {
+                    if (!File.Exists(scene.VideoPath))
+                        return false;
+
+                    file = MediaFile.Open(scene.VideoPath, new MediaOptions
+                    {
+                        StreamsToLoad = MediaMode.Video,
+                        VideoPixelFormat = ImagePixelFormat.Bgra32
+                    });
+                    clipStreams[scene.VideoPath] = file;
+                }
+
+                var stream = file.Video;
+                if (stream == null)
+                    return false;
+
+                double local = t - scene.StartSeconds;
+                double srcTime = scene.VideoSourceStartSeconds + Math.Max(0, local);
+
+                if (!stream.TryGetFrame(TimeSpan.FromSeconds(srcTime), out var frameData))
+                    return false;
+
+                var bytes = frameData.Data.ToArray();
+                using var bitmap = CanvasBitmap.CreateFromBytes(
+                    device,
+                    bytes,
+                    frameData.ImageSize.Width,
+                    frameData.ImageSize.Height,
+                    Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+
+                float zoom = 1.04f + 0.04f * Math.Clamp(energy, 0f, 1f);
+                DrawBitmapFill(ds, bitmap, width, height, zoom, 0, 0);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void DrawEnergyVignette(CanvasDrawingSession ds, float width, float height, float energy)
+        {
+            float e = Math.Clamp(energy, 0f, 1f);
+            if (e <= 0.01f)
+                return;
+
+            // Мягкая пульсирующая рамка по краям.
+            byte alpha = (byte)(e * 60f);
+            var color = Color.FromArgb(alpha, 0, 0, 0);
+            float border = Math.Max(8f, width * 0.02f);
+            ds.FillRectangle(new Rect(0, 0, width, border), color);
+            ds.FillRectangle(new Rect(0, height - border, width, border), color);
+            ds.FillRectangle(new Rect(0, 0, border, height), color);
+            ds.FillRectangle(new Rect(width - border, 0, border, height), color);
+        }
+
+        private static unsafe bool IsEncoderAvailable(FFmpeg.AutoGen.AVCodecID codecId)
+        {
+            return FFmpeg.AutoGen.ffmpeg.avcodec_find_encoder(codecId) != null;
+        }
+
+        /// <summary>
+        /// Пишет аудио-кадры фиксированного размера (AAC требует ровно <c>frame_size</c> сэмплов).
+        /// Неполные кадры накапливаются в буфере и дополняются нулями только в самом конце,
+        /// иначе в середине трека появляются «дырки» из тишины и звук растягивается.
+        /// </summary>
+        private sealed class AudioWriter
+        {
+            private readonly MediaOutput output;
+            private readonly AudioSegment segment;
+            private readonly int channels;
+            private readonly int samplesPerFrame;
+            private readonly float[] pending;
+            private int pendingCount;
+            private int audioPos;
+            private long audioPts;
+
+            public AudioWriter(MediaOutput output, AudioSegment segment, int samplesPerFrame)
+            {
+                this.output = output;
+                this.segment = segment;
+                this.channels = Math.Max(1, segment.Channels);
+                this.samplesPerFrame = Math.Max(1, samplesPerFrame);
+                pending = new float[this.samplesPerFrame * this.channels];
+            }
+
+            public void WriteUntil(int targetSample)
+            {
+                if (output.Audio == null || segment.InterleavedStereo.Length == 0)
+                    return;
+
+                int totalSamples = segment.InterleavedStereo.Length / channels;
+                targetSample = Math.Min(targetSample, totalSamples);
+
+                while (audioPos < targetSample)
+                {
+                    int space = samplesPerFrame - pendingCount;
+                    int take = Math.Min(space, targetSample - audioPos);
+
+                    Array.Copy(
+                        segment.InterleavedStereo,
+                        audioPos * channels,
+                        pending,
+                        pendingCount * channels,
+                        take * channels);
+
+                    pendingCount += take;
+                    audioPos += take;
+
+                    if (pendingCount == samplesPerFrame)
+                        EmitFrame();
+                }
+            }
+
+            public void Flush()
+            {
+                if (output.Audio == null || segment.InterleavedStereo.Length == 0)
+                    return;
+
+                if (pendingCount > 0)
+                {
+                    Array.Clear(pending, pendingCount * channels, (samplesPerFrame - pendingCount) * channels);
+                    pendingCount = samplesPerFrame;
+                    EmitFrame();
+                }
+            }
+
+            private void EmitFrame()
+            {
+                var channelData = new float[channels][];
+                for (int c = 0; c < channels; c++)
+                {
+                    var arr = new float[samplesPerFrame];
+                    for (int s = 0; s < samplesPerFrame; s++)
+                        arr[s] = pending[s * channels + c];
+                    channelData[c] = arr;
+                }
+
+                output.Audio.AddFrame(channelData, audioPts++);
+                pendingCount = 0;
+            }
+        }
+    }
+}

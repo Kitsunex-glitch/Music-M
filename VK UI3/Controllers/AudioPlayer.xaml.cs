@@ -383,6 +383,15 @@ namespace VK_UI3.Controllers
             MainView.mainView.ToggleLyricsPanel();
         }
 
+        private void openEditCreatorBTN_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            var track = VK_UI3.Services.MediaPlayerService.PlayingTrack?.audio;
+            if (track == null)
+                return;
+
+            MainView.OpenEditCreator(track);
+        }
+
         private void OpenEqalizer_Tapped(object sender, TappedRoutedEventArgs e)
         {
             // Open equalizer dialog

@@ -174,6 +174,27 @@ namespace VK_UI3.Views.Tabs
                 });
         }
 
+        /// <summary>Создатель эдитов для трека.</summary>
+        public static TabContent EditCreator(VkNet.Model.Attachments.Audio track)
+        {
+            var key = track != null
+                ? new TabKey(SectionType.None, $"edit-creator:{track.OwnerId}_{track.Id}")
+                : new TabKey(SectionType.None, "edit-creator:" + Guid.NewGuid());
+
+            return new TabContent(
+                key,
+                "Создатель эдитов",
+                "\uE714",
+                tab =>
+                {
+                    tab.NavigationParameter = track;
+                    tab.ContentFrame.Navigate(
+                        typeof(VK_UI3.EditCreator.Views.EditCreatorPage),
+                        track,
+                        new DrillInNavigationTransitionInfo());
+                });
+        }
+
         #endregion
 
         #region Headers / glyphs

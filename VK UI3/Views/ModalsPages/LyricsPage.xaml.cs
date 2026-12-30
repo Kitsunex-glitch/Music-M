@@ -98,6 +98,17 @@ namespace VK_UI3.Views.ModalsPages
         private readonly List<string> _plainTexts = new();
         private LyricData _lyricsData;
 
+        /// <summary>
+        /// Последний загруженный текст (для переиспользования в создателе эдитов).
+        /// </summary>
+        public LyricData CurrentLyricsData => _lyricsData;
+
+        /// <summary>
+        /// Позволяет загрузить текст для трека, отличного от текущего проигрываемого
+        /// (используется создателем эдитов).
+        /// </summary>
+        public VkNet.Model.Attachments.Audio TrackOverride { get; set; }
+
         public static event EventHandler timerTickCangeCheck;
 
         public bool IsLoading
@@ -177,7 +188,7 @@ namespace VK_UI3.Views.ModalsPages
         public ObservableRangeCollection<object> Texts { get; } = new();
 
         public VkNet.Model.Attachments.Audio Track =>
-            VK_UI3.Services.MediaPlayerService.PlayingTrack?.audio;
+            TrackOverride ?? VK_UI3.Services.MediaPlayerService.PlayingTrack?.audio;
 
         public LyricsPage()
         {

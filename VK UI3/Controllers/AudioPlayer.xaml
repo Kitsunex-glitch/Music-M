@@ -369,6 +369,22 @@
                 </Button>
 
                 <Button
+                    x:Name="openEditCreatorBTN"
+                    Grid.Column="0"
+                    Width="30"
+                    Height="30"
+                    Margin="8,0,0,0"
+                    Padding="0"
+                    AutomationProperties.Name="Создать эдит"
+                    Background="Transparent"
+                    Tapped="openEditCreatorBTN_Tapped">
+                    <FontIcon Glyph="&#xE714;" />
+                    <ToolTipService.ToolTip>
+                        <ToolTip Content="Создать эдит (сторис) для трека" />
+                    </ToolTipService.ToolTip>
+                </Button>
+
+                <Button
                     x:Name="OpenEqalizer"
                     Grid.Column="0"
                     Width="30"

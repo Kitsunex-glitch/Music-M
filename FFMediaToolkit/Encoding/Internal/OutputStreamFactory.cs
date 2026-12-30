@@ -67,17 +67,19 @@
                 dict["preset"] = config.EncoderPreset.GetDescription();
             }
 
+            // Флаг GLOBAL_HEADER должен быть выставлен ДО avcodec_open2, иначе энкодер
+            // (например, h264_mf) не сгенерирует extradata (SPS/PPS) и видео не декодируется.
+            if ((container.Pointer->oformat->flags & ffmpeg.AVFMT_GLOBALHEADER) != 0)
+            {
+                codecContext->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER;
+            }
+
             var ptr = dict.Pointer;
             ffmpeg.avcodec_open2(codecContext, codec, &ptr).ThrowIfError("Failed to open video encoder.");
 
             dict.Update(ptr);
 
             ffmpeg.avcodec_parameters_from_context(stream->codecpar, codecContext).ThrowIfError("Cannot copy encoder parameters to output stream");
-
-            if ((container.Pointer->oformat->flags & ffmpeg.AVFMT_GLOBALHEADER) != 0)
-            {
-                codecContext->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER;
-            }
 
             return new OutputStream<VideoFrame>(stream, codecContext, container);
         }
@@ -124,6 +126,12 @@
             codecContext->time_base = config.TimeBase;
 
             var dict = new FFDictionary(config.CodecOptions);
+
+            if ((container.Pointer->oformat->flags & ffmpeg.AVFMT_GLOBALHEADER) != 0)
+            {
+                codecContext->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER;
+            }
+
             var ptr = dict.Pointer;
 
             ffmpeg.avcodec_open2(codecContext, codec, &ptr).ThrowIfError("Failed to open audio encoder.");
@@ -131,11 +139,6 @@
             dict.Update(ptr);
 
             ffmpeg.avcodec_parameters_from_context(stream->codecpar, codecContext).ThrowIfError("Cannot copy encoder parameters to output stream");
-
-            if ((container.Pointer->oformat->flags & ffmpeg.AVFMT_GLOBALHEADER) != 0)
-            {
-                codecContext->flags |= ffmpeg.AV_CODEC_FLAG_GLOBAL_HEADER;
-            }
 
             return new OutputStream<AudioFrame>(stream, codecContext, container);
         }
