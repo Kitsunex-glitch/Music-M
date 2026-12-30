@@ -209,7 +209,9 @@ namespace VK_UI3.EditCreator.Services
 
                 if (!drewVideo)
                 {
-                    DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, energy, blur: scene?.Type == EditSceneType.Lyrics);
+                    // Без размытия: раньше для сцен с текстом рисовалась размытая обложка,
+                    // из-за чего поверх картинки появлялось «замыливание».
+                    DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, energy, blur: false);
                 }
 
                 if (lyricsRenderer != null && scene != null &&
@@ -235,13 +237,15 @@ namespace VK_UI3.EditCreator.Services
             // Размер шрифта масштабируем от ширины кадра.
             float baseFont = Math.Max(28f, format.Width * 0.062f);
 
+            // Стиль как в BetterLyric (LyricsPage.xaml): белый SemiBold Arial,
+            // проигранная часть 100%, непроигранная 35%, белое свечение, без обводки.
             return new LyricsFrameRenderer(
                 project.Lyrics,
                 playedColor: Color.FromArgb(255, 255, 255, 255),
-                unplayedColor: Color.FromArgb(210, 255, 255, 255),
-                strokeColor: Color.FromArgb(200, 0, 0, 0),
-                glowColor: Color.FromArgb(255, 120, 200, 255),
-                fontFamily: "Segoe UI",
+                unplayedColor: Color.FromArgb(255, 255, 255, 255),
+                strokeColor: Color.FromArgb(0, 0, 0, 0),
+                glowColor: Color.FromArgb(255, 255, 255, 255),
+                fontFamily: "Arial",
                 baseFontSize: baseFont);
         }
 

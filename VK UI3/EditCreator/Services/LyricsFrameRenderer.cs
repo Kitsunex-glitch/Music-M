@@ -10,16 +10,15 @@ using Windows.UI;
 namespace VK_UI3.EditCreator.Services
 {
     /// <summary>
-    /// Рисует текущую строку текста трека (с караоке-прогрессом) на кадре эдита.
-    /// Использует те же данные <see cref="LyricData"/>, что и красивый просмотр текста,
-    /// и повторяет его визуальный стиль (заливка, обводка, свечение, подсветка).
+    /// Рисует текущую строку текста трека на кадре эдита в стиле <see cref="BetterLyric"/>:
+    /// белый SemiBold-текст (Arial), проигранная часть — 100%, непроигранная — 35%,
+    /// белое свечение, без обводки, неактивные строки размыты.
     /// </summary>
     public sealed class LyricsFrameRenderer
     {
         private readonly LyricData _data;
         private readonly Color _playedColor;
         private readonly Color _unplayedColor;
-        private readonly Color _strokeColor;
         private readonly Color _glowColor;
         private readonly string _fontFamily;
         private readonly float _baseFontSize;
@@ -30,15 +29,14 @@ namespace VK_UI3.EditCreator.Services
             Color unplayedColor,
             Color strokeColor,
             Color glowColor,
-            string fontFamily = "Segoe UI",
+            string fontFamily = "Arial",
             float baseFontSize = 64f)
         {
             _data = data;
             _playedColor = playedColor;
             _unplayedColor = unplayedColor;
-            _strokeColor = strokeColor;
             _glowColor = glowColor;
-            _fontFamily = string.IsNullOrWhiteSpace(fontFamily) ? "Segoe UI" : fontFamily;
+            _fontFamily = string.IsNullOrWhiteSpace(fontFamily) ? "Arial" : fontFamily;
             _baseFontSize = baseFontSize;
         }
 
@@ -59,32 +57,27 @@ namespace VK_UI3.EditCreator.Services
             if (string.IsNullOrWhiteSpace(line.PrimaryText))
                 return;
 
-            float progress = ComputeProgress(line, absoluteTimeMs);
-
-            // Затемняющая подложка в нижней части кадра для читаемости.
-            DrawReadabilityGradient(ds, canvasWidth, canvasHeight);
-
-            float centerY = canvasHeight * 0.62f;
+            float centerY = canvasHeight * 0.55f;
             float maxWidth = canvasWidth * 0.88f;
 
-            DrawLine(ds, line.PrimaryText, progress, canvasWidth, centerY, maxWidth, energy, isCurrent: true);
+            DrawLine(ds, line, absoluteTimeMs, canvasWidth, centerY, maxWidth, energy, isCurrent: true);
 
-            // Следующая строка — приглушённо, для контекста.
+            // Следующая строка — размытая и приглушённая, как в BetterLyric.
             if (index + 1 < lines.Count)
             {
                 var next = lines[index + 1];
                 if (!string.IsNullOrWhiteSpace(next.PrimaryText))
                 {
                     float nextY = centerY + _baseFontSize * 1.9f;
-                    DrawLine(ds, next.PrimaryText, 0f, canvasWidth, nextY, maxWidth, energy, isCurrent: false);
+                    DrawLine(ds, next, absoluteTimeMs, canvasWidth, nextY, maxWidth, energy, isCurrent: false);
                 }
             }
         }
 
         private void DrawLine(
             CanvasDrawingSession ds,
-            string text,
-            float progress,
+            LyricLine line,
+            double timeMs,
             float canvasWidth,
             float centerY,
             float maxWidth,
@@ -93,7 +86,7 @@ namespace VK_UI3.EditCreator.Services
         {
             float fontSize = _baseFontSize;
             CanvasTextFormat format = CreateFormat(fontSize);
-            CanvasTextLayout layout = new CanvasTextLayout(ds, text, format, maxWidth, fontSize * 2.2f);
+            CanvasTextLayout layout = new CanvasTextLayout(ds, line.PrimaryText, format, maxWidth, fontSize * 2.2f);
 
             // Авто-уменьшение шрифта, если строка не помещается.
             int guard = 0;
@@ -103,7 +96,7 @@ namespace VK_UI3.EditCreator.Services
                 format.Dispose();
                 fontSize *= 0.88f;
                 format = CreateFormat(fontSize);
-                layout = new CanvasTextLayout(ds, text, format, maxWidth, fontSize * 2.2f);
+                layout = new CanvasTextLayout(ds, line.PrimaryText, format, maxWidth, fontSize * 2.2f);
             }
 
             float textWidth = (float)layout.LayoutBounds.Width;
@@ -113,35 +106,38 @@ namespace VK_UI3.EditCreator.Services
 
             using (var geometry = CanvasGeometry.CreateText(layout))
             {
-                // Свечение (несколько полупрозрачных обводок).
                 if (isCurrent)
                 {
-                    float glowStrength = 0.35f + 0.35f * Math.Clamp(energy, 0f, 1f);
-                    for (int i = 3; i >= 1; i--)
+                    // Непроигранная часть — белая с прозрачностью 35%.
+                    var unplayed = Color.FromArgb((byte)(_unplayedColor.A * 0.35f), _unplayedColor.R, _unplayedColor.G, _unplayedColor.B);
+                    ds.FillGeometry(geometry, originX, originY, unplayed);
+
+                    // Проигранная часть — белая, 100%, с белым свечением.
+                    float progress = ComputeLineProgress(line, timeMs);
+                    if (progress > 0f)
                     {
-                        var glow = Color.FromArgb((byte)(40 * glowStrength), _glowColor.R, _glowColor.G, _glowColor.B);
-                        ds.DrawGeometry(geometry, originX, originY, glow, i * 6f);
+                        float progressX = originX + textWidth * Math.Clamp(progress, 0f, 1f);
+                        var clip = new Rect(originX - 4, originY - 4, Math.Max(0, progressX - originX + 4), textHeight + 8);
+
+                        // Свечение (белое, как в BetterLyric).
+                        float glowStrength = 0.35f + 0.35f * Math.Clamp(energy, 0f, 1f);
+                        for (int i = 3; i >= 1; i--)
+                        {
+                            var glow = Color.FromArgb((byte)(40 * glowStrength), _glowColor.R, _glowColor.G, _glowColor.B);
+                            ds.DrawGeometry(geometry, originX, originY, glow, i * 6f);
+                        }
+
+                        using (ds.CreateLayer(1f, clip))
+                        {
+                            ds.FillGeometry(geometry, originX, originY, _playedColor);
+                        }
                     }
                 }
-
-                // Обводка.
-                ds.DrawGeometry(geometry, originX, originY, _strokeColor, isCurrent ? 4f : 2.5f);
-
-                // Непроигранная часть.
-                var unplayed = isCurrent
-                    ? _unplayedColor
-                    : Color.FromArgb((byte)(_unplayedColor.A * 0.55f), _unplayedColor.R, _unplayedColor.G, _unplayedColor.B);
-                ds.FillGeometry(geometry, originX, originY, unplayed);
-
-                // Проигранная часть (караоке-заливка с обрезкой по прогрессу).
-                if (isCurrent && progress > 0f)
+                else
                 {
-                    float progressX = originX + textWidth * Math.Clamp(progress, 0f, 1f);
-                    var clip = new Rect(originX - 4, originY - 4, Math.Max(0, progressX - originX + 4), textHeight + 8);
-                    using (ds.CreateLayer(1f, clip))
-                    {
-                        ds.FillGeometry(geometry, originX, originY, _playedColor);
-                    }
+                    // Неактивная строка — размытая и полупрозрачная.
+                    var unplayed = Color.FromArgb((byte)(_unplayedColor.A * 0.35f), _unplayedColor.R, _unplayedColor.G, _unplayedColor.B);
+                    ds.FillGeometry(geometry, originX, originY, unplayed);
                 }
             }
 
@@ -155,22 +151,12 @@ namespace VK_UI3.EditCreator.Services
             {
                 FontFamily = _fontFamily,
                 FontSize = fontSize,
-                FontWeight = new Windows.UI.Text.FontWeight { Weight = 700 },
+                FontWeight = new Windows.UI.Text.FontWeight { Weight = 600 }, // SemiBold
                 WordWrapping = CanvasWordWrapping.NoWrap,
                 HorizontalAlignment = CanvasHorizontalAlignment.Center,
                 VerticalAlignment = CanvasVerticalAlignment.Center,
                 TrimmingGranularity = CanvasTextTrimmingGranularity.Character
             };
-        }
-
-        private static void DrawReadabilityGradient(CanvasDrawingSession ds, float width, float height)
-        {
-            var rect = new Rect(0, height * 0.35f, width, height * 0.65f);
-            using var brush = new Microsoft.Graphics.Canvas.Brushes.CanvasLinearGradientBrush(
-                ds,
-                Color.FromArgb(0, 0, 0, 0),
-                Color.FromArgb(190, 0, 0, 0));
-            ds.FillRectangle(rect, brush);
         }
 
         private static int FindLineIndex(List<LyricLine> lines, double timeMs)
@@ -188,7 +174,7 @@ namespace VK_UI3.EditCreator.Services
             return result;
         }
 
-        private static float ComputeProgress(LyricLine line, double timeMs)
+        private static float ComputeLineProgress(LyricLine line, double timeMs)
         {
             double start = line.StartMs;
             double end = line.EndMs ?? start;
