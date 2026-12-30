@@ -110,9 +110,11 @@ namespace VK_UI3.EditCreator.Services
             var device = CanvasDevice.GetSharedDevice();
             using var renderTarget = new CanvasRenderTarget(device, format.Width, format.Height, 96);
 
-            CanvasBitmap coverBitmap = await LoadCoverAsync(device, project).ConfigureAwait(false);
-
+            // Создаём рендерер текста ДО первого await, чтобы BetterLyric (Control)
+            // был создан на UI-потоке.
             var lyricsRenderer = CreateLyricsRenderer(project, format);
+
+            CanvasBitmap coverBitmap = await LoadCoverAsync(device, project).ConfigureAwait(false);
 
             var clipStreams = new Dictionary<string, MediaFile>(StringComparer.OrdinalIgnoreCase);
             try
@@ -234,19 +236,7 @@ namespace VK_UI3.EditCreator.Services
             if (project.Lyrics?.LyricsLines == null || project.Lyrics.LyricsLines.Count == 0)
                 return null;
 
-            // Размер шрифта масштабируем от ширины кадра.
-            float baseFont = Math.Max(28f, format.Width * 0.062f);
-
-            // Стиль как в BetterLyric (LyricsPage.xaml): белый SemiBold Arial,
-            // проигранная часть 100%, непроигранная 35%, белое свечение, без обводки.
-            return new LyricsFrameRenderer(
-                project.Lyrics,
-                playedColor: Color.FromArgb(255, 255, 255, 255),
-                unplayedColor: Color.FromArgb(255, 255, 255, 255),
-                strokeColor: Color.FromArgb(0, 0, 0, 0),
-                glowColor: Color.FromArgb(255, 255, 255, 255),
-                fontFamily: "Arial",
-                baseFontSize: baseFont);
+            return new LyricsFrameRenderer(project.Lyrics, format.Width, format.Height);
         }
 
         private static async Task<CanvasBitmap> LoadCoverAsync(CanvasDevice device, EditProject project)

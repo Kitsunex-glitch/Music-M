@@ -61,6 +61,20 @@ public partial class BetterLyric : Control
     private readonly LyricsSynchronizer _synchronizer = new();
     private readonly LyricsRenderer _lyricsRenderer = new();
 
+    /// <summary>
+    /// Внутренний рендерер текста. Нужен создателю эдитов, чтобы рисовать текст
+    /// в кадр тем же кодом, что и экранный <see cref="BetterLyric"/>.
+    /// </summary>
+    internal LyricsRenderer Renderer => _lyricsRenderer;
+
+    /// <summary>
+    /// Создаёт строки для отрисовки из <see cref="LyricData"/>.
+    /// </summary>
+    internal static List<RenderLyricsLine> BuildRenderLines(LyricData data)
+    {
+        return data.LyricsLines.Select(x => new RenderLyricsLine(x)).ToList();
+    }
+
     private readonly ValueTransition<Color> _immersiveBgColorTransition = new(
         initialValue: Colors.Black,
         defaultTotalDuration: 0.3f,
