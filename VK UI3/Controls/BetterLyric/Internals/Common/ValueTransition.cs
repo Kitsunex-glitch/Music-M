@@ -242,8 +242,10 @@ internal partial class ValueTransition<T> where T : struct
                 _progress += progressDelta;
                 timeStep = 0; // 时间耗尽
 
-                // 插值计算
-                _currentValue = _interpolator(_startValue, _targetValue, _progress);
+                // 插值计算 (если интерполятор не задан — просто берём целевое значение)
+                _currentValue = _interpolator != null
+                    ? _interpolator(_startValue, _targetValue, _progress)
+                    : _targetValue;
             }
         }
     }

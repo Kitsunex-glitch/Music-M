@@ -40,6 +40,20 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Текст трека с таймингами (может быть null).</summary>
         public LyricData Lyrics { get; set; }
 
+        /// <summary>Настройки отображения текста (как в BetterLyric).</summary>
+        public LyricsSettings LyricsSettings { get; set; } = new();
+
+        /// <summary>
+        /// Плавность «дёргания» обложки по амплитуде (0..1).
+        /// Чем больше — тем сильнее сглаживается энергия.
+        /// </summary>
+        public double CoverPulseSmoothness { get; set; } = 0.5;
+
+        /// <summary>
+        /// Максимальное увеличение обложки от амплитуды (например, 0.06 = +6%).
+        /// </summary>
+        public double CoverPulseAmount { get; set; } = 0.06;
+
         /// <summary>Добавленные пользователем видео.</summary>
         public ObservableCollection<EditClip> Clips { get; } = new();
 

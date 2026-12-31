@@ -116,65 +116,74 @@ namespace VK_UI3.EditCreator.Services
 
             CanvasBitmap coverBitmap = await LoadCoverAsync(device, project).ConfigureAwait(false);
 
-            var clipStreams = new Dictionary<string, MediaFile>(StringComparer.OrdinalIgnoreCase);
-            try
+            // Подбираем цвет текста под обложку, чтобы он не сливался с фоном.
+            lyricsRenderer?.SetCoverColor(ComputeAverageColor(coverBitmap));
+
+            // Тяжёлая часть (рендер кадров + запись аудио) — в фоне, чтобы UI не зависал.
+            await Task.Run(() =>
             {
-                int totalFrames = Math.Max(1, (int)Math.Ceiling(plan.DurationSeconds * format.Fps));
-                var envelope = segment.Envelope;
-
-                int channels = Math.Max(1, segment.Channels);
-                int totalAudioSamples = segment.InterleavedStereo.Length / channels;
-                int maxAudioSamples = (int)Math.Min(
-                    totalAudioSamples,
-                    (long)Math.Round(totalFrames / (double)format.Fps * segment.SampleRate));
-
-                var audioWriter = new AudioWriter(output, segment, audioSettings.SamplesPerFrame);
-
-                for (int f = 0; f < totalFrames; f++)
+                var clipStreams = new Dictionary<string, MediaFile>(StringComparer.OrdinalIgnoreCase);
+                try
                 {
-                    token.ThrowIfCancellationRequested();
+                    int totalFrames = Math.Max(1, (int)Math.Ceiling(plan.DurationSeconds * format.Fps));
+                    var envelope = segment.Envelope;
 
-                    RenderFrame(
-                        renderTarget,
-                        device,
-                        output,
-                        project,
-                        plan,
-                        format,
-                        coverBitmap,
-                        lyricsRenderer,
-                        clipStreams,
-                        envelope,
-                        f);
+                    int channels = Math.Max(1, segment.Channels);
+                    int totalAudioSamples = segment.InterleavedStereo.Length / channels;
+                    int maxAudioSamples = (int)Math.Min(
+                        totalAudioSamples,
+                        (long)Math.Round(totalFrames / (double)format.Fps * segment.SampleRate));
 
-                    // Пишем аудио синхронно с видео, чтобы пакеты шли вперемешку
-                    // (иначе муксер буферизует весь звук до конца видео).
-                    int targetSample = (int)Math.Min(
-                        maxAudioSamples,
-                        (long)((f + 1) * (long)segment.SampleRate / format.Fps));
+                    var audioWriter = new AudioWriter(output, segment, audioSettings.SamplesPerFrame);
+                    var pulseState = new CoverPulseState();
 
-                    audioWriter.WriteUntil(targetSample);
-
-                    if (f % 5 == 0)
+                    for (int f = 0; f < totalFrames; f++)
                     {
-                        double p = 0.15 + 0.75 * (f / (double)totalFrames);
-                        progress?.Report(new RenderProgress { Stage = "Рендер кадров…", Fraction = p });
+                        token.ThrowIfCancellationRequested();
+
+                        RenderFrame(
+                            renderTarget,
+                            device,
+                            output,
+                            project,
+                            plan,
+                            format,
+                            coverBitmap,
+                            lyricsRenderer,
+                            clipStreams,
+                            envelope,
+                            pulseState,
+                            f);
+
+                        // Пишем аудио синхронно с видео, чтобы пакеты шли вперемешку
+                        // (иначе муксер буферизует весь звук до конца видео).
+                        int targetSample = (int)Math.Min(
+                            maxAudioSamples,
+                            (long)((f + 1) * (long)segment.SampleRate / format.Fps));
+
+                        audioWriter.WriteUntil(targetSample);
+
+                        if (f % 5 == 0)
+                        {
+                            double p = 0.15 + 0.75 * (f / (double)totalFrames);
+                            progress?.Report(new RenderProgress { Stage = "Рендер кадров…", Fraction = p });
+                        }
                     }
-                }
 
-                // Дописываем остаток аудио (если он есть).
-                audioWriter.WriteUntil(maxAudioSamples);
-                audioWriter.Flush();
-            }
-            finally
-            {
-                foreach (var kv in clipStreams)
+                    // Дописываем остаток аудио (если он есть).
+                    audioWriter.WriteUntil(maxAudioSamples);
+                    audioWriter.Flush();
+                }
+                finally
                 {
-                    try { kv.Value?.Dispose(); } catch { /* ignore */ }
-                }
+                    foreach (var kv in clipStreams)
+                    {
+                        try { kv.Value?.Dispose(); } catch { /* ignore */ }
+                    }
 
-                coverBitmap?.Dispose();
-            }
+                    coverBitmap?.Dispose();
+                }
+            }, token).ConfigureAwait(false);
 
             progress?.Report(new RenderProgress { Stage = "Готово", Fraction = 1.0 });
             return outputPath;
@@ -191,11 +200,13 @@ namespace VK_UI3.EditCreator.Services
             LyricsFrameRenderer lyricsRenderer,
             Dictionary<string, MediaFile> clipStreams,
             AudioEnvelope envelope,
+            CoverPulseState pulseState,
             int frameIndex)
         {
             double t = frameIndex / (double)format.Fps;
             var scene = plan.SceneAt(t);
             float energy = envelope?.EnergyAt(t) ?? 0f;
+            float coverEnergy = pulseState?.Update(energy, project.CoverPulseSmoothness) ?? energy;
 
             using (var ds = renderTarget.CreateDrawingSession())
             {
@@ -213,7 +224,7 @@ namespace VK_UI3.EditCreator.Services
                 {
                     // Без размытия: раньше для сцен с текстом рисовалась размытая обложка,
                     // из-за чего поверх картинки появлялось «замыливание».
-                    DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, energy, blur: false);
+                    DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, coverEnergy, blur: false, pulseAmount: project.CoverPulseAmount);
                 }
 
                 if (lyricsRenderer != null && scene != null &&
@@ -236,7 +247,53 @@ namespace VK_UI3.EditCreator.Services
             if (project.Lyrics?.LyricsLines == null || project.Lyrics.LyricsLines.Count == 0)
                 return null;
 
-            return new LyricsFrameRenderer(project.Lyrics, format.Width, format.Height);
+            return new LyricsFrameRenderer(project.Lyrics, format.Width, format.Height, project.LyricsSettings);
+        }
+
+        /// <summary>
+        /// Сглаживает энергию для «дёргания» обложки: чем больше smoothness, тем плавнее.
+        /// </summary>
+        private sealed class CoverPulseState
+        {
+            private float _smoothed;
+
+            public float Update(float energy, double smoothness)
+            {
+                float alpha = (float)Math.Clamp(1.0 - smoothness, 0.01, 1.0);
+                _smoothed += (energy - _smoothed) * alpha;
+                return _smoothed;
+            }
+        }
+
+        /// <summary>
+        /// Средний цвет обложки (BGRA-пиксели). Нужен для подбора контрастного цвета текста.
+        /// </summary>
+        private static Color ComputeAverageColor(CanvasBitmap bitmap)
+        {
+            if (bitmap == null)
+                return Colors.Black;
+
+            try
+            {
+                var pixels = bitmap.GetPixelBytes();
+                long r = 0, g = 0, b = 0;
+                int count = pixels.Length / 4;
+                if (count == 0)
+                    return Colors.Black;
+
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    b += pixels[i];
+                    g += pixels[i + 1];
+                    r += pixels[i + 2];
+                }
+
+                return Color.FromArgb(255, (byte)(r / count), (byte)(g / count), (byte)(b / count));
+            }
+            catch
+            {
+                return Colors.Black;
+            }
         }
 
         private static async Task<CanvasBitmap> LoadCoverAsync(CanvasDevice device, EditProject project)
@@ -270,7 +327,8 @@ namespace VK_UI3.EditCreator.Services
             float height,
             double t,
             float energy,
-            bool blur)
+            bool blur,
+            double pulseAmount = 0.06)
         {
             if (cover == null)
             {
@@ -278,7 +336,7 @@ namespace VK_UI3.EditCreator.Services
                 return;
             }
 
-            float zoom = 1.06f + 0.06f * Math.Clamp(energy, 0f, 1f) + 0.02f * (float)Math.Sin(t * 0.7);
+            float zoom = 1.06f + (float)pulseAmount * Math.Clamp(energy, 0f, 1f) + 0.02f * (float)Math.Sin(t * 0.7);
             float panX = (float)Math.Sin(t * 0.25) * width * 0.015f;
             float panY = (float)Math.Cos(t * 0.21) * height * 0.015f;
 
