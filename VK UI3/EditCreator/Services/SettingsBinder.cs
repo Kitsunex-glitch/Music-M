@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,6 +16,7 @@ namespace VK_UI3.EditCreator.Services
         private readonly FrameworkElement _root;
         private readonly object _settings;
         private readonly Action _onChanged;
+        private readonly List<Action> _refreshers = new();
         private bool _initializing;
 
         public SettingsBinder(FrameworkElement root, object settings, Action onChanged = null)
@@ -34,6 +36,13 @@ namespace VK_UI3.EditCreator.Services
             return _root.FindName(name) as T;
         }
 
+        /// <summary>Перечитывает значения из модели в элементы управления (без срабатывания обработчиков).</summary>
+        public void Refresh()
+        {
+            foreach (var refresher in _refreshers)
+                refresher();
+        }
+
         /// <summary>Привязывает Slider к числовому свойству (int/double/float).</summary>
         public void BindSlider(string sliderName, string propertyName, string labelName = null, string labelFormat = null, double scale = 1.0)
         {
@@ -42,15 +51,28 @@ namespace VK_UI3.EditCreator.Services
             if (slider == null || prop == null)
                 return;
 
-            _initializing = true;
-            try
+            void Refresh()
             {
-                slider.Value = Convert.ToDouble(prop.GetValue(_settings)) * scale;
+                _initializing = true;
+                try
+                {
+                    double value = Convert.ToDouble(prop.GetValue(_settings)) * scale;
+                    slider.Value = value;
+                    if (labelName != null && labelFormat != null)
+                    {
+                        var label = Find<TextBlock>(labelName);
+                        if (label != null)
+                            label.Text = string.Format(labelFormat, value);
+                    }
+                }
+                finally
+                {
+                    _initializing = false;
+                }
             }
-            finally
-            {
-                _initializing = false;
-            }
+
+            Refresh();
+            _refreshers.Add(Refresh);
 
             slider.ValueChanged += (s, e) =>
             {
@@ -80,15 +102,21 @@ namespace VK_UI3.EditCreator.Services
             if (toggle == null || prop == null)
                 return;
 
-            _initializing = true;
-            try
+            void Refresh()
             {
-                toggle.IsOn = (bool)prop.GetValue(_settings);
+                _initializing = true;
+                try
+                {
+                    toggle.IsOn = (bool)prop.GetValue(_settings);
+                }
+                finally
+                {
+                    _initializing = false;
+                }
             }
-            finally
-            {
-                _initializing = false;
-            }
+
+            Refresh();
+            _refreshers.Add(Refresh);
 
             toggle.Toggled += (s, e) =>
             {
@@ -106,16 +134,22 @@ namespace VK_UI3.EditCreator.Services
             if (combo == null || prop == null)
                 return;
 
-            _initializing = true;
-            try
+            void Refresh()
             {
-                combo.ItemsSource = Enum.GetValues(typeof(TEnum));
-                combo.SelectedItem = prop.GetValue(_settings);
+                _initializing = true;
+                try
+                {
+                    combo.ItemsSource = Enum.GetValues(typeof(TEnum));
+                    combo.SelectedItem = prop.GetValue(_settings);
+                }
+                finally
+                {
+                    _initializing = false;
+                }
             }
-            finally
-            {
-                _initializing = false;
-            }
+
+            Refresh();
+            _refreshers.Add(Refresh);
 
             combo.SelectionChanged += (s, e) =>
             {
@@ -136,15 +170,21 @@ namespace VK_UI3.EditCreator.Services
             if (picker == null || prop == null)
                 return;
 
-            _initializing = true;
-            try
+            void Refresh()
             {
-                picker.Color = (Color)prop.GetValue(_settings);
+                _initializing = true;
+                try
+                {
+                    picker.Color = (Color)prop.GetValue(_settings);
+                }
+                finally
+                {
+                    _initializing = false;
+                }
             }
-            finally
-            {
-                _initializing = false;
-            }
+
+            Refresh();
+            _refreshers.Add(Refresh);
 
             picker.ColorChanged += (s, e) =>
             {
@@ -162,15 +202,21 @@ namespace VK_UI3.EditCreator.Services
             if (box == null || prop == null)
                 return;
 
-            _initializing = true;
-            try
+            void Refresh()
             {
-                box.Text = (string)prop.GetValue(_settings) ?? string.Empty;
+                _initializing = true;
+                try
+                {
+                    box.Text = (string)prop.GetValue(_settings) ?? string.Empty;
+                }
+                finally
+                {
+                    _initializing = false;
+                }
             }
-            finally
-            {
-                _initializing = false;
-            }
+
+            Refresh();
+            _refreshers.Add(Refresh);
 
             box.TextChanged += (s, e) =>
             {

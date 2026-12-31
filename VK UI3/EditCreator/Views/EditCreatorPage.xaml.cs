@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
@@ -43,6 +44,20 @@ namespace VK_UI3.EditCreator.Views
         private double _snowBudget;
         private readonly Random _snowRandom = new();
 
+        private Microsoft.UI.Xaml.DispatcherTimer _previewAnimTimer;
+        private double _previewAnimTime;
+        private float _previewPulseEnergy;
+
+        private AudioEnvelope _previewEnvelope;
+        private CancellationTokenSource _previewEnvelopeCts;
+        private bool _previewEnvelopeLoading;
+
+        private List<SettingsPreset> _presets = new();
+        private SettingsBinder _coverBinder;
+        private SettingsBinder _lyricsBinder;
+        private SettingsBinder _snowBinder;
+        private SettingsBinder _antigravityBinder;
+
         public EditCreatorPage()
         {
             InitializeComponent();
@@ -79,6 +94,10 @@ namespace VK_UI3.EditCreator.Views
 
             Loaded += EditCreatorPage_Loaded;
             Unloaded += EditCreatorPage_Unloaded;
+
+            // Контрол Antigravity при загрузке применяет глобальные настройки приложения,
+            // поэтому переприменяем настройки превью после его Loaded.
+            PreviewAntigravity.Loaded += (s, e) => ApplyAntigravitySettingsToPreview();
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -136,6 +155,10 @@ namespace VK_UI3.EditCreator.Views
 
             ApplyFormatToPreview();
             BindSettings();
+            LoadPresets();
+            ApplyAntigravitySettingsToPreview();
+            StartPreviewAnimation();
+            EnsurePreviewEnvelopeAsync();
 
             _initialized = true;
         }
@@ -151,6 +174,8 @@ namespace VK_UI3.EditCreator.Views
 
         private void EditCreatorPage_Unloaded(object sender, RoutedEventArgs e)
         {
+            StopPreviewAnimation();
+
             try { _cts?.Cancel(); } catch { /* ignore */ }
             _cts?.Dispose();
             _cts = null;
@@ -249,6 +274,7 @@ namespace VK_UI3.EditCreator.Views
 
             UpdateTimingLabels();
             UpdatePreviewPosition();
+            InvalidatePreviewEnvelope();
         }
 
         private void EndSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -263,6 +289,7 @@ namespace VK_UI3.EditCreator.Views
             _project.EndSeconds = EndSlider.Value;
 
             UpdateTimingLabels();
+            InvalidatePreviewEnvelope();
         }
 
         private void UpdateTimingLabels()
@@ -420,6 +447,137 @@ namespace VK_UI3.EditCreator.Views
             {
                 // превью может быть ещё не готово
             }
+        }
+
+        /// <summary>
+        /// Применяет настройки Antigravity к превью-контролу.
+        /// </summary>
+        private void ApplyAntigravitySettingsToPreview()
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                var s = _project.AntigravitySettings;
+                PreviewAntigravity.Visibility = s.Enabled ? Visibility.Visible : Visibility.Collapsed;
+                if (!s.Enabled)
+                    return;
+
+                PreviewAntigravity.ApplySettings(new VK_UI3.Visualization.Antigravity.AntigravitySettingsSnapshot
+                {
+                    Enabled = s.Enabled,
+                    AudioReactive = s.AudioReactive,
+                    LineMode = s.LineMode,
+                    Interactive = s.Interactive,
+                    ClickBurst = s.ClickBurst,
+                    AutoAnimate = s.AutoAnimate,
+                    ParticleCount = s.ParticleCount,
+                    Opacity = s.Opacity,
+                    ColorMode = s.ColorMode,
+                    Shape = s.Shape,
+                    MagnetRadius = s.MagnetRadius,
+                    RingRadius = s.RingRadius,
+                    WaveSpeed = s.WaveSpeed,
+                    WaveAmplitude = s.WaveAmplitude,
+                    WaveCount = s.WaveCount,
+                    ParticleSize = s.ParticleSize,
+                    ColorSpeed = s.ColorSpeed,
+                    RotationSpeed = s.RotationSpeed,
+                    DepthFactor = s.DepthFactor,
+                    PulseSpeed = s.PulseSpeed,
+                    FieldStrength = s.FieldStrength,
+                    Ambient = s.Ambient,
+                    Variance = s.Variance,
+                    LerpSpeed = s.LerpSpeed,
+                });
+            }
+            catch
+            {
+                // превью может быть ещё не готово
+            }
+        }
+
+        private void StartPreviewAnimation()
+        {
+            if (_previewAnimTimer != null)
+                return;
+
+            _previewAnimTimer = new Microsoft.UI.Xaml.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(33)
+            };
+            _previewAnimTimer.Tick += PreviewAnimTimer_Tick;
+            _previewAnimTimer.Start();
+        }
+
+        private void StopPreviewAnimation()
+        {
+            if (_previewAnimTimer != null)
+            {
+                _previewAnimTimer.Stop();
+                _previewAnimTimer.Tick -= PreviewAnimTimer_Tick;
+                _previewAnimTimer = null;
+            }
+        }
+
+        private void PreviewAnimTimer_Tick(object sender, object e)
+        {
+            if (_project == null)
+                return;
+
+            _previewAnimTime += 0.033;
+            UpdatePreviewCoverTransform();
+        }
+
+        /// <summary>
+        /// Строит огибающую амплитуд для превью тем же способом, что и рендер,
+        /// чтобы дрожание обложки совпадало с итоговым видео.
+        /// </summary>
+        private async void EnsurePreviewEnvelopeAsync()
+        {
+            if (_project == null || string.IsNullOrWhiteSpace(_project.AudioUrl))
+                return;
+
+            if (_previewEnvelopeLoading)
+                return;
+
+            _previewEnvelopeLoading = true;
+            try
+            {
+                _previewEnvelopeCts?.Cancel();
+                _previewEnvelopeCts?.Dispose();
+                _previewEnvelopeCts = new CancellationTokenSource();
+                var token = _previewEnvelopeCts.Token;
+
+                var segment = await AudioSegmentDecoder.DecodeAsync(
+                    _project.AudioUrl,
+                    _project.StartSeconds,
+                    _project.EndSeconds,
+                    null,
+                    token);
+
+                if (!token.IsCancellationRequested)
+                    _previewEnvelope = segment?.Envelope;
+            }
+            catch (OperationCanceledException)
+            {
+                // ignore
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[EditCreator] Не удалось построить огибающую для превью: {ex.Message}");
+            }
+            finally
+            {
+                _previewEnvelopeLoading = false;
+            }
+        }
+
+        private void InvalidatePreviewEnvelope()
+        {
+            try { _previewEnvelopeCts?.Cancel(); } catch { /* ignore */ }
+            _previewEnvelope = null;
         }
 
         /// <summary>
@@ -643,6 +801,7 @@ namespace VK_UI3.EditCreator.Views
             PreviewPlayButton.Content = "⏸ Пауза";
             PreviewLyrics.CurrentIsPlaying = true;
 
+            EnsurePreviewEnvelopeAsync();
             StartPreviewAudio();
 
             _previewTimer?.Stop();
@@ -745,7 +904,18 @@ namespace VK_UI3.EditCreator.Views
             try
             {
                 double t = _previewPosition - _project.StartSeconds;
-                float zoom = 1.06f + 0.02f * (float)Math.Sin(t * 0.7);
+
+                // Энергия берётся из той же огибающей, что и в рендере;
+                // пока она не готова — синтетическая пульсация для наглядности.
+                float rawEnergy = _previewEnvelope != null
+                    ? _previewEnvelope.EnergyAt(t)
+                    : (float)(0.5 + 0.5 * Math.Sin(_previewAnimTime * 6.0));
+                float alpha = (float)Math.Clamp(1.0 - _project.CoverPulseSmoothness, 0.01, 1.0);
+                _previewPulseEnergy += (rawEnergy - _previewPulseEnergy) * alpha;
+
+                float zoom = 1.06f
+                    + (float)_project.CoverPulseAmount * Math.Clamp(_previewPulseEnergy, 0f, 1f)
+                    + 0.02f * (float)Math.Sin(t * 0.7);
                 float panX = (float)Math.Sin(t * 0.25) * (float)_project.Format.Width * 0.015f;
                 float panY = (float)Math.Cos(t * 0.21) * (float)_project.Format.Height * 0.015f;
 
@@ -771,6 +941,7 @@ namespace VK_UI3.EditCreator.Views
             {
                 _previewPosition = _project.StartSeconds + PreviewSeekSlider.Value * Math.Max(0.01, _project.DurationSeconds);
                 PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
+                UpdatePreviewCoverTransform();
 
                 if (_previewPlayer != null)
                     _previewPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(_previewPosition);
@@ -877,11 +1048,13 @@ namespace VK_UI3.EditCreator.Views
 
             // Обложка
             var coverBinder = new SettingsBinder(this, _project);
+            _coverBinder = coverBinder;
             coverBinder.BindSlider("CoverPulseSmoothnessSlider", "CoverPulseSmoothness", "CoverPulseSmoothnessLabel", "Плавность дёргания: {0:0.00}");
             coverBinder.BindSlider("CoverPulseAmountSlider", "CoverPulseAmount", "CoverPulseAmountLabel", "Сила дёргания: {0:0.00}");
 
             // Текст (BetterLyric)
             var lyricsBinder = new SettingsBinder(this, _project.LyricsSettings, ApplySettingsToPreview);
+            _lyricsBinder = lyricsBinder;
             lyricsBinder.BindSlider("FontSizeSlider", "OriginalLyricsFontSize", "FontSizeLabel", "Размер шрифта: {0:0}");
             lyricsBinder.BindSlider("PlayedOpacitySlider", "PlayedOriginalLyricsOpacity", "PlayedOpacityLabel", "Проигранная часть: {0:0}%");
             lyricsBinder.BindSlider("UnplayedOpacitySlider", "UnplayedOriginalLyricsOpacity", "UnplayedOpacityLabel", "Непроигранная часть: {0:0}%");
@@ -968,6 +1141,7 @@ namespace VK_UI3.EditCreator.Views
 
             // Снежинки
             var snowBinder = new SettingsBinder(this, _project.SnowSettings, ApplySnowSettingsToPreview);
+            _snowBinder = snowBinder;
             snowBinder.BindToggle("SnowEnabledToggle", "Enabled");
             snowBinder.BindSlider("SnowCountSlider", "Count", "SnowCountLabel", "Количество снежинок: {0:0}");
             snowBinder.BindSlider("SnowLifetimeSlider", "Lifetime", "SnowLifetimeLabel", "Время жизни: {0:0}");
@@ -977,7 +1151,8 @@ namespace VK_UI3.EditCreator.Views
             snowBinder.BindColor("SnowColorPicker", "Color");
 
             // Antigravity
-            var antigravityBinder = new SettingsBinder(this, _project.AntigravitySettings);
+            var antigravityBinder = new SettingsBinder(this, _project.AntigravitySettings, ApplyAntigravitySettingsToPreview);
+            _antigravityBinder = antigravityBinder;
             antigravityBinder.BindToggle("AntigravityEnabledToggle", "Enabled");
             antigravityBinder.BindSlider("AntigravityCountSlider", "ParticleCount", "AntigravityCountLabel", "Количество частиц: {0:0}");
             antigravityBinder.BindSlider("AntigravityOpacitySlider", "Opacity", "AntigravityOpacityLabel", "Прозрачность: {0:0}%", 100.0);
@@ -1003,6 +1178,140 @@ namespace VK_UI3.EditCreator.Views
             antigravityBinder.BindToggle("AntigravityInteractiveToggle", "Interactive");
             antigravityBinder.BindToggle("AntigravityClickBurstToggle", "ClickBurst");
         }
+
+        // ---- Пресеты настроек ----
+
+        private void LoadPresets()
+        {
+            _presets = SettingsPresetStore.Load();
+            RefreshPresetCombo();
+        }
+
+        private void RefreshPresetCombo(string selectName = null)
+        {
+            PresetCombo.ItemsSource = null;
+            PresetCombo.ItemsSource = _presets;
+
+            if (!string.IsNullOrEmpty(selectName))
+            {
+                var match = _presets.FirstOrDefault(p => string.Equals(p.Name, selectName, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                    PresetCombo.SelectedItem = match;
+            }
+        }
+
+        private void RefreshSettingsUi()
+        {
+            _coverBinder?.Refresh();
+            _lyricsBinder?.Refresh();
+            _snowBinder?.Refresh();
+            _antigravityBinder?.Refresh();
+
+            ApplySettingsToPreview();
+            ApplySnowSettingsToPreview();
+            ApplyAntigravitySettingsToPreview();
+            UpdatePreviewCoverTransform();
+        }
+
+        private static void CopyProperties(object source, object target)
+        {
+            if (source == null || target == null)
+                return;
+
+            foreach (var prop in source.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (!prop.CanRead || !prop.CanWrite)
+                    continue;
+
+                prop.SetValue(target, prop.GetValue(source));
+            }
+        }
+
+        private SettingsPreset CaptureCurrentPreset(string name)
+        {
+            var preset = new SettingsPreset { Name = name };
+            CopyProperties(_project.LyricsSettings, preset.LyricsSettings);
+            CopyProperties(_project.SnowSettings, preset.SnowSettings);
+            CopyProperties(_project.AntigravitySettings, preset.AntigravitySettings);
+            preset.CoverPulseSmoothness = _project.CoverPulseSmoothness;
+            preset.CoverPulseAmount = _project.CoverPulseAmount;
+            return preset;
+        }
+
+        private void PresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (PresetCombo.SelectedItem is not SettingsPreset preset)
+                return;
+
+            CopyProperties(preset.LyricsSettings, _project.LyricsSettings);
+            CopyProperties(preset.SnowSettings, _project.SnowSettings);
+            CopyProperties(preset.AntigravitySettings, _project.AntigravitySettings);
+            _project.CoverPulseSmoothness = preset.CoverPulseSmoothness;
+            _project.CoverPulseAmount = preset.CoverPulseAmount;
+
+            PresetNameBox.Text = preset.Name;
+            RefreshSettingsUi();
+            StatusText.Text = $"Применён пресет «{preset.Name}».";
+        }
+
+        private void PresetSaveButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            string name = PresetNameBox.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+                name = $"Пресет {_presets.Count + 1}";
+
+            var existing = _presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                CopyProperties(_project.LyricsSettings, existing.LyricsSettings);
+                CopyProperties(_project.SnowSettings, existing.SnowSettings);
+                CopyProperties(_project.AntigravitySettings, existing.AntigravitySettings);
+                existing.CoverPulseSmoothness = _project.CoverPulseSmoothness;
+                existing.CoverPulseAmount = _project.CoverPulseAmount;
+            }
+            else
+            {
+                _presets.Add(CaptureCurrentPreset(name));
+            }
+
+            SettingsPresetStore.Save(_presets);
+            RefreshPresetCombo(name);
+            StatusText.Text = $"Пресет «{name}» сохранён.";
+        }
+
+        private void PresetRenameButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (PresetCombo.SelectedItem is not SettingsPreset preset)
+                return;
+
+            string name = PresetNameBox.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+                return;
+
+            preset.Name = name;
+            SettingsPresetStore.Save(_presets);
+            RefreshPresetCombo(name);
+            StatusText.Text = $"Пресет переименован в «{name}».";
+        }
+
+        private void PresetDeleteButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (PresetCombo.SelectedItem is not SettingsPreset preset)
+                return;
+
+            _presets.Remove(preset);
+            SettingsPresetStore.Save(_presets);
+            RefreshPresetCombo();
+            PresetNameBox.Text = string.Empty;
+            StatusText.Text = $"Пресет «{preset.Name}» удалён.";
+        }
+
         private async void AutoCreateButton_Click(object sender, RoutedEventArgs e)
         {
             if (_project == null)

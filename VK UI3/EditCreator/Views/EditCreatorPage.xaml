@@ -2,6 +2,7 @@
     x:Class="VK_UI3.EditCreator.Views.EditCreatorPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:antigravity="using:VK_UI3.Visualization.Antigravity"
     xmlns:confetti="using:VK_UI3.Confetti"
     xmlns:dev="using:VK_UI3.Controls.BetterLyric"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
@@ -71,6 +72,13 @@
                                 </Image.RenderTransform>
                             </Image>
 
+                            <antigravity:Antigravity
+                                x:Name="PreviewAntigravity"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed" />
+
                             <dev:BetterLyric
                                 x:Name="PreviewLyrics"
                                 AutoWrap="True"
@@ -89,7 +97,7 @@
                                 IsLyricsScaleEffectEnabled="True"
                                 IsLyricsVisible="True"
                                 IsPhoneticEnabled="False"
-                                IsScrollViewerEnabled="True"
+                                IsScrollViewerEnabled="False"
                                 IsTranslationEnabled="True"
                                 LyricsAlignmentType="Center"
                                 LyricsFontWeight="SemiBold"
@@ -144,6 +152,37 @@
             <!--  Настройки  -->
             <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="8">
+
+                    <!--  Пресеты  -->
+                    <Expander Header="Пресеты настроек" HorizontalAlignment="Stretch" IsExpanded="True">
+                        <StackPanel Spacing="8">
+                            <ComboBox
+                                x:Name="PresetCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Пресет"
+                                SelectionChanged="PresetCombo_SelectionChanged" />
+
+                            <TextBox
+                                x:Name="PresetNameBox"
+                                Header="Название пресета"
+                                PlaceholderText="Например, «Зимний»" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="PresetSaveButton"
+                                    Click="PresetSaveButton_Click"
+                                    Content="Сохранить" />
+                                <Button
+                                    x:Name="PresetRenameButton"
+                                    Click="PresetRenameButton_Click"
+                                    Content="Переименовать" />
+                                <Button
+                                    x:Name="PresetDeleteButton"
+                                    Click="PresetDeleteButton_Click"
+                                    Content="Удалить" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
 
                     <!--  Тайминг  -->
                     <Expander Header="Тайминг сторис" HorizontalAlignment="Stretch" IsExpanded="True">
