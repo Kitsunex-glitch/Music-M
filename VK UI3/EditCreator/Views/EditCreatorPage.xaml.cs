@@ -129,6 +129,8 @@ namespace VK_UI3.EditCreator.Views
 
             ClipsList.ItemsSource = _project.Clips;
 
+            ApplyFormatToPreview();
+
             _initialized = true;
         }
 
@@ -718,6 +720,35 @@ namespace VK_UI3.EditCreator.Views
             {
                 PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
                 UpdatePreviewSeekSlider();
+                UpdatePreviewCoverTransform();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        /// <summary>
+        /// Повторяет зум/пан обложки из рендера, чтобы превью совпадало с видео.
+        /// </summary>
+        private void UpdatePreviewCoverTransform()
+        {
+            if (_project == null || PreviewCoverTransform == null)
+                return;
+
+            try
+            {
+                double t = _previewPosition - _project.StartSeconds;
+                float zoom = 1.06f + 0.02f * (float)Math.Sin(t * 0.7);
+                float panX = (float)Math.Sin(t * 0.25) * (float)_project.Format.Width * 0.015f;
+                float panY = (float)Math.Cos(t * 0.21) * (float)_project.Format.Height * 0.015f;
+
+                PreviewCoverTransform.CenterX = _project.Format.Width / 2.0;
+                PreviewCoverTransform.CenterY = _project.Format.Height / 2.0;
+                PreviewCoverTransform.ScaleX = zoom;
+                PreviewCoverTransform.ScaleY = zoom;
+                PreviewCoverTransform.TranslateX = panX;
+                PreviewCoverTransform.TranslateY = panY;
             }
             catch
             {

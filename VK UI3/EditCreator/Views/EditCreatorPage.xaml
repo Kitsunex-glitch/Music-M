@@ -60,7 +60,16 @@
                             Height="640">
                             <Image
                                 x:Name="PreviewCover"
-                                Stretch="UniformToFill" />
+                                Stretch="UniformToFill">
+                                <Image.RenderTransform>
+                                    <CompositeTransform
+                                        x:Name="PreviewCoverTransform"
+                                        CenterX="0"
+                                        CenterY="0"
+                                        ScaleX="1"
+                                        ScaleY="1" />
+                                </Image.RenderTransform>
+                            </Image>
 
                             <dev:BetterLyric
                                 x:Name="PreviewLyrics"
