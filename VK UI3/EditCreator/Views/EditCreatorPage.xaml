@@ -112,13 +112,23 @@
                             Text="Загрузка текста…" />
                     </Border>
 
-                    <Button
-                        x:Name="PreviewPlayButton"
-                        Margin="0,0,0,16"
-                        HorizontalAlignment="Center"
+                    <StackPanel
+                        Margin="16,0,16,16"
+                        HorizontalAlignment="Stretch"
                         VerticalAlignment="Bottom"
-                        Click="PreviewPlayButton_Click"
-                        Content="▶ Воспроизвести" />
+                        Spacing="8">
+                        <Slider
+                            x:Name="PreviewSeekSlider"
+                            Maximum="1"
+                            Minimum="0"
+                            StepFrequency="0.01"
+                            ValueChanged="PreviewSeekSlider_ValueChanged" />
+                        <Button
+                            x:Name="PreviewPlayButton"
+                            HorizontalAlignment="Center"
+                            Click="PreviewPlayButton_Click"
+                            Content="▶ Воспроизвести" />
+                    </StackPanel>
                 </Grid>
             </Border>
 

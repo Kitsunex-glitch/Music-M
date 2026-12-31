@@ -717,6 +717,43 @@ namespace VK_UI3.EditCreator.Views
             try
             {
                 PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
+                UpdatePreviewSeekSlider();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private void PreviewSeekSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                _previewPosition = _project.StartSeconds + PreviewSeekSlider.Value * Math.Max(0.01, _project.DurationSeconds);
+                PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
+
+                if (_previewPlayer != null)
+                    _previewPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(_previewPosition);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private void UpdatePreviewSeekSlider()
+        {
+            if (_project == null || PreviewSeekSlider == null)
+                return;
+
+            try
+            {
+                double duration = Math.Max(0.01, _project.DurationSeconds);
+                double value = Math.Clamp((_previewPosition - _project.StartSeconds) / duration, 0.0, 1.0);
+                PreviewSeekSlider.Value = value;
             }
             catch
             {
