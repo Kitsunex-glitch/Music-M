@@ -136,6 +136,7 @@ namespace VK_UI3.EditCreator.Services
 
                     var audioWriter = new AudioWriter(output, segment, audioSettings.SamplesPerFrame);
                     var pulseState = new CoverPulseState();
+                    var snowRenderer = new SnowFrameRenderer(project.SnowSettings);
 
                     for (int f = 0; f < totalFrames; f++)
                     {
@@ -150,6 +151,7 @@ namespace VK_UI3.EditCreator.Services
                             format,
                             coverBitmap,
                             lyricsRenderer,
+                            snowRenderer,
                             clipStreams,
                             envelope,
                             pulseState,
@@ -198,6 +200,7 @@ namespace VK_UI3.EditCreator.Services
             StoryFormat format,
             CanvasBitmap coverBitmap,
             LyricsFrameRenderer lyricsRenderer,
+            SnowFrameRenderer snowRenderer,
             Dictionary<string, MediaFile> clipStreams,
             AudioEnvelope envelope,
             CoverPulseState pulseState,
@@ -232,6 +235,9 @@ namespace VK_UI3.EditCreator.Services
                 {
                     lyricsRenderer.Draw(ds, (project.StartSeconds + t) * 1000.0, format.Width, format.Height, energy);
                 }
+
+                // Снежинки поверх всего.
+                snowRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps);
 
                 // Лёгкая виньетка/пульсация от амплитуды.
                 DrawEnergyVignette(ds, format.Width, format.Height, energy);

@@ -2,6 +2,7 @@
     x:Class="VK_UI3.EditCreator.Views.EditCreatorPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:confetti="using:VK_UI3.Confetti"
     xmlns:dev="using:VK_UI3.Controls.BetterLyric"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
@@ -48,43 +49,55 @@
                 Background="#0E0E10"
                 CornerRadius="14">
                 <Grid>
-                    <Image
-                        x:Name="PreviewCover"
-                        Opacity="0.55"
-                        Stretch="UniformToFill" />
+                    <Viewbox
+                        x:Name="PreviewViewbox"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Stretch="Uniform">
+                        <Grid
+                            x:Name="PreviewCanvas"
+                            Width="360"
+                            Height="640">
+                            <Image
+                                x:Name="PreviewCover"
+                                Stretch="UniformToFill" />
 
-                    <dev:BetterLyric
-                        x:Name="PreviewLyrics"
-                        AutoWrap="True"
-                        CurrentIsPlaying="False"
-                        CurrentPosition="0:0:0"
-                        Is3DLyricsEnabled="False"
-                        IsAutoLayoutEnabled="True"
-                        IsDynamicLyricsFontSize="True"
-                        IsFanLyricsEnabled="False"
-                        IsLyricsBlurEffectEnabled="True"
-                        IsLyricsBrethingEffectEnabled="False"
-                        IsLyricsFadeOutEffectEnabled="True"
-                        IsLyricsFloatAnimationEnabled="True"
-                        IsLyricsGlowEffectEnabled="True"
-                        IsLyricsOutOfSightEffectEnabled="True"
-                        IsLyricsScaleEffectEnabled="True"
-                        IsLyricsVisible="True"
-                        IsPhoneticEnabled="False"
-                        IsScrollViewerEnabled="False"
-                        IsTranslationEnabled="True"
-                        LyricsAlignmentType="Center"
-                        LyricsFontWeight="SemiBold"
-                        LyricsLineContentOrientation="Vertical"
-                        LyricsLineOverallSpacingFactor="0.6"
-                        NonCurrentLineFillColor="White"
-                        OriginalLyricsFontSize="24"
-                        PlayedCurrentLineFillColor="White"
-                        PlayedOriginalLyricsOpacity="100"
-                        PlayingLineTopOffset="45"
-                        UnplayedCurrentLineFillColor="White"
-                        UnplayedOriginalLyricsOpacity="35"
-                        WordByWordEffectMode="Auto" />
+                            <dev:BetterLyric
+                                x:Name="PreviewLyrics"
+                                AutoWrap="True"
+                                CurrentIsPlaying="False"
+                                CurrentPosition="0:0:0"
+                                Is3DLyricsEnabled="False"
+                                IsAutoLayoutEnabled="True"
+                                IsDynamicLyricsFontSize="True"
+                                IsFanLyricsEnabled="False"
+                                IsLyricsBlurEffectEnabled="True"
+                                IsLyricsBrethingEffectEnabled="False"
+                                IsLyricsFadeOutEffectEnabled="True"
+                                IsLyricsFloatAnimationEnabled="True"
+                                IsLyricsGlowEffectEnabled="True"
+                                IsLyricsOutOfSightEffectEnabled="True"
+                                IsLyricsScaleEffectEnabled="True"
+                                IsLyricsVisible="True"
+                                IsPhoneticEnabled="False"
+                                IsScrollViewerEnabled="False"
+                                IsTranslationEnabled="True"
+                                LyricsAlignmentType="Center"
+                                LyricsFontWeight="SemiBold"
+                                LyricsLineContentOrientation="Vertical"
+                                LyricsLineOverallSpacingFactor="0.6"
+                                NonCurrentLineFillColor="White"
+                                OriginalLyricsFontSize="24"
+                                PlayedCurrentLineFillColor="White"
+                                PlayedOriginalLyricsOpacity="100"
+                                PlayingLineTopOffset="45"
+                                UnplayedCurrentLineFillColor="White"
+                                UnplayedOriginalLyricsOpacity="35"
+                                WordByWordEffectMode="Auto" />
+
+                            <confetti:ConfettiCannon x:Name="PreviewSnow" />
+                        </Grid>
+                    </Viewbox>
 
                     <Border
                         x:Name="PreviewPlaceholder"
@@ -98,6 +111,14 @@
                             Foreground="White"
                             Text="Загрузка текста…" />
                     </Border>
+
+                    <Button
+                        x:Name="PreviewPlayButton"
+                        Margin="0,0,0,16"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Click="PreviewPlayButton_Click"
+                        Content="▶ Воспроизвести" />
                 </Grid>
             </Border>
 
@@ -806,6 +827,76 @@
                                 </StackPanel>
                             </Expander>
 
+                        </StackPanel>
+                    </Expander>
+
+                    <!--  Снежинки  -->
+                    <Expander Header="Снежинки" HorizontalAlignment="Stretch" IsExpanded="False">
+                        <StackPanel Spacing="8">
+                            <ToggleSwitch
+                                x:Name="SnowEnabledToggle"
+                                Header="Включить снежинки"
+                                IsOn="False"
+                                Toggled="SnowEnabledToggle_Toggled" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="SnowCountLabel" Text="Количество снежинок: 100" />
+                                <Slider
+                                    x:Name="SnowCountSlider"
+                                    Maximum="1000"
+                                    Minimum="1"
+                                    StepFrequency="10"
+                                    ValueChanged="SnowCountSlider_ValueChanged"
+                                    Value="100" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="SnowLifetimeLabel" Text="Время жизни: 900" />
+                                <Slider
+                                    x:Name="SnowLifetimeSlider"
+                                    Maximum="3000"
+                                    Minimum="20"
+                                    StepFrequency="20"
+                                    ValueChanged="SnowLifetimeSlider_ValueChanged"
+                                    Value="900" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="SnowOpacityLabel" Text="Прозрачность: 50%" />
+                                <Slider
+                                    x:Name="SnowOpacitySlider"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    ValueChanged="SnowOpacitySlider_ValueChanged"
+                                    Value="50" />
+                            </StackPanel>
+
+                            <ToggleSwitch
+                                x:Name="SnowWindToggle"
+                                Header="Переменчивый ветер"
+                                IsOn="False"
+                                Toggled="SnowWindToggle_Toggled" />
+                            <ToggleSwitch
+                                x:Name="SnowRainbowToggle"
+                                Header="Разноцветные снежинки"
+                                IsOn="False"
+                                Toggled="SnowRainbowToggle_Toggled" />
+
+                            <ColorPicker
+                                x:Name="SnowColorPicker"
+                                ColorChanged="SnowColorPicker_ColorChanged" />
+
+                            <ComboBox
+                                x:Name="SnowPresetCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Пресет палитры"
+                                SelectionChanged="SnowPresetCombo_SelectionChanged" />
+
+                            <ComboBox
+                                x:Name="SnowShapeCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Форма снежинок"
+                                SelectionChanged="SnowShapeCombo_SelectionChanged" />
                         </StackPanel>
                     </Expander>
 

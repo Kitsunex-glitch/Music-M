@@ -43,6 +43,9 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Настройки отображения текста (как в BetterLyric).</summary>
         public LyricsSettings LyricsSettings { get; set; } = new();
 
+        /// <summary>Настройки снежинок (как в настройках приложения).</summary>
+        public SnowSettings SnowSettings { get; set; } = new();
+
         /// <summary>
         /// Плавность «дёргания» обложки по амплитуде (0..1).
         /// Чем больше — тем сильнее сглаживается энергия.

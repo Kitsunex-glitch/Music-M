@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,6 +34,10 @@ namespace VK_UI3.EditCreator.Views
         private string _lastOutputPath;
         private bool _initialized;
 
+        private Microsoft.UI.Xaml.DispatcherTimer _previewTimer;
+        private double _previewPosition;
+        private bool _previewPlaying;
+
         public EditCreatorPage()
         {
             InitializeComponent();
@@ -56,6 +61,11 @@ namespace VK_UI3.EditCreator.Views
             ScrollEasingTypeCombo.SelectedItem = AnimationEasingType.Quad;
             ScrollEasingModeCombo.ItemsSource = Enum.GetValues(typeof(AnimationEaseMode));
             ScrollEasingModeCombo.SelectedItem = AnimationEaseMode.Out;
+
+            SnowPresetCombo.ItemsSource = new[] { "—" }.Concat(VK_UI3.Services.ConfettiService.ColorPresets.Keys);
+            SnowPresetCombo.SelectedIndex = 0;
+            SnowShapeCombo.ItemsSource = new[] { "circle", "square", "star", "snowflake", "heart", "hexagon", "triangle", "leaf" };
+            SnowShapeCombo.SelectedIndex = 0;
 
             Loaded += EditCreatorPage_Loaded;
             Unloaded += EditCreatorPage_Unloaded;
@@ -193,6 +203,7 @@ namespace VK_UI3.EditCreator.Views
                     PreviewLyrics.CurrentLyricsData = data;
                     PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_project.StartSeconds);
                     PreviewPlaceholder.Visibility = Visibility.Collapsed;
+                    ApplySettingsToPreview();
                 }
                 else
                 {
@@ -262,6 +273,206 @@ namespace VK_UI3.EditCreator.Views
             }
         }
 
+        /// <summary>
+        /// Применяет все настройки текста к превью-контролу BetterLyric.
+        /// </summary>
+        private void ApplySettingsToPreview()
+        {
+            if (_project == null)
+                return;
+
+            var s = _project.LyricsSettings;
+            try
+            {
+                PreviewLyrics.IsDynamicLyricsFontSize = s.IsDynamicLyricsFontSize;
+                PreviewLyrics.OriginalLyricsFontSize = s.OriginalLyricsFontSize;
+                PreviewLyrics.TranslatedLyricsFontSize = s.TranslatedLyricsFontSize;
+                PreviewLyrics.PhoneticLyricsFontSize = s.PhoneticLyricsFontSize;
+                PreviewLyrics.LyricsWesternFontFamily = s.LyricsWesternFontFamily;
+                PreviewLyrics.LyricsCJKFontFamily = s.LyricsCJKFontFamily;
+                PreviewLyrics.LyricsFontWeight = s.LyricsFontWeight;
+                PreviewLyrics.LyricsAlignmentType = s.LyricsAlignmentType;
+                PreviewLyrics.LyricsLineContentOrientation = s.LyricsLineContentOrientation;
+                PreviewLyrics.AutoWrap = s.AutoWrap;
+                PreviewLyrics.LyricsLineOverallSpacingFactor = s.LyricsLineOverallSpacingFactor;
+                PreviewLyrics.LyricsLineInnerSpacingFactor = s.LyricsLineInnerSpacingFactor;
+                PreviewLyrics.IsRightToLeftLyric = s.IsRightToLeftLyric;
+                PreviewLyrics.PlayingLineTopOffset = s.PlayingLineTopOffset;
+
+                PreviewLyrics.PlayedOriginalLyricsOpacity = s.PlayedOriginalLyricsOpacity;
+                PreviewLyrics.UnplayedOriginalLyricsOpacity = s.UnplayedOriginalLyricsOpacity;
+                PreviewLyrics.TranslatedLyricsOpacity = s.TranslatedLyricsOpacity;
+                PreviewLyrics.PhoneticLyricsOpacity = s.PhoneticLyricsOpacity;
+                PreviewLyrics.NonCurrentLineFillColor = s.NonCurrentLineFillColor;
+                PreviewLyrics.PlayedCurrentLineFillColor = s.PlayedCurrentLineFillColor;
+                PreviewLyrics.UnplayedCurrentLineFillColor = s.UnplayedCurrentLineFillColor;
+                PreviewLyrics.PlayedTextStrokeColor = s.PlayedTextStrokeColor;
+                PreviewLyrics.UnplayedTextStrokeColor = s.UnplayedTextStrokeColor;
+                PreviewLyrics.LyricsTextColor = s.LyricsTextColor;
+                PreviewLyrics.LyricsStrokeColor = s.LyricsStrokeColor;
+                PreviewLyrics.LyricsGlowColor = s.LyricsGlowColor;
+                PreviewLyrics.LyricsFontStrokeWidth = s.LyricsFontStrokeWidth;
+
+                PreviewLyrics.WordByWordEffectMode = s.WordByWordEffectMode;
+                PreviewLyrics.IsLyricsBlurEffectEnabled = s.IsLyricsBlurEffectEnabled;
+                PreviewLyrics.IsLyricsFadeOutEffectEnabled = s.IsLyricsFadeOutEffectEnabled;
+                PreviewLyrics.IsLyricsOutOfSightEffectEnabled = s.IsLyricsOutOfSightEffectEnabled;
+                PreviewLyrics.IsLyricsGlowEffectEnabled = s.IsLyricsGlowEffectEnabled;
+                PreviewLyrics.LyricsGlowEffectScope = s.LyricsGlowEffectScope;
+                PreviewLyrics.LyricsGlowEffectLongSyllableDuration = s.LyricsGlowEffectLongSyllableDuration;
+                PreviewLyrics.IsLyricsGlowEffectAmountAutoAdjust = s.IsLyricsGlowEffectAmountAutoAdjust;
+                PreviewLyrics.LyricsGlowEffectAmount = s.LyricsGlowEffectAmount;
+                PreviewLyrics.IsLyricsShadowEffectEnabled = s.IsLyricsShadowEffectEnabled;
+                PreviewLyrics.IsLyricsScaleEffectEnabled = s.IsLyricsScaleEffectEnabled;
+                PreviewLyrics.LyricsScaleEffectLongSyllableDuration = s.LyricsScaleEffectLongSyllableDuration;
+                PreviewLyrics.IsLyricsScaleEffectAmountAutoAdjust = s.IsLyricsScaleEffectAmountAutoAdjust;
+                PreviewLyrics.LyricsScaleEffectAmount = s.LyricsScaleEffectAmount;
+                PreviewLyrics.IsLyricsFloatAnimationEnabled = s.IsLyricsFloatAnimationEnabled;
+                PreviewLyrics.IsLyricsFloatAnimationAmountAutoAdjust = s.IsLyricsFloatAnimationAmountAutoAdjust;
+                PreviewLyrics.LyricsFloatAnimationAmount = s.LyricsFloatAnimationAmount;
+                PreviewLyrics.LyricsFloatAnimationDuration = s.LyricsFloatAnimationDuration;
+
+                PreviewLyrics.LyricsScrollEasingType = s.LyricsScrollEasingType;
+                PreviewLyrics.LyricsScrollEasingMode = s.LyricsScrollEasingMode;
+                PreviewLyrics.LyricsScrollDuration = s.LyricsScrollDuration;
+                PreviewLyrics.LyricsScrollTopDuration = s.LyricsScrollTopDuration;
+                PreviewLyrics.LyricsScrollBottomDuration = s.LyricsScrollBottomDuration;
+                PreviewLyrics.LyricsScrollTopDelay = s.LyricsScrollTopDelay;
+                PreviewLyrics.LyricsScrollBottomDelay = s.LyricsScrollBottomDelay;
+
+                PreviewLyrics.IsFanLyricsEnabled = s.IsFanLyricsEnabled;
+                PreviewLyrics.FanLyricsAngle = s.FanLyricsAngle;
+                PreviewLyrics.Is3DLyricsEnabled = s.Is3DLyricsEnabled;
+                PreviewLyrics.Lyrics3DXAngle = s.Lyrics3DXAngle;
+                PreviewLyrics.Lyrics3DYAngle = s.Lyrics3DYAngle;
+                PreviewLyrics.Lyrics3DZAngle = s.Lyrics3DZAngle;
+                PreviewLyrics.Lyrics3DAutoFitLayout = s.Lyrics3DAutoFitLayout;
+                PreviewLyrics.Lyrics3DDepth = s.Lyrics3DDepth;
+                PreviewLyrics.Is3DSupersamplingEnabled = s.Is3DSupersamplingEnabled;
+                PreviewLyrics.Lyrics3DSupersamplingScale = s.Lyrics3DSupersamplingScale;
+
+                PreviewLyrics.IsLyricsBrethingEffectEnabled = s.IsLyricsBrethingEffectEnabled;
+                PreviewLyrics.LyricsBreathingIntensity = s.LyricsBreathingIntensity;
+
+                PreviewLyrics.LyricsDistortionMode = s.LyricsDistortionMode;
+                PreviewLyrics.LyricsWaveAmplitude = s.LyricsWaveAmplitude;
+                PreviewLyrics.LyricsWaveLength = s.LyricsWaveLength;
+                PreviewLyrics.LyricsWaveSpeed = s.LyricsWaveSpeed;
+                PreviewLyrics.LyricsCurveAmount = s.LyricsCurveAmount;
+                PreviewLyrics.LyricsCurveRadius = s.LyricsCurveRadius;
+
+                PreviewLyrics.IsLyricsMirrorEnabled = s.IsLyricsMirrorEnabled;
+                PreviewLyrics.IsLyricsTrailEffectEnabled = s.IsLyricsTrailEffectEnabled;
+                PreviewLyrics.LyricsTrailLength = s.LyricsTrailLength;
+                PreviewLyrics.LyricsTrailOffset = s.LyricsTrailOffset;
+                PreviewLyrics.LyricsTrailOpacity = s.LyricsTrailOpacity;
+                PreviewLyrics.IsLyricsKaraokeWaveEnabled = s.IsLyricsKaraokeWaveEnabled;
+                PreviewLyrics.LyricsKaraokeWaveWidth = s.LyricsKaraokeWaveWidth;
+                PreviewLyrics.LyricsKaraokeWaveBoost = s.LyricsKaraokeWaveBoost;
+                PreviewLyrics.LyricsShadowBlur = s.LyricsShadowBlur;
+                PreviewLyrics.LyricsShadowOffsetX = s.LyricsShadowOffsetX;
+                PreviewLyrics.LyricsShadowOffsetY = s.LyricsShadowOffsetY;
+                PreviewLyrics.LyricsShadowColor = s.LyricsShadowColor;
+                PreviewLyrics.IsMotionBlurEnabled = s.IsMotionBlurEnabled;
+                PreviewLyrics.MotionBlurAmount = s.MotionBlurAmount;
+                PreviewLyrics.IsMouseHitCacheEnabled = s.IsMouseHitCacheEnabled;
+
+                PreviewLyrics.IsTranslationEnabled = s.IsTranslationEnabled;
+                PreviewLyrics.IsPhoneticEnabled = s.IsPhoneticEnabled;
+            }
+            catch
+            {
+                // превью может быть ещё не готово
+            }
+        }
+
+        /// <summary>
+        /// Подгоняет размеры превью под выбранный формат (9:16, 16:9 и т.д.).
+        /// </summary>
+        private void ApplyFormatToPreview()
+        {
+            if (_project?.Format == null)
+                return;
+
+            try
+            {
+                PreviewCanvas.Width = _project.Format.Width;
+                PreviewCanvas.Height = _project.Format.Height;
+            }
+            catch
+            {
+                // превью может быть ещё не готово
+            }
+        }
+
+        private void PreviewPlayButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (_previewPlaying)
+            {
+                StopPreview();
+                return;
+            }
+
+            StartPreview();
+        }
+
+        private void StartPreview()
+        {
+            if (_project == null)
+                return;
+
+            _previewPlaying = true;
+            _previewPosition = _project.StartSeconds;
+            PreviewPlayButton.Content = "⏸ Пауза";
+            PreviewLyrics.CurrentIsPlaying = true;
+
+            _previewTimer?.Stop();
+            _previewTimer = new Microsoft.UI.Xaml.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(33)
+            };
+            _previewTimer.Tick += PreviewTimer_Tick;
+            _previewTimer.Start();
+        }
+
+        private void StopPreview()
+        {
+            _previewPlaying = false;
+            PreviewPlayButton.Content = "▶ Воспроизвести";
+            PreviewLyrics.CurrentIsPlaying = false;
+
+            if (_previewTimer != null)
+            {
+                _previewTimer.Stop();
+                _previewTimer.Tick -= PreviewTimer_Tick;
+                _previewTimer = null;
+            }
+        }
+
+        private void PreviewTimer_Tick(object sender, object e)
+        {
+            if (_project == null || !_previewPlaying)
+                return;
+
+            _previewPosition += 0.033;
+            if (_previewPosition >= _project.EndSeconds)
+            {
+                _previewPosition = _project.StartSeconds;
+            }
+
+            try
+            {
+                PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
         private static string FormatTime(double seconds)
         {
             if (seconds < 0) seconds = 0;
@@ -274,7 +485,10 @@ namespace VK_UI3.EditCreator.Views
         private void FormatCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_project != null && FormatCombo.SelectedItem is StoryFormat format)
+            {
                 _project.Format = format;
+                ApplyFormatToPreview();
+            }
         }
 
         private async void AddVideosButton_Click(object sender, RoutedEventArgs e)
@@ -352,6 +566,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.OriginalLyricsFontSize = (int)FontSizeSlider.Value;
             FontSizeLabel.Text = $"Размер шрифта: {(int)FontSizeSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void PlayedOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -359,6 +574,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.PlayedOriginalLyricsOpacity = (int)PlayedOpacitySlider.Value;
             PlayedOpacityLabel.Text = $"Проигранная часть: {(int)PlayedOpacitySlider.Value}%";
+            ApplySettingsToPreview();
         }
 
         private void UnplayedOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -366,6 +582,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.UnplayedOriginalLyricsOpacity = (int)UnplayedOpacitySlider.Value;
             UnplayedOpacityLabel.Text = $"Непроигранная часть: {(int)UnplayedOpacitySlider.Value}%";
+            ApplySettingsToPreview();
         }
 
         private void StrokeWidthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -373,6 +590,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsFontStrokeWidth = (int)StrokeWidthSlider.Value;
             StrokeWidthLabel.Text = $"Обводка: {(int)StrokeWidthSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void PlayingLineTopOffsetSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -380,6 +598,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.PlayingLineTopOffset = (int)PlayingLineTopOffsetSlider.Value;
             PlayingLineTopOffsetLabel.Text = $"Смещение текущей строки: {(int)PlayingLineTopOffsetSlider.Value}%";
+            ApplySettingsToPreview();
         }
 
         private void LineSpacingSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -387,84 +606,98 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsLineOverallSpacingFactor = LineSpacingSlider.Value;
             LineSpacingLabel.Text = $"Межстрочный интервал: {LineSpacingSlider.Value:0.0}";
+            ApplySettingsToPreview();
         }
 
         private void GlowToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsGlowEffectEnabled = GlowToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void BlurToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsBlurEffectEnabled = BlurToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void ScaleToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsScaleEffectEnabled = ScaleToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void FloatToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsFloatAnimationEnabled = FloatToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void FadeOutToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsFadeOutEffectEnabled = FadeOutToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void OutOfSightToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsOutOfSightEffectEnabled = OutOfSightToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void ShadowToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsShadowEffectEnabled = ShadowToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void MirrorToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsMirrorEnabled = MirrorToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void TrailToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsTrailEffectEnabled = TrailToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void KaraokeWaveToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsKaraokeWaveEnabled = KaraokeWaveToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void Toggle3D_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.Is3DLyricsEnabled = Toggle3D.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void FanToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsFanLyricsEnabled = FanToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void BreathingToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsBrethingEffectEnabled = BreathingToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void WordByWordCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -472,6 +705,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (WordByWordCombo.SelectedItem is LyricsWordByWordEffectMode mode)
                 _project.LyricsSettings.WordByWordEffectMode = mode;
+            ApplySettingsToPreview();
         }
 
         private void AlignmentCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -479,6 +713,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (AlignmentCombo.SelectedItem is LyricsTextAlignmentType alignment)
                 _project.LyricsSettings.LyricsAlignmentType = alignment;
+            ApplySettingsToPreview();
         }
 
         private void DistortionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -486,6 +721,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (DistortionCombo.SelectedItem is LyricsDistortionMode mode)
                 _project.LyricsSettings.LyricsDistortionMode = mode;
+            ApplySettingsToPreview();
         }
 
         // ---- Дополнительные настройки текста ----
@@ -494,6 +730,7 @@ namespace VK_UI3.EditCreator.Views
         {
             if (_project == null) return;
             _project.LyricsSettings.IsDynamicLyricsFontSize = DynamicFontSizeToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void TranslatedFontSizeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -501,6 +738,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.TranslatedLyricsFontSize = (int)TranslatedFontSizeSlider.Value;
             TranslatedFontSizeLabel.Text = $"Размер перевода: {(int)TranslatedFontSizeSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void PhoneticFontSizeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -508,18 +746,21 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.PhoneticLyricsFontSize = (int)PhoneticFontSizeSlider.Value;
             PhoneticFontSizeLabel.Text = $"Размер фонетики: {(int)PhoneticFontSizeSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void WesternFontBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.LyricsWesternFontFamily = WesternFontBox.Text;
+            ApplySettingsToPreview();
         }
 
         private void CjkFontBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.LyricsCJKFontFamily = CjkFontBox.Text;
+            ApplySettingsToPreview();
         }
 
         private void FontWeightCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -527,6 +768,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (FontWeightCombo.SelectedItem is LyricFontWeight weight)
                 _project.LyricsSettings.LyricsFontWeight = weight;
+            ApplySettingsToPreview();
         }
 
         private void OrientationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -534,18 +776,21 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (OrientationCombo.SelectedItem is LyricsContentOrientation orientation)
                 _project.LyricsSettings.LyricsLineContentOrientation = orientation;
+            ApplySettingsToPreview();
         }
 
         private void AutoWrapToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.AutoWrap = AutoWrapToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void RightToLeftToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsRightToLeftLyric = RightToLeftToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void InnerSpacingSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -553,6 +798,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsLineInnerSpacingFactor = InnerSpacingSlider.Value;
             InnerSpacingLabel.Text = $"Внутренний интервал: {InnerSpacingSlider.Value:0.00}";
+            ApplySettingsToPreview();
         }
 
         private void TranslatedOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -560,6 +806,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.TranslatedLyricsOpacity = (int)TranslatedOpacitySlider.Value;
             TranslatedOpacityLabel.Text = $"Прозрачность перевода: {(int)TranslatedOpacitySlider.Value}%";
+            ApplySettingsToPreview();
         }
 
         private void PhoneticOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -567,6 +814,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.PhoneticLyricsOpacity = (int)PhoneticOpacitySlider.Value;
             PhoneticOpacityLabel.Text = $"Прозрачность фонетики: {(int)PhoneticOpacitySlider.Value}%";
+            ApplySettingsToPreview();
         }
 
         private void TextColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
@@ -576,12 +824,14 @@ namespace VK_UI3.EditCreator.Views
             _project.LyricsSettings.NonCurrentLineFillColor = args.NewColor;
             _project.LyricsSettings.PlayedCurrentLineFillColor = args.NewColor;
             _project.LyricsSettings.UnplayedCurrentLineFillColor = args.NewColor;
+            ApplySettingsToPreview();
         }
 
         private void GlowColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
         {
             if (_project == null) return;
             _project.LyricsSettings.LyricsGlowColor = args.NewColor;
+            ApplySettingsToPreview();
         }
 
         private void StrokeColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
@@ -590,12 +840,14 @@ namespace VK_UI3.EditCreator.Views
             _project.LyricsSettings.LyricsStrokeColor = args.NewColor;
             _project.LyricsSettings.PlayedTextStrokeColor = args.NewColor;
             _project.LyricsSettings.UnplayedTextStrokeColor = args.NewColor;
+            ApplySettingsToPreview();
         }
 
         private void ShadowColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
         {
             if (_project == null) return;
             _project.LyricsSettings.LyricsShadowColor = args.NewColor;
+            ApplySettingsToPreview();
         }
 
         private void GlowScopeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -603,6 +855,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (GlowScopeCombo.SelectedItem is LyricEffectScope scope)
                 _project.LyricsSettings.LyricsGlowEffectScope = scope;
+            ApplySettingsToPreview();
         }
 
         private void GlowAmountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -610,12 +863,14 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsGlowEffectAmount = (int)GlowAmountSlider.Value;
             GlowAmountLabel.Text = $"Сила свечения: {(int)GlowAmountSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void GlowAutoAdjustToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsGlowEffectAmountAutoAdjust = GlowAutoAdjustToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void ScaleAmountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -623,12 +878,14 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsScaleEffectAmount = (int)ScaleAmountSlider.Value;
             ScaleAmountLabel.Text = $"Сила масштаба: {(int)ScaleAmountSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void ScaleAutoAdjustToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsScaleEffectAmountAutoAdjust = ScaleAutoAdjustToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void FloatAmountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -636,12 +893,14 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsFloatAnimationAmount = (int)FloatAmountSlider.Value;
             FloatAmountLabel.Text = $"Сила плавания: {(int)FloatAmountSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void FloatAutoAdjustToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsLyricsFloatAnimationAmountAutoAdjust = FloatAutoAdjustToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void FloatDurationSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -649,6 +908,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsFloatAnimationDuration = (int)FloatDurationSlider.Value;
             FloatDurationLabel.Text = $"Длительность плавания: {(int)FloatDurationSlider.Value} мс";
+            ApplySettingsToPreview();
         }
 
         private void ShadowBlurSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -656,6 +916,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsShadowBlur = ShadowBlurSlider.Value;
             ShadowBlurLabel.Text = $"Размытие тени: {ShadowBlurSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void ShadowOffsetXSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -663,6 +924,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsShadowOffsetX = ShadowOffsetXSlider.Value;
             ShadowOffsetXLabel.Text = $"Смещение тени X: {ShadowOffsetXSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void ShadowOffsetYSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -670,6 +932,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsShadowOffsetY = ShadowOffsetYSlider.Value;
             ShadowOffsetYLabel.Text = $"Смещение тени Y: {ShadowOffsetYSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void TrailLengthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -677,6 +940,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsTrailLength = (int)TrailLengthSlider.Value;
             TrailLengthLabel.Text = $"Длина шлейфа: {(int)TrailLengthSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void TrailOffsetSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -684,6 +948,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsTrailOffset = TrailOffsetSlider.Value;
             TrailOffsetLabel.Text = $"Смещение шлейфа: {TrailOffsetSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void TrailOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -698,6 +963,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsKaraokeWaveWidth = KaraokeWaveWidthSlider.Value;
             KaraokeWaveWidthLabel.Text = $"Ширина караоке-волны: {KaraokeWaveWidthSlider.Value:0.00}";
+            ApplySettingsToPreview();
         }
 
         private void KaraokeWaveBoostSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -705,12 +971,14 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsKaraokeWaveBoost = KaraokeWaveBoostSlider.Value;
             KaraokeWaveBoostLabel.Text = $"Усиление караоке-волны: {KaraokeWaveBoostSlider.Value:0.00}";
+            ApplySettingsToPreview();
         }
 
         private void MotionBlurToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsMotionBlurEnabled = MotionBlurToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void MotionBlurAmountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -718,6 +986,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.MotionBlurAmount = MotionBlurAmountSlider.Value;
             MotionBlurAmountLabel.Text = $"Сила motion blur: {MotionBlurAmountSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void FanAngleSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -725,6 +994,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.FanLyricsAngle = (int)FanAngleSlider.Value;
             FanAngleLabel.Text = $"Угол веера: {(int)FanAngleSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void Angle3DXSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -732,6 +1002,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.Lyrics3DXAngle = (int)Angle3DXSlider.Value;
             Angle3DXLabel.Text = $"3D X: {(int)Angle3DXSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void Angle3DYSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -739,6 +1010,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.Lyrics3DYAngle = (int)Angle3DYSlider.Value;
             Angle3DYLabel.Text = $"3D Y: {(int)Angle3DYSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void Angle3DZSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -746,6 +1018,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.Lyrics3DZAngle = (int)Angle3DZSlider.Value;
             Angle3DZLabel.Text = $"3D Z: {(int)Angle3DZSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void Depth3DSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -753,18 +1026,21 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.Lyrics3DDepth = (int)Depth3DSlider.Value;
             Depth3DLabel.Text = $"Глубина 3D: {(int)Depth3DSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void AutoFit3DToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.Lyrics3DAutoFitLayout = AutoFit3DToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void SupersamplingToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.Is3DSupersamplingEnabled = SupersamplingToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void SupersamplingScaleSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -772,6 +1048,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.Lyrics3DSupersamplingScale = (int)SupersamplingScaleSlider.Value;
             SupersamplingScaleLabel.Text = $"Кратность supersampling: {(int)SupersamplingScaleSlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void WaveAmplitudeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -779,6 +1056,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsWaveAmplitude = WaveAmplitudeSlider.Value;
             WaveAmplitudeLabel.Text = $"Амплитуда волны: {WaveAmplitudeSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void WaveLengthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -786,6 +1064,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsWaveLength = WaveLengthSlider.Value;
             WaveLengthLabel.Text = $"Длина волны: {WaveLengthSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void WaveSpeedSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -793,6 +1072,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsWaveSpeed = WaveSpeedSlider.Value;
             WaveSpeedLabel.Text = $"Скорость волны: {WaveSpeedSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void CurveAmountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -800,6 +1080,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsCurveAmount = CurveAmountSlider.Value;
             CurveAmountLabel.Text = $"Изгиб дуги: {CurveAmountSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void CurveRadiusSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -807,6 +1088,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsCurveRadius = CurveRadiusSlider.Value;
             CurveRadiusLabel.Text = $"Радиус дуги: {CurveRadiusSlider.Value:0}";
+            ApplySettingsToPreview();
         }
 
         private void ScrollEasingTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -814,6 +1096,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (ScrollEasingTypeCombo.SelectedItem is AnimationEasingType type)
                 _project.LyricsSettings.LyricsScrollEasingType = type;
+            ApplySettingsToPreview();
         }
 
         private void ScrollEasingModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -821,6 +1104,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             if (ScrollEasingModeCombo.SelectedItem is AnimationEaseMode mode)
                 _project.LyricsSettings.LyricsScrollEasingMode = mode;
+            ApplySettingsToPreview();
         }
 
         private void ScrollDurationSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -828,6 +1112,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsScrollDuration = (int)ScrollDurationSlider.Value;
             ScrollDurationLabel.Text = $"Длительность скролла: {(int)ScrollDurationSlider.Value} мс";
+            ApplySettingsToPreview();
         }
 
         private void ScrollTopDurationSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -835,6 +1120,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsScrollTopDuration = (int)ScrollTopDurationSlider.Value;
             ScrollTopDurationLabel.Text = $"Скролл вверх: {(int)ScrollTopDurationSlider.Value} мс";
+            ApplySettingsToPreview();
         }
 
         private void ScrollBottomDurationSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -842,6 +1128,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsScrollBottomDuration = (int)ScrollBottomDurationSlider.Value;
             ScrollBottomDurationLabel.Text = $"Скролл вниз: {(int)ScrollBottomDurationSlider.Value} мс";
+            ApplySettingsToPreview();
         }
 
         private void ScrollTopDelaySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -849,6 +1136,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsScrollTopDelay = (int)ScrollTopDelaySlider.Value;
             ScrollTopDelayLabel.Text = $"Задержка вверх: {(int)ScrollTopDelaySlider.Value} мс";
+            ApplySettingsToPreview();
         }
 
         private void ScrollBottomDelaySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -856,6 +1144,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsScrollBottomDelay = (int)ScrollBottomDelaySlider.Value;
             ScrollBottomDelayLabel.Text = $"Задержка вниз: {(int)ScrollBottomDelaySlider.Value} мс";
+            ApplySettingsToPreview();
         }
 
         private void BreathingIntensitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -863,18 +1152,83 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.LyricsSettings.LyricsBreathingIntensity = (int)BreathingIntensitySlider.Value;
             BreathingIntensityLabel.Text = $"Интенсивность дыхания: {(int)BreathingIntensitySlider.Value}";
+            ApplySettingsToPreview();
         }
 
         private void TranslationToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsTranslationEnabled = TranslationToggle.IsOn;
+            ApplySettingsToPreview();
         }
 
         private void PhoneticToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.LyricsSettings.IsPhoneticEnabled = PhoneticToggle.IsOn;
+            ApplySettingsToPreview();
+        }
+
+        // ---- Снежинки ----
+
+        private void SnowEnabledToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.Enabled = SnowEnabledToggle.IsOn;
+        }
+
+        private void SnowCountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.Count = (int)SnowCountSlider.Value;
+            SnowCountLabel.Text = $"Количество снежинок: {(int)SnowCountSlider.Value}";
+        }
+
+        private void SnowLifetimeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.Lifetime = (int)SnowLifetimeSlider.Value;
+            SnowLifetimeLabel.Text = $"Время жизни: {(int)SnowLifetimeSlider.Value}";
+        }
+
+        private void SnowOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.Opacity = (int)SnowOpacitySlider.Value;
+            SnowOpacityLabel.Text = $"Прозрачность: {(int)SnowOpacitySlider.Value}%";
+        }
+
+        private void SnowWindToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.WindVariable = SnowWindToggle.IsOn;
+        }
+
+        private void SnowRainbowToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.UseRainbowColors = SnowRainbowToggle.IsOn;
+        }
+
+        private void SnowColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
+        {
+            if (_project == null) return;
+            _project.SnowSettings.Color = args.NewColor;
+        }
+
+        private void SnowPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null) return;
+            var preset = SnowPresetCombo.SelectedItem as string;
+            _project.SnowSettings.ColorPreset = preset == "—" ? string.Empty : (preset ?? string.Empty);
+        }
+
+        private void SnowShapeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null) return;
+            var shape = SnowShapeCombo.SelectedItem as string;
+            if (!string.IsNullOrEmpty(shape))
+                _project.SnowSettings.Shapes = new[] { shape };
         }
 
         private async void AutoCreateButton_Click(object sender, RoutedEventArgs e)
