@@ -193,7 +193,6 @@
                                     Maximum="1"
                                     Minimum="0"
                                     StepFrequency="0.05"
-                                    ValueChanged="CoverPulseSmoothnessSlider_ValueChanged"
                                     Value="0.5" />
                             </StackPanel>
 
@@ -204,7 +203,6 @@
                                     Maximum="0.3"
                                     Minimum="0"
                                     StepFrequency="0.01"
-                                    ValueChanged="CoverPulseAmountSlider_ValueChanged"
                                     Value="0.06" />
                             </StackPanel>
                         </StackPanel>
@@ -222,7 +220,6 @@
                                             x:Name="FontSizeSlider"
                                             Maximum="72"
                                             Minimum="12"
-                                            ValueChanged="FontSizeSlider_ValueChanged"
                                             Value="24" />
                                     </StackPanel>
 
@@ -232,7 +229,6 @@
                                             x:Name="PlayingLineTopOffsetSlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="PlayingLineTopOffsetSlider_ValueChanged"
                                             Value="45" />
                                     </StackPanel>
 
@@ -243,21 +239,18 @@
                                             Maximum="2"
                                             Minimum="0"
                                             StepFrequency="0.1"
-                                            ValueChanged="LineSpacingSlider_ValueChanged"
                                             Value="0.6" />
                                     </StackPanel>
 
                                     <ComboBox
                                         x:Name="AlignmentCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Выравнивание"
-                                        SelectionChanged="AlignmentCombo_SelectionChanged" />
+                                        Header="Выравнивание" />
 
                                     <ToggleSwitch
                                         x:Name="DynamicFontSizeToggle"
                                         Header="Динамический размер шрифта"
-                                        IsOn="True"
-                                        Toggled="DynamicFontSizeToggle_Toggled" />
+                                        IsOn="True" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="TranslatedFontSizeLabel" Text="Размер перевода: 12" />
@@ -265,7 +258,6 @@
                                             x:Name="TranslatedFontSizeSlider"
                                             Maximum="48"
                                             Minimum="8"
-                                            ValueChanged="TranslatedFontSizeSlider_ValueChanged"
                                             Value="12" />
                                     </StackPanel>
 
@@ -275,42 +267,35 @@
                                             x:Name="PhoneticFontSizeSlider"
                                             Maximum="48"
                                             Minimum="8"
-                                            ValueChanged="PhoneticFontSizeSlider_ValueChanged"
                                             Value="12" />
                                     </StackPanel>
 
                                     <TextBox
                                         x:Name="WesternFontBox"
                                         Header="Шрифт (латиница)"
-                                        Text="Arial"
-                                        TextChanged="WesternFontBox_TextChanged" />
+                                        Text="Arial" />
                                     <TextBox
                                         x:Name="CjkFontBox"
                                         Header="Шрифт (CJK)"
-                                        Text="Arial"
-                                        TextChanged="CjkFontBox_TextChanged" />
+                                        Text="Arial" />
 
                                     <ComboBox
                                         x:Name="FontWeightCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Насыщенность шрифта"
-                                        SelectionChanged="FontWeightCombo_SelectionChanged" />
+                                        Header="Насыщенность шрифта" />
                                     <ComboBox
                                         x:Name="OrientationCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Ориентация строк"
-                                        SelectionChanged="OrientationCombo_SelectionChanged" />
+                                        Header="Ориентация строк" />
 
                                     <ToggleSwitch
                                         x:Name="AutoWrapToggle"
                                         Header="Перенос строк"
-                                        IsOn="True"
-                                        Toggled="AutoWrapToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="RightToLeftToggle"
                                         Header="Справа налево"
-                                        IsOn="False"
-                                        Toggled="RightToLeftToggle_Toggled" />
+                                        IsOn="False" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="InnerSpacingLabel" Text="Внутренний интервал: 0.1" />
@@ -319,7 +304,6 @@
                                             Maximum="1"
                                             Minimum="0"
                                             StepFrequency="0.05"
-                                            ValueChanged="InnerSpacingSlider_ValueChanged"
                                             Value="0.1" />
                                     </StackPanel>
                                 </StackPanel>
@@ -333,7 +317,6 @@
                                             x:Name="PlayedOpacitySlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="PlayedOpacitySlider_ValueChanged"
                                             Value="100" />
                                     </StackPanel>
 
@@ -343,7 +326,6 @@
                                             x:Name="UnplayedOpacitySlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="UnplayedOpacitySlider_ValueChanged"
                                             Value="35" />
                                     </StackPanel>
 
@@ -353,7 +335,6 @@
                                             x:Name="StrokeWidthSlider"
                                             Maximum="10"
                                             Minimum="0"
-                                            ValueChanged="StrokeWidthSlider_ValueChanged"
                                             Value="0" />
                                     </StackPanel>
 
@@ -363,7 +344,6 @@
                                             x:Name="TranslatedOpacitySlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="TranslatedOpacitySlider_ValueChanged"
                                             Value="70" />
                                     </StackPanel>
 
@@ -373,22 +353,17 @@
                                             x:Name="PhoneticOpacitySlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="PhoneticOpacitySlider_ValueChanged"
                                             Value="60" />
                                     </StackPanel>
 
                                     <ColorPicker
-                                        x:Name="TextColorPicker"
-                                        ColorChanged="TextColorPicker_ColorChanged" />
+                                        x:Name="TextColorPicker" />
                                     <ColorPicker
-                                        x:Name="GlowColorPicker"
-                                        ColorChanged="GlowColorPicker_ColorChanged" />
+                                        x:Name="GlowColorPicker" />
                                     <ColorPicker
-                                        x:Name="StrokeColorPicker"
-                                        ColorChanged="StrokeColorPicker_ColorChanged" />
+                                        x:Name="StrokeColorPicker" />
                                     <ColorPicker
-                                        x:Name="ShadowColorPicker"
-                                        ColorChanged="ShadowColorPicker_ColorChanged" />
+                                        x:Name="ShadowColorPicker" />
                                 </StackPanel>
                             </Expander>
 
@@ -397,70 +372,57 @@
                                     <ComboBox
                                         x:Name="WordByWordCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Пословный эффект"
-                                        SelectionChanged="WordByWordCombo_SelectionChanged" />
+                                        Header="Пословный эффект" />
 
                                     <ToggleSwitch
                                         x:Name="GlowToggle"
                                         Header="Свечение"
-                                        IsOn="True"
-                                        Toggled="GlowToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="BlurToggle"
                                         Header="Размытие"
-                                        IsOn="True"
-                                        Toggled="BlurToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="ScaleToggle"
                                         Header="Масштаб"
-                                        IsOn="True"
-                                        Toggled="ScaleToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="FloatToggle"
                                         Header="Плавающий текст"
-                                        IsOn="True"
-                                        Toggled="FloatToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="FadeOutToggle"
                                         Header="Затухание"
-                                        IsOn="True"
-                                        Toggled="FadeOutToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="OutOfSightToggle"
                                         Header="Эффект вне поля зрения"
-                                        IsOn="True"
-                                        Toggled="OutOfSightToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="ShadowToggle"
                                         Header="Тень"
-                                        IsOn="False"
-                                        Toggled="ShadowToggle_Toggled" />
+                                        IsOn="False" />
                                     <ToggleSwitch
                                         x:Name="MirrorToggle"
                                         Header="Зеркало"
-                                        IsOn="False"
-                                        Toggled="MirrorToggle_Toggled" />
+                                        IsOn="False" />
                                     <ToggleSwitch
                                         x:Name="TrailToggle"
                                         Header="Шлейф"
-                                        IsOn="False"
-                                        Toggled="TrailToggle_Toggled" />
+                                        IsOn="False" />
                                     <ToggleSwitch
                                         x:Name="KaraokeWaveToggle"
                                         Header="Караоке-волна"
-                                        IsOn="False"
-                                        Toggled="KaraokeWaveToggle_Toggled" />
+                                        IsOn="False" />
                                     <ToggleSwitch
                                         x:Name="BreathingToggle"
                                         Header="Дыхание"
-                                        IsOn="False"
-                                        Toggled="BreathingToggle_Toggled" />
+                                        IsOn="False" />
 
                                     <ComboBox
                                         x:Name="GlowScopeCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Область свечения"
-                                        SelectionChanged="GlowScopeCombo_SelectionChanged" />
+                                        Header="Область свечения" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="GlowAmountLabel" Text="Сила свечения: 8" />
@@ -468,14 +430,12 @@
                                             x:Name="GlowAmountSlider"
                                             Maximum="40"
                                             Minimum="0"
-                                            ValueChanged="GlowAmountSlider_ValueChanged"
                                             Value="8" />
                                     </StackPanel>
                                     <ToggleSwitch
                                         x:Name="GlowAutoAdjustToggle"
                                         Header="Авто-подстройка свечения"
-                                        IsOn="True"
-                                        Toggled="GlowAutoAdjustToggle_Toggled" />
+                                        IsOn="True" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="ScaleAmountLabel" Text="Сила масштаба: 115" />
@@ -483,14 +443,12 @@
                                             x:Name="ScaleAmountSlider"
                                             Maximum="200"
                                             Minimum="100"
-                                            ValueChanged="ScaleAmountSlider_ValueChanged"
                                             Value="115" />
                                     </StackPanel>
                                     <ToggleSwitch
                                         x:Name="ScaleAutoAdjustToggle"
                                         Header="Авто-подстройка масштаба"
-                                        IsOn="True"
-                                        Toggled="ScaleAutoAdjustToggle_Toggled" />
+                                        IsOn="True" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="FloatAmountLabel" Text="Сила плавания: 8" />
@@ -498,14 +456,12 @@
                                             x:Name="FloatAmountSlider"
                                             Maximum="40"
                                             Minimum="0"
-                                            ValueChanged="FloatAmountSlider_ValueChanged"
                                             Value="8" />
                                     </StackPanel>
                                     <ToggleSwitch
                                         x:Name="FloatAutoAdjustToggle"
                                         Header="Авто-подстройка плавания"
-                                        IsOn="True"
-                                        Toggled="FloatAutoAdjustToggle_Toggled" />
+                                        IsOn="True" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="FloatDurationLabel" Text="Длительность плавания: 450 мс" />
@@ -514,7 +470,6 @@
                                             Maximum="2000"
                                             Minimum="100"
                                             StepFrequency="50"
-                                            ValueChanged="FloatDurationSlider_ValueChanged"
                                             Value="450" />
                                     </StackPanel>
 
@@ -524,7 +479,6 @@
                                             x:Name="ShadowBlurSlider"
                                             Maximum="30"
                                             Minimum="0"
-                                            ValueChanged="ShadowBlurSlider_ValueChanged"
                                             Value="4" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -533,7 +487,6 @@
                                             x:Name="ShadowOffsetXSlider"
                                             Maximum="30"
                                             Minimum="-30"
-                                            ValueChanged="ShadowOffsetXSlider_ValueChanged"
                                             Value="0" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -542,7 +495,6 @@
                                             x:Name="ShadowOffsetYSlider"
                                             Maximum="30"
                                             Minimum="-30"
-                                            ValueChanged="ShadowOffsetYSlider_ValueChanged"
                                             Value="2" />
                                     </StackPanel>
 
@@ -552,7 +504,6 @@
                                             x:Name="TrailLengthSlider"
                                             Maximum="8"
                                             Minimum="1"
-                                            ValueChanged="TrailLengthSlider_ValueChanged"
                                             Value="3" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -561,7 +512,6 @@
                                             x:Name="TrailOffsetSlider"
                                             Maximum="30"
                                             Minimum="0"
-                                            ValueChanged="TrailOffsetSlider_ValueChanged"
                                             Value="6" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -570,7 +520,6 @@
                                             x:Name="TrailOpacitySlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="TrailOpacitySlider_ValueChanged"
                                             Value="30" />
                                     </StackPanel>
 
@@ -581,7 +530,6 @@
                                             Maximum="1"
                                             Minimum="0.01"
                                             StepFrequency="0.01"
-                                            ValueChanged="KaraokeWaveWidthSlider_ValueChanged"
                                             Value="0.35" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -591,22 +539,19 @@
                                             Maximum="3"
                                             Minimum="1"
                                             StepFrequency="0.05"
-                                            ValueChanged="KaraokeWaveBoostSlider_ValueChanged"
                                             Value="1.35" />
                                     </StackPanel>
 
                                     <ToggleSwitch
                                         x:Name="MotionBlurToggle"
                                         Header="Motion blur"
-                                        IsOn="False"
-                                        Toggled="MotionBlurToggle_Toggled" />
+                                        IsOn="False" />
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="MotionBlurAmountLabel" Text="Сила motion blur: 6" />
                                         <Slider
                                             x:Name="MotionBlurAmountSlider"
                                             Maximum="30"
                                             Minimum="0"
-                                            ValueChanged="MotionBlurAmountSlider_ValueChanged"
                                             Value="6" />
                                     </StackPanel>
                                 </StackPanel>
@@ -617,13 +562,11 @@
                                     <ToggleSwitch
                                         x:Name="Toggle3D"
                                         Header="3D"
-                                        IsOn="False"
-                                        Toggled="Toggle3D_Toggled" />
+                                        IsOn="False" />
                                     <ToggleSwitch
                                         x:Name="FanToggle"
                                         Header="Веер"
-                                        IsOn="False"
-                                        Toggled="FanToggle_Toggled" />
+                                        IsOn="False" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="FanAngleLabel" Text="Угол веера: 30" />
@@ -631,7 +574,6 @@
                                             x:Name="FanAngleSlider"
                                             Maximum="90"
                                             Minimum="0"
-                                            ValueChanged="FanAngleSlider_ValueChanged"
                                             Value="30" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -640,7 +582,6 @@
                                             x:Name="Angle3DXSlider"
                                             Maximum="90"
                                             Minimum="-90"
-                                            ValueChanged="Angle3DXSlider_ValueChanged"
                                             Value="30" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -649,7 +590,6 @@
                                             x:Name="Angle3DYSlider"
                                             Maximum="90"
                                             Minimum="-90"
-                                            ValueChanged="Angle3DYSlider_ValueChanged"
                                             Value="0" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -658,7 +598,6 @@
                                             x:Name="Angle3DZSlider"
                                             Maximum="90"
                                             Minimum="-90"
-                                            ValueChanged="Angle3DZSlider_ValueChanged"
                                             Value="0" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -668,26 +607,22 @@
                                             Maximum="3000"
                                             Minimum="100"
                                             StepFrequency="50"
-                                            ValueChanged="Depth3DSlider_ValueChanged"
                                             Value="1000" />
                                     </StackPanel>
                                     <ToggleSwitch
                                         x:Name="AutoFit3DToggle"
                                         Header="Авто-подгонка 3D"
-                                        IsOn="False"
-                                        Toggled="AutoFit3DToggle_Toggled" />
+                                        IsOn="False" />
                                     <ToggleSwitch
                                         x:Name="SupersamplingToggle"
                                         Header="3D supersampling"
-                                        IsOn="False"
-                                        Toggled="SupersamplingToggle_Toggled" />
+                                        IsOn="False" />
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="SupersamplingScaleLabel" Text="Кратность supersampling: 2" />
                                         <Slider
                                             x:Name="SupersamplingScaleSlider"
                                             Maximum="4"
                                             Minimum="2"
-                                            ValueChanged="SupersamplingScaleSlider_ValueChanged"
                                             Value="2" />
                                     </StackPanel>
                                 </StackPanel>
@@ -698,8 +633,7 @@
                                     <ComboBox
                                         x:Name="DistortionCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Искажение"
-                                        SelectionChanged="DistortionCombo_SelectionChanged" />
+                                        Header="Искажение" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="WaveAmplitudeLabel" Text="Амплитуда волны: 12" />
@@ -707,7 +641,6 @@
                                             x:Name="WaveAmplitudeSlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="WaveAmplitudeSlider_ValueChanged"
                                             Value="12" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -717,7 +650,6 @@
                                             Maximum="1000"
                                             Minimum="20"
                                             StepFrequency="10"
-                                            ValueChanged="WaveLengthSlider_ValueChanged"
                                             Value="220" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -726,7 +658,6 @@
                                             x:Name="WaveSpeedSlider"
                                             Maximum="300"
                                             Minimum="0"
-                                            ValueChanged="WaveSpeedSlider_ValueChanged"
                                             Value="60" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -735,7 +666,6 @@
                                             x:Name="CurveAmountSlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="CurveAmountSlider_ValueChanged"
                                             Value="30" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -745,7 +675,6 @@
                                             Maximum="2000"
                                             Minimum="100"
                                             StepFrequency="50"
-                                            ValueChanged="CurveRadiusSlider_ValueChanged"
                                             Value="600" />
                                     </StackPanel>
                                 </StackPanel>
@@ -756,13 +685,11 @@
                                     <ComboBox
                                         x:Name="ScrollEasingTypeCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Тип сглаживания"
-                                        SelectionChanged="ScrollEasingTypeCombo_SelectionChanged" />
+                                        Header="Тип сглаживания" />
                                     <ComboBox
                                         x:Name="ScrollEasingModeCombo"
                                         HorizontalAlignment="Stretch"
-                                        Header="Режим сглаживания"
-                                        SelectionChanged="ScrollEasingModeCombo_SelectionChanged" />
+                                        Header="Режим сглаживания" />
 
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="ScrollDurationLabel" Text="Длительность скролла: 500 мс" />
@@ -771,7 +698,6 @@
                                             Maximum="2000"
                                             Minimum="0"
                                             StepFrequency="50"
-                                            ValueChanged="ScrollDurationSlider_ValueChanged"
                                             Value="500" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -781,7 +707,6 @@
                                             Maximum="2000"
                                             Minimum="0"
                                             StepFrequency="50"
-                                            ValueChanged="ScrollTopDurationSlider_ValueChanged"
                                             Value="500" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -791,7 +716,6 @@
                                             Maximum="2000"
                                             Minimum="0"
                                             StepFrequency="50"
-                                            ValueChanged="ScrollBottomDurationSlider_ValueChanged"
                                             Value="500" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -801,7 +725,6 @@
                                             Maximum="1000"
                                             Minimum="0"
                                             StepFrequency="50"
-                                            ValueChanged="ScrollTopDelaySlider_ValueChanged"
                                             Value="0" />
                                     </StackPanel>
                                     <StackPanel Spacing="4">
@@ -811,7 +734,6 @@
                                             Maximum="1000"
                                             Minimum="0"
                                             StepFrequency="50"
-                                            ValueChanged="ScrollBottomDelaySlider_ValueChanged"
                                             Value="0" />
                                     </StackPanel>
                                 </StackPanel>
@@ -825,7 +747,6 @@
                                             x:Name="BreathingIntensitySlider"
                                             Maximum="100"
                                             Minimum="0"
-                                            ValueChanged="BreathingIntensitySlider_ValueChanged"
                                             Value="80" />
                                     </StackPanel>
                                 </StackPanel>
@@ -836,13 +757,11 @@
                                     <ToggleSwitch
                                         x:Name="TranslationToggle"
                                         Header="Перевод"
-                                        IsOn="True"
-                                        Toggled="TranslationToggle_Toggled" />
+                                        IsOn="True" />
                                     <ToggleSwitch
                                         x:Name="PhoneticToggle"
                                         Header="Фонетика"
-                                        IsOn="False"
-                                        Toggled="PhoneticToggle_Toggled" />
+                                        IsOn="False" />
                                 </StackPanel>
                             </Expander>
 
@@ -855,8 +774,7 @@
                             <ToggleSwitch
                                 x:Name="SnowEnabledToggle"
                                 Header="Включить снежинки"
-                                IsOn="False"
-                                Toggled="SnowEnabledToggle_Toggled" />
+                                IsOn="False" />
 
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="SnowCountLabel" Text="Количество снежинок: 100" />
@@ -865,7 +783,6 @@
                                     Maximum="1000"
                                     Minimum="1"
                                     StepFrequency="10"
-                                    ValueChanged="SnowCountSlider_ValueChanged"
                                     Value="100" />
                             </StackPanel>
 
@@ -876,7 +793,6 @@
                                     Maximum="3000"
                                     Minimum="20"
                                     StepFrequency="20"
-                                    ValueChanged="SnowLifetimeSlider_ValueChanged"
                                     Value="900" />
                             </StackPanel>
 
@@ -886,36 +802,30 @@
                                     x:Name="SnowOpacitySlider"
                                     Maximum="100"
                                     Minimum="0"
-                                    ValueChanged="SnowOpacitySlider_ValueChanged"
                                     Value="50" />
                             </StackPanel>
 
                             <ToggleSwitch
                                 x:Name="SnowWindToggle"
                                 Header="Переменчивый ветер"
-                                IsOn="False"
-                                Toggled="SnowWindToggle_Toggled" />
+                                IsOn="False" />
                             <ToggleSwitch
                                 x:Name="SnowRainbowToggle"
                                 Header="Разноцветные снежинки"
-                                IsOn="False"
-                                Toggled="SnowRainbowToggle_Toggled" />
+                                IsOn="False" />
 
                             <ColorPicker
-                                x:Name="SnowColorPicker"
-                                ColorChanged="SnowColorPicker_ColorChanged" />
+                                x:Name="SnowColorPicker" />
 
                             <ComboBox
                                 x:Name="SnowPresetCombo"
                                 HorizontalAlignment="Stretch"
-                                Header="Пресет палитры"
-                                SelectionChanged="SnowPresetCombo_SelectionChanged" />
+                                Header="Пресет палитры" />
 
                             <ComboBox
                                 x:Name="SnowShapeCombo"
                                 HorizontalAlignment="Stretch"
-                                Header="Форма снежинок"
-                                SelectionChanged="SnowShapeCombo_SelectionChanged" />
+                                Header="Форма снежинок" />
                         </StackPanel>
                     </Expander>
 
@@ -925,8 +835,7 @@
                             <ToggleSwitch
                                 x:Name="AntigravityEnabledToggle"
                                 Header="Включить Antigravity"
-                                IsOn="False"
-                                Toggled="AntigravityEnabledToggle_Toggled" />
+                                IsOn="False" />
 
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="AntigravityCountLabel" Text="Количество частиц: 1200" />
@@ -935,7 +844,6 @@
                                     Maximum="5000"
                                     Minimum="0"
                                     StepFrequency="100"
-                                    ValueChanged="AntigravityCountSlider_ValueChanged"
                                     Value="1200" />
                             </StackPanel>
 
@@ -945,20 +853,17 @@
                                     x:Name="AntigravityOpacitySlider"
                                     Maximum="100"
                                     Minimum="0"
-                                    ValueChanged="AntigravityOpacitySlider_ValueChanged"
                                     Value="60" />
                             </StackPanel>
 
                             <ComboBox
                                 x:Name="AntigravityColorModeCombo"
                                 HorizontalAlignment="Stretch"
-                                Header="Режим окрашивания"
-                                SelectionChanged="AntigravityColorModeCombo_SelectionChanged" />
+                                Header="Режим окрашивания" />
                             <ComboBox
                                 x:Name="AntigravityShapeCombo"
                                 HorizontalAlignment="Stretch"
-                                Header="Форма частиц"
-                                SelectionChanged="AntigravityShapeCombo_SelectionChanged" />
+                                Header="Форма частиц" />
 
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="AntigravityMagnetLabel" Text="Радиус притяжения: 170" />
@@ -967,7 +872,6 @@
                                     Maximum="400"
                                     Minimum="50"
                                     StepFrequency="10"
-                                    ValueChanged="AntigravityMagnetSlider_ValueChanged"
                                     Value="170" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -977,7 +881,6 @@
                                     Maximum="300"
                                     Minimum="20"
                                     StepFrequency="10"
-                                    ValueChanged="AntigravityRingSlider_ValueChanged"
                                     Value="120" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -987,7 +890,6 @@
                                     Maximum="2"
                                     Minimum="0"
                                     StepFrequency="0.05"
-                                    ValueChanged="AntigravityWaveSpeedSlider_ValueChanged"
                                     Value="0.4" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -997,7 +899,6 @@
                                     Maximum="3"
                                     Minimum="0"
                                     StepFrequency="0.1"
-                                    ValueChanged="AntigravityWaveAmpSlider_ValueChanged"
                                     Value="1" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1007,7 +908,6 @@
                                     Maximum="10"
                                     Minimum="1"
                                     StepFrequency="1"
-                                    ValueChanged="AntigravityWaveCountSlider_ValueChanged"
                                     Value="3" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1017,7 +917,6 @@
                                     Maximum="3"
                                     Minimum="0.2"
                                     StepFrequency="0.05"
-                                    ValueChanged="AntigravitySizeSlider_ValueChanged"
                                     Value="0.9" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1027,7 +926,6 @@
                                     Maximum="1"
                                     Minimum="0"
                                     StepFrequency="0.01"
-                                    ValueChanged="AntigravityColorSpeedSlider_ValueChanged"
                                     Value="0.05" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1037,7 +935,6 @@
                                     Maximum="2"
                                     Minimum="-2"
                                     StepFrequency="0.05"
-                                    ValueChanged="AntigravityRotationSlider_ValueChanged"
                                     Value="0" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1047,7 +944,6 @@
                                     Maximum="2"
                                     Minimum="0"
                                     StepFrequency="0.1"
-                                    ValueChanged="AntigravityDepthSlider_ValueChanged"
                                     Value="1" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1057,7 +953,6 @@
                                     Maximum="10"
                                     Minimum="0"
                                     StepFrequency="0.1"
-                                    ValueChanged="AntigravityPulseSlider_ValueChanged"
                                     Value="3" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1067,7 +962,6 @@
                                     Maximum="50"
                                     Minimum="1"
                                     StepFrequency="1"
-                                    ValueChanged="AntigravityFieldSlider_ValueChanged"
                                     Value="10" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1076,7 +970,6 @@
                                     x:Name="AntigravityAmbientSlider"
                                     Maximum="100"
                                     Minimum="0"
-                                    ValueChanged="AntigravityAmbientSlider_ValueChanged"
                                     Value="25" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1085,7 +978,6 @@
                                     x:Name="AntigravityVarianceSlider"
                                     Maximum="100"
                                     Minimum="0"
-                                    ValueChanged="AntigravityVarianceSlider_ValueChanged"
                                     Value="100" />
                             </StackPanel>
                             <StackPanel Spacing="4">
@@ -1095,35 +987,29 @@
                                     Maximum="1"
                                     Minimum="0.01"
                                     StepFrequency="0.01"
-                                    ValueChanged="AntigravityLerpSlider_ValueChanged"
                                     Value="0.05" />
                             </StackPanel>
 
                             <ToggleSwitch
                                 x:Name="AntigravityAutoToggle"
                                 Header="Автоанимация"
-                                IsOn="True"
-                                Toggled="AntigravityAutoToggle_Toggled" />
+                                IsOn="True" />
                             <ToggleSwitch
                                 x:Name="AntigravityAudioToggle"
                                 Header="Реакция на музыку"
-                                IsOn="True"
-                                Toggled="AntigravityAudioToggle_Toggled" />
+                                IsOn="True" />
                             <ToggleSwitch
                                 x:Name="AntigravityLineToggle"
                                 Header="Линия-осциллограмма"
-                                IsOn="True"
-                                Toggled="AntigravityLineToggle_Toggled" />
+                                IsOn="True" />
                             <ToggleSwitch
                                 x:Name="AntigravityInteractiveToggle"
                                 Header="Реакция на курсор"
-                                IsOn="True"
-                                Toggled="AntigravityInteractiveToggle_Toggled" />
+                                IsOn="True" />
                             <ToggleSwitch
                                 x:Name="AntigravityClickBurstToggle"
                                 Header="Взрыв по клику"
-                                IsOn="True"
-                                Toggled="AntigravityClickBurstToggle_Toggled" />
+                                IsOn="True" />
                         </StackPanel>
                     </Expander>
 
