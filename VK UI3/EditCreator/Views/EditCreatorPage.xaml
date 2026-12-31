@@ -919,6 +919,214 @@
                         </StackPanel>
                     </Expander>
 
+                    <!--  Antigravity  -->
+                    <Expander Header="Antigravity" HorizontalAlignment="Stretch" IsExpanded="False">
+                        <StackPanel Spacing="8">
+                            <ToggleSwitch
+                                x:Name="AntigravityEnabledToggle"
+                                Header="Включить Antigravity"
+                                IsOn="False"
+                                Toggled="AntigravityEnabledToggle_Toggled" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityCountLabel" Text="Количество частиц: 1200" />
+                                <Slider
+                                    x:Name="AntigravityCountSlider"
+                                    Maximum="5000"
+                                    Minimum="0"
+                                    StepFrequency="100"
+                                    ValueChanged="AntigravityCountSlider_ValueChanged"
+                                    Value="1200" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityOpacityLabel" Text="Прозрачность: 60%" />
+                                <Slider
+                                    x:Name="AntigravityOpacitySlider"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    ValueChanged="AntigravityOpacitySlider_ValueChanged"
+                                    Value="60" />
+                            </StackPanel>
+
+                            <ComboBox
+                                x:Name="AntigravityColorModeCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Режим окрашивания"
+                                SelectionChanged="AntigravityColorModeCombo_SelectionChanged" />
+                            <ComboBox
+                                x:Name="AntigravityShapeCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Форма частиц"
+                                SelectionChanged="AntigravityShapeCombo_SelectionChanged" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityMagnetLabel" Text="Радиус притяжения: 170" />
+                                <Slider
+                                    x:Name="AntigravityMagnetSlider"
+                                    Maximum="400"
+                                    Minimum="50"
+                                    StepFrequency="10"
+                                    ValueChanged="AntigravityMagnetSlider_ValueChanged"
+                                    Value="170" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityRingLabel" Text="Радиус кольца: 120" />
+                                <Slider
+                                    x:Name="AntigravityRingSlider"
+                                    Maximum="300"
+                                    Minimum="20"
+                                    StepFrequency="10"
+                                    ValueChanged="AntigravityRingSlider_ValueChanged"
+                                    Value="120" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityWaveSpeedLabel" Text="Скорость волны: 0.40" />
+                                <Slider
+                                    x:Name="AntigravityWaveSpeedSlider"
+                                    Maximum="2"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    ValueChanged="AntigravityWaveSpeedSlider_ValueChanged"
+                                    Value="0.4" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityWaveAmpLabel" Text="Амплитуда волны: 1.00" />
+                                <Slider
+                                    x:Name="AntigravityWaveAmpSlider"
+                                    Maximum="3"
+                                    Minimum="0"
+                                    StepFrequency="0.1"
+                                    ValueChanged="AntigravityWaveAmpSlider_ValueChanged"
+                                    Value="1" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityWaveCountLabel" Text="Число волн: 3" />
+                                <Slider
+                                    x:Name="AntigravityWaveCountSlider"
+                                    Maximum="10"
+                                    Minimum="1"
+                                    StepFrequency="1"
+                                    ValueChanged="AntigravityWaveCountSlider_ValueChanged"
+                                    Value="3" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravitySizeLabel" Text="Размер частиц: 0.90" />
+                                <Slider
+                                    x:Name="AntigravitySizeSlider"
+                                    Maximum="3"
+                                    Minimum="0.2"
+                                    StepFrequency="0.05"
+                                    ValueChanged="AntigravitySizeSlider_ValueChanged"
+                                    Value="0.9" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityColorSpeedLabel" Text="Скорость цвета: 0.05" />
+                                <Slider
+                                    x:Name="AntigravityColorSpeedSlider"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    StepFrequency="0.01"
+                                    ValueChanged="AntigravityColorSpeedSlider_ValueChanged"
+                                    Value="0.05" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityRotationLabel" Text="Скорость вращения: 0.00" />
+                                <Slider
+                                    x:Name="AntigravityRotationSlider"
+                                    Maximum="2"
+                                    Minimum="-2"
+                                    StepFrequency="0.05"
+                                    ValueChanged="AntigravityRotationSlider_ValueChanged"
+                                    Value="0" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityDepthLabel" Text="Глубина сцены: 1.00" />
+                                <Slider
+                                    x:Name="AntigravityDepthSlider"
+                                    Maximum="2"
+                                    Minimum="0"
+                                    StepFrequency="0.1"
+                                    ValueChanged="AntigravityDepthSlider_ValueChanged"
+                                    Value="1" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityPulseLabel" Text="Скорость пульсации: 3.00" />
+                                <Slider
+                                    x:Name="AntigravityPulseSlider"
+                                    Maximum="10"
+                                    Minimum="0"
+                                    StepFrequency="0.1"
+                                    ValueChanged="AntigravityPulseSlider_ValueChanged"
+                                    Value="3" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityFieldLabel" Text="Сила поля: 10" />
+                                <Slider
+                                    x:Name="AntigravityFieldSlider"
+                                    Maximum="50"
+                                    Minimum="1"
+                                    StepFrequency="1"
+                                    ValueChanged="AntigravityFieldSlider_ValueChanged"
+                                    Value="10" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityAmbientLabel" Text="Базовая яркость: 25%" />
+                                <Slider
+                                    x:Name="AntigravityAmbientSlider"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    ValueChanged="AntigravityAmbientSlider_ValueChanged"
+                                    Value="25" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityVarianceLabel" Text="Разброс пульсации: 100%" />
+                                <Slider
+                                    x:Name="AntigravityVarianceSlider"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    ValueChanged="AntigravityVarianceSlider_ValueChanged"
+                                    Value="100" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityLerpLabel" Text="Скорость отклика: 0.05" />
+                                <Slider
+                                    x:Name="AntigravityLerpSlider"
+                                    Maximum="1"
+                                    Minimum="0.01"
+                                    StepFrequency="0.01"
+                                    ValueChanged="AntigravityLerpSlider_ValueChanged"
+                                    Value="0.05" />
+                            </StackPanel>
+
+                            <ToggleSwitch
+                                x:Name="AntigravityAutoToggle"
+                                Header="Автоанимация"
+                                IsOn="True"
+                                Toggled="AntigravityAutoToggle_Toggled" />
+                            <ToggleSwitch
+                                x:Name="AntigravityAudioToggle"
+                                Header="Реакция на музыку"
+                                IsOn="True"
+                                Toggled="AntigravityAudioToggle_Toggled" />
+                            <ToggleSwitch
+                                x:Name="AntigravityLineToggle"
+                                Header="Линия-осциллограмма"
+                                IsOn="True"
+                                Toggled="AntigravityLineToggle_Toggled" />
+                            <ToggleSwitch
+                                x:Name="AntigravityInteractiveToggle"
+                                Header="Реакция на курсор"
+                                IsOn="True"
+                                Toggled="AntigravityInteractiveToggle_Toggled" />
+                            <ToggleSwitch
+                                x:Name="AntigravityClickBurstToggle"
+                                Header="Взрыв по клику"
+                                IsOn="True"
+                                Toggled="AntigravityClickBurstToggle_Toggled" />
+                        </StackPanel>
+                    </Expander>
+
                     <!--  Видео  -->
                     <Expander Header="Видео для эдита" HorizontalAlignment="Stretch" IsExpanded="True">
                         <StackPanel Spacing="8">

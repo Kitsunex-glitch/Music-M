@@ -137,6 +137,7 @@ namespace VK_UI3.EditCreator.Services
                     var audioWriter = new AudioWriter(output, segment, audioSettings.SamplesPerFrame);
                     var pulseState = new CoverPulseState();
                     var snowRenderer = new SnowFrameRenderer(project.SnowSettings);
+                    var antigravityRenderer = new AntigravityFrameRenderer(project.AntigravitySettings);
 
                     for (int f = 0; f < totalFrames; f++)
                     {
@@ -152,6 +153,7 @@ namespace VK_UI3.EditCreator.Services
                             coverBitmap,
                             lyricsRenderer,
                             snowRenderer,
+                            antigravityRenderer,
                             clipStreams,
                             envelope,
                             pulseState,
@@ -201,6 +203,7 @@ namespace VK_UI3.EditCreator.Services
             CanvasBitmap coverBitmap,
             LyricsFrameRenderer lyricsRenderer,
             SnowFrameRenderer snowRenderer,
+            AntigravityFrameRenderer antigravityRenderer,
             Dictionary<string, MediaFile> clipStreams,
             AudioEnvelope envelope,
             CoverPulseState pulseState,
@@ -229,6 +232,9 @@ namespace VK_UI3.EditCreator.Services
                     // из-за чего поверх картинки появлялось «замыливание».
                     DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, coverEnergy, blur: false, pulseAmount: project.CoverPulseAmount);
                 }
+
+                // Фон Antigravity (под текстом).
+                antigravityRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps, energy);
 
                 if (lyricsRenderer != null && scene != null &&
                     (scene.Type == EditSceneType.Lyrics || scene.Type == EditSceneType.Cover))

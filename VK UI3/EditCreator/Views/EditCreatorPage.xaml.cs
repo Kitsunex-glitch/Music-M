@@ -72,6 +72,11 @@ namespace VK_UI3.EditCreator.Views
             SnowShapeCombo.ItemsSource = new[] { "circle", "square", "star", "snowflake", "heart", "hexagon", "triangle", "leaf" };
             SnowShapeCombo.SelectedIndex = 0;
 
+            AntigravityColorModeCombo.ItemsSource = Enum.GetValues(typeof(VK_UI3.Visualization.Antigravity.AntigravityColorMode));
+            AntigravityColorModeCombo.SelectedItem = VK_UI3.Visualization.Antigravity.AntigravityColorMode.Conic;
+            AntigravityShapeCombo.ItemsSource = Enum.GetValues(typeof(VK_UI3.Visualization.Antigravity.AntigravityParticleShape));
+            AntigravityShapeCombo.SelectedItem = VK_UI3.Visualization.Antigravity.AntigravityParticleShape.Capsule;
+
             Loaded += EditCreatorPage_Loaded;
             Unloaded += EditCreatorPage_Unloaded;
         }
@@ -1557,6 +1562,170 @@ namespace VK_UI3.EditCreator.Views
             if (!string.IsNullOrEmpty(shape))
                 _project.SnowSettings.Shapes = new[] { shape };
             ApplySnowSettingsToPreview();
+        }
+
+        // ---- Antigravity ----
+
+        private void AntigravityEnabledToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.Enabled = AntigravityEnabledToggle.IsOn;
+        }
+
+        private void AntigravityCountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.ParticleCount = (int)AntigravityCountSlider.Value;
+            AntigravityCountLabel.Text = $"Количество частиц: {(int)AntigravityCountSlider.Value}";
+        }
+
+        private void AntigravityOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.Opacity = AntigravityOpacitySlider.Value / 100.0;
+            AntigravityOpacityLabel.Text = $"Прозрачность: {(int)AntigravityOpacitySlider.Value}%";
+        }
+
+        private void AntigravityColorModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null) return;
+            if (AntigravityColorModeCombo.SelectedItem is VK_UI3.Visualization.Antigravity.AntigravityColorMode mode)
+                _project.AntigravitySettings.ColorMode = mode;
+        }
+
+        private void AntigravityShapeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null) return;
+            if (AntigravityShapeCombo.SelectedItem is VK_UI3.Visualization.Antigravity.AntigravityParticleShape shape)
+                _project.AntigravitySettings.Shape = shape;
+        }
+
+        private void AntigravityMagnetSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.MagnetRadius = AntigravityMagnetSlider.Value;
+            AntigravityMagnetLabel.Text = $"Радиус притяжения: {(int)AntigravityMagnetSlider.Value}";
+        }
+
+        private void AntigravityRingSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.RingRadius = AntigravityRingSlider.Value;
+            AntigravityRingLabel.Text = $"Радиус кольца: {(int)AntigravityRingSlider.Value}";
+        }
+
+        private void AntigravityWaveSpeedSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.WaveSpeed = AntigravityWaveSpeedSlider.Value;
+            AntigravityWaveSpeedLabel.Text = $"Скорость волны: {AntigravityWaveSpeedSlider.Value:0.00}";
+        }
+
+        private void AntigravityWaveAmpSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.WaveAmplitude = AntigravityWaveAmpSlider.Value;
+            AntigravityWaveAmpLabel.Text = $"Амплитуда волны: {AntigravityWaveAmpSlider.Value:0.00}";
+        }
+
+        private void AntigravityWaveCountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.WaveCount = (int)AntigravityWaveCountSlider.Value;
+            AntigravityWaveCountLabel.Text = $"Число волн: {(int)AntigravityWaveCountSlider.Value}";
+        }
+
+        private void AntigravitySizeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.ParticleSize = AntigravitySizeSlider.Value;
+            AntigravitySizeLabel.Text = $"Размер частиц: {AntigravitySizeSlider.Value:0.00}";
+        }
+
+        private void AntigravityColorSpeedSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.ColorSpeed = AntigravityColorSpeedSlider.Value;
+            AntigravityColorSpeedLabel.Text = $"Скорость цвета: {AntigravityColorSpeedSlider.Value:0.00}";
+        }
+
+        private void AntigravityRotationSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.RotationSpeed = AntigravityRotationSlider.Value;
+            AntigravityRotationLabel.Text = $"Скорость вращения: {AntigravityRotationSlider.Value:0.00}";
+        }
+
+        private void AntigravityDepthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.DepthFactor = AntigravityDepthSlider.Value;
+            AntigravityDepthLabel.Text = $"Глубина сцены: {AntigravityDepthSlider.Value:0.00}";
+        }
+
+        private void AntigravityPulseSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.PulseSpeed = AntigravityPulseSlider.Value;
+            AntigravityPulseLabel.Text = $"Скорость пульсации: {AntigravityPulseSlider.Value:0.00}";
+        }
+
+        private void AntigravityFieldSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.FieldStrength = AntigravityFieldSlider.Value;
+            AntigravityFieldLabel.Text = $"Сила поля: {(int)AntigravityFieldSlider.Value}";
+        }
+
+        private void AntigravityAmbientSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.Ambient = AntigravityAmbientSlider.Value / 100.0;
+            AntigravityAmbientLabel.Text = $"Базовая яркость: {(int)AntigravityAmbientSlider.Value}%";
+        }
+
+        private void AntigravityVarianceSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.Variance = AntigravityVarianceSlider.Value / 100.0;
+            AntigravityVarianceLabel.Text = $"Разброс пульсации: {(int)AntigravityVarianceSlider.Value}%";
+        }
+
+        private void AntigravityLerpSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.LerpSpeed = AntigravityLerpSlider.Value;
+            AntigravityLerpLabel.Text = $"Скорость отклика: {AntigravityLerpSlider.Value:0.00}";
+        }
+
+        private void AntigravityAutoToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.AutoAnimate = AntigravityAutoToggle.IsOn;
+        }
+
+        private void AntigravityAudioToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.AudioReactive = AntigravityAudioToggle.IsOn;
+        }
+
+        private void AntigravityLineToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.LineMode = AntigravityLineToggle.IsOn;
+        }
+
+        private void AntigravityInteractiveToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.Interactive = AntigravityInteractiveToggle.IsOn;
+        }
+
+        private void AntigravityClickBurstToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null) return;
+            _project.AntigravitySettings.ClickBurst = AntigravityClickBurstToggle.IsOn;
         }
 
         private async void AutoCreateButton_Click(object sender, RoutedEventArgs e)
