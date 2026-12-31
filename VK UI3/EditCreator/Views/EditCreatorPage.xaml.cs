@@ -37,6 +37,11 @@ namespace VK_UI3.EditCreator.Views
         private Microsoft.UI.Xaml.DispatcherTimer _previewTimer;
         private double _previewPosition;
         private bool _previewPlaying;
+        private Windows.Media.Playback.MediaPlayer _previewPlayer;
+
+        private Microsoft.UI.Xaml.DispatcherTimer _snowTimer;
+        private double _snowBudget;
+        private readonly Random _snowRandom = new();
 
         public EditCreatorPage()
         {
@@ -143,6 +148,9 @@ namespace VK_UI3.EditCreator.Views
             _cts = null;
 
             try { _lyricsPage?.Disable(); } catch { /* ignore */ }
+
+            StopPreview();
+            StopPreviewSnow();
         }
 
         private async Task LoadCoverAsync()
@@ -160,6 +168,7 @@ namespace VK_UI3.EditCreator.Views
 
                 // Скачиваем байты для рендера.
                 _project.CoverBytes = await _http.GetByteArrayAsync(uri);
+                ApplyCoverColorToPreview();
             }
             catch
             {
@@ -405,6 +414,203 @@ namespace VK_UI3.EditCreator.Views
             }
         }
 
+        /// <summary>
+        /// Запускает/останавливает снежинки в превью и применяет их настройки.
+        /// </summary>
+        private void ApplySnowSettingsToPreview()
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                if (!_project.SnowSettings.Enabled)
+                {
+                    StopPreviewSnow();
+                    return;
+                }
+
+                if (_snowTimer == null)
+                {
+                    _snowTimer = new Microsoft.UI.Xaml.DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromMilliseconds(33)
+                    };
+                    _snowTimer.Tick += SnowTimer_Tick;
+                    _snowTimer.Start();
+                }
+            }
+            catch
+            {
+                // превью может быть ещё не готово
+            }
+        }
+
+        private void StopPreviewSnow()
+        {
+            if (_snowTimer != null)
+            {
+                _snowTimer.Stop();
+                _snowTimer.Tick -= SnowTimer_Tick;
+                _snowTimer = null;
+            }
+
+            try
+            {
+                PreviewSnow?.ClearParticles();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private void SnowTimer_Tick(object sender, object e)
+        {
+            if (_project == null || !_project.SnowSettings.Enabled)
+                return;
+
+            try
+            {
+                var s = _project.SnowSettings;
+                double emissionsPerSecond = Math.Clamp(s.Count * 1.2, 10, 1200);
+                _snowBudget += emissionsPerSecond * 0.033;
+                int count = (int)_snowBudget;
+                if (count <= 0)
+                    return;
+
+                _snowBudget -= count;
+
+                var shapes = s.Shapes is { Length: > 0 } ? s.Shapes : new[] { "circle" };
+                string shape = shapes[_snowRandom.Next(shapes.Length)];
+
+                var options = new VK_UI3.Confetti.ConfettiCannonOptions
+                {
+                    ParticleCount = count,
+                    Angle = 90 + (_snowRandom.NextDouble() * 2 - 1) * 4,
+                    Spread = 22,
+                    StartVelocity = 4,
+                    Gravity = 0.35,
+                    Drift = (_snowRandom.NextDouble() * 2 - 1) * 0.8,
+                    Ticks = Math.Max(20, s.Lifetime),
+                    Scalar = 0.6 * (0.75 + _snowRandom.NextDouble() * 0.6),
+                    Shapes = new List<string> { shape },
+                    OvalScalar = shape == "circle" ? 0.5 : null,
+                    Origin = new Windows.Foundation.Point(_snowRandom.NextDouble(), -0.05),
+                    Colors = BuildPreviewSnowColors(s),
+                };
+
+                PreviewSnow?.Fire(options);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private List<Windows.UI.Color> BuildPreviewSnowColors(VK_UI3.EditCreator.Models.SnowSettings s)
+        {
+            IReadOnlyList<Windows.UI.Color> palette;
+
+            if (!string.IsNullOrEmpty(s.ColorPreset) &&
+                VK_UI3.Services.ConfettiService.ColorPresets.TryGetValue(s.ColorPreset, out var preset))
+            {
+                palette = preset;
+            }
+            else if (s.UseRainbowColors)
+            {
+                palette = new[]
+                {
+                    Windows.UI.Color.FromArgb(255, 255, 0, 0),
+                    Windows.UI.Color.FromArgb(255, 255, 165, 0),
+                    Windows.UI.Color.FromArgb(255, 255, 255, 0),
+                    Windows.UI.Color.FromArgb(255, 0, 128, 0),
+                    Windows.UI.Color.FromArgb(255, 0, 191, 255),
+                    Windows.UI.Color.FromArgb(255, 0, 0, 255),
+                    Windows.UI.Color.FromArgb(255, 128, 0, 128),
+                    Windows.UI.Color.FromArgb(255, 255, 192, 203),
+                    Windows.UI.Color.FromArgb(255, 0, 255, 255),
+                    Windows.UI.Color.FromArgb(255, 255, 215, 0),
+                    Windows.UI.Color.FromArgb(255, 138, 43, 226),
+                    Windows.UI.Color.FromArgb(255, 50, 205, 50),
+                };
+            }
+            else
+            {
+                palette = new[] { s.Color };
+            }
+
+            double opacity = Math.Clamp(s.Opacity, 0, 100) / 100.0;
+            var colors = new List<Windows.UI.Color>(palette.Count);
+            int offset = palette.Count > 0 ? _snowRandom.Next(palette.Count) : 0;
+
+            for (int i = 0; i < palette.Count; i++)
+            {
+                var c = palette[(i + offset) % palette.Count];
+                colors.Add(Windows.UI.Color.FromArgb((byte)(c.A * opacity), c.R, c.G, c.B));
+            }
+
+            return colors;
+        }
+
+        /// <summary>
+        /// Подбирает цвет текста в превью под цвет обложки, чтобы текст не сливался.
+        /// </summary>
+        private void ApplyCoverColorToPreview()
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                var coverColor = ComputeCoverAverageColor();
+                double luminance = (0.299 * coverColor.R + 0.587 * coverColor.G + 0.114 * coverColor.B) / 255.0;
+                var textColor = luminance > 0.55
+                    ? Windows.UI.Color.FromArgb(255, 20, 20, 20)
+                    : Windows.UI.Color.FromArgb(255, 255, 255, 255);
+
+                PreviewLyrics.NonCurrentLineFillColor = textColor;
+                PreviewLyrics.PlayedCurrentLineFillColor = textColor;
+                PreviewLyrics.UnplayedCurrentLineFillColor = textColor;
+                PreviewLyrics.LyricsGlowColor = textColor;
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private Windows.UI.Color ComputeCoverAverageColor()
+        {
+            if (_project?.CoverBytes == null || _project.CoverBytes.Length == 0)
+                return Windows.UI.Color.FromArgb(255, 0, 0, 0);
+
+            try
+            {
+                // Простейшая оценка: берём каждый N-й пиксель (BGRA) из JPEG/PNG-байтов
+                // нельзя без декодирования, поэтому используем средний цвет по байтам
+                // как приближение (для тёмных/светлых обложек этого достаточно).
+                long r = 0, g = 0, b = 0;
+                int count = 0;
+                for (int i = 0; i + 3 < _project.CoverBytes.Length; i += 4 * 64)
+                {
+                    b += _project.CoverBytes[i];
+                    g += _project.CoverBytes[i + 1];
+                    r += _project.CoverBytes[i + 2];
+                    count++;
+                }
+
+                if (count == 0)
+                    return Windows.UI.Color.FromArgb(255, 0, 0, 0);
+
+                return Windows.UI.Color.FromArgb(255, (byte)(r / count), (byte)(g / count), (byte)(b / count));
+            }
+            catch
+            {
+                return Windows.UI.Color.FromArgb(255, 0, 0, 0);
+            }
+        }
+
         private void PreviewPlayButton_Click(object sender, RoutedEventArgs e)
         {
             if (_project == null)
@@ -429,6 +635,8 @@ namespace VK_UI3.EditCreator.Views
             PreviewPlayButton.Content = "⏸ Пауза";
             PreviewLyrics.CurrentIsPlaying = true;
 
+            StartPreviewAudio();
+
             _previewTimer?.Stop();
             _previewTimer = new Microsoft.UI.Xaml.DispatcherTimer
             {
@@ -438,11 +646,45 @@ namespace VK_UI3.EditCreator.Views
             _previewTimer.Start();
         }
 
+        private void StartPreviewAudio()
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_project.AudioUrl))
+                    return;
+
+                _previewPlayer?.Dispose();
+                _previewPlayer = new Windows.Media.Playback.MediaPlayer
+                {
+                    AutoPlay = false,
+                    Volume = 1.0
+                };
+                _previewPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(_project.AudioUrl));
+                _previewPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(_project.StartSeconds);
+                _previewPlayer.Play();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
         private void StopPreview()
         {
             _previewPlaying = false;
             PreviewPlayButton.Content = "▶ Воспроизвести";
             PreviewLyrics.CurrentIsPlaying = false;
+
+            try
+            {
+                _previewPlayer?.Pause();
+                _previewPlayer?.Dispose();
+                _previewPlayer = null;
+            }
+            catch
+            {
+                // ignore
+            }
 
             if (_previewTimer != null)
             {
@@ -461,6 +703,15 @@ namespace VK_UI3.EditCreator.Views
             if (_previewPosition >= _project.EndSeconds)
             {
                 _previewPosition = _project.StartSeconds;
+                try
+                {
+                    if (_previewPlayer != null)
+                        _previewPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(_project.StartSeconds);
+                }
+                catch
+                {
+                    // ignore
+                }
             }
 
             try
@@ -1175,6 +1426,7 @@ namespace VK_UI3.EditCreator.Views
         {
             if (_project == null) return;
             _project.SnowSettings.Enabled = SnowEnabledToggle.IsOn;
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowCountSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -1182,6 +1434,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.SnowSettings.Count = (int)SnowCountSlider.Value;
             SnowCountLabel.Text = $"Количество снежинок: {(int)SnowCountSlider.Value}";
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowLifetimeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -1189,6 +1442,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.SnowSettings.Lifetime = (int)SnowLifetimeSlider.Value;
             SnowLifetimeLabel.Text = $"Время жизни: {(int)SnowLifetimeSlider.Value}";
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -1196,24 +1450,28 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             _project.SnowSettings.Opacity = (int)SnowOpacitySlider.Value;
             SnowOpacityLabel.Text = $"Прозрачность: {(int)SnowOpacitySlider.Value}%";
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowWindToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.SnowSettings.WindVariable = SnowWindToggle.IsOn;
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowRainbowToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_project == null) return;
             _project.SnowSettings.UseRainbowColors = SnowRainbowToggle.IsOn;
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
         {
             if (_project == null) return;
             _project.SnowSettings.Color = args.NewColor;
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1221,6 +1479,7 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null) return;
             var preset = SnowPresetCombo.SelectedItem as string;
             _project.SnowSettings.ColorPreset = preset == "—" ? string.Empty : (preset ?? string.Empty);
+            ApplySnowSettingsToPreview();
         }
 
         private void SnowShapeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1229,6 +1488,7 @@ namespace VK_UI3.EditCreator.Views
             var shape = SnowShapeCombo.SelectedItem as string;
             if (!string.IsNullOrEmpty(shape))
                 _project.SnowSettings.Shapes = new[] { shape };
+            ApplySnowSettingsToPreview();
         }
 
         private async void AutoCreateButton_Click(object sender, RoutedEventArgs e)

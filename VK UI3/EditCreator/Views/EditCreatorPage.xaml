@@ -80,7 +80,7 @@
                                 IsLyricsScaleEffectEnabled="True"
                                 IsLyricsVisible="True"
                                 IsPhoneticEnabled="False"
-                                IsScrollViewerEnabled="False"
+                                IsScrollViewerEnabled="True"
                                 IsTranslationEnabled="True"
                                 LyricsAlignmentType="Center"
                                 LyricsFontWeight="SemiBold"
