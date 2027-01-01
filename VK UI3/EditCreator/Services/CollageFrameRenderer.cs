@@ -259,6 +259,64 @@ namespace VK_UI3.EditCreator.Services
         }
 
         /// <summary>
+        /// Убирает из кэша данные одного файла (например, его удалили из
+        /// коллажа). Остальные файлы остаются в кэше и не перерабатываются.
+        /// </summary>
+        public static void RemoveFromCache(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+
+            lock (BitmapCacheLock)
+            {
+                if (PhotoBitmapCache.TryGetValue(path, out var photo))
+                {
+                    try { photo?.Dispose(); } catch { /* ignore */ }
+                    PhotoBitmapCache.Remove(path);
+                }
+
+                // Ключи видео: "<путь>|<кадров>|<seed>".
+                string prefix = path + "|";
+                var videoKeys = new List<string>();
+                foreach (var key in VideoBitmapCache.Keys)
+                {
+                    if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        videoKeys.Add(key);
+                }
+
+                foreach (var key in videoKeys)
+                {
+                    if (VideoBitmapCache.TryGetValue(key, out var frames) && frames != null)
+                    {
+                        foreach (var frame in frames)
+                        {
+                            try { frame?.Dispose(); } catch { /* ignore */ }
+                        }
+                    }
+
+                    VideoBitmapCache.Remove(key);
+                }
+
+                ProcessedPaths.Remove(path);
+                ProcessingPaths.Remove(path);
+            }
+
+            lock (VideoClipCacheLock)
+            {
+                string prefix = path + "|";
+                var clipKeys = new List<string>();
+                foreach (var key in VideoClipCache.Keys)
+                {
+                    if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        clipKeys.Add(key);
+                }
+
+                foreach (var key in clipKeys)
+                    VideoClipCache.Remove(key);
+            }
+        }
+
+        /// <summary>
         /// Сбрасывает кэш загруженных файлов. Вызывается, когда список
         /// элементов коллажа изменился (добавили/удалили файлы).
         /// </summary>

@@ -494,7 +494,8 @@ namespace VK_UI3.EditCreator.Views
 
             if (added > 0)
             {
-                CollageFrameRenderer.ClearCache();
+                // Кэш не сбрасываем: уже обработанные файлы остаются готовыми,
+                // обрабатываются только новые.
                 CollageChanged?.Invoke(this, EventArgs.Empty);
                 StatusText.Text = skipped > 0
                     ? $"Добавлено в коллаж: {added}, пропущено дубликатов: {skipped}"
@@ -706,7 +707,11 @@ namespace VK_UI3.EditCreator.Views
 
             if (removed > 0)
             {
-                CollageFrameRenderer.ClearCache();
+                // Освобождаем только удалённые файлы — остальные остаются
+                // в кэше и не перерабатываются.
+                foreach (var item in selected)
+                    CollageFrameRenderer.RemoveFromCache(item.Path);
+
                 CollageChanged?.Invoke(this, EventArgs.Empty);
                 StatusText.Text = $"Удалено из коллажа: {removed}";
             }
