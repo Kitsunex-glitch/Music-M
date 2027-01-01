@@ -1357,15 +1357,49 @@ namespace VK_UI3.EditCreator.Services
             // Исчезновение в конце слота.
             if (isRain)
             {
-                // Дождь: карточка не растворяется — она продолжает падать вниз
-                // и уходит за кадр целиком, только после этого пропадает.
+                // Дождь: карточка не растворяется — она либо падает вниз и уходит
+                // за кадр целиком, либо (если включён возврат) улетает обратно
+                // в дождь, из которого вылетела.
                 if (local > card.DurationSeconds)
                 {
-                    double fall = local - card.DurationSeconds;
-                    float rainG = g * 0.6f;
+                    double tail = Math.Max(0.05, card.TailSeconds);
+                    float p = (float)Math.Clamp((local - card.DurationSeconds) / tail, 0.0, 1.0);
 
-                    y += (float)(0.5 * rainG * fall * fall);
-                    angle += (float)(fall * 0.5);
+                    if (_settings.RainReturnToRain)
+                    {
+                        float ease = EaseOutCubic(p);
+
+                        int particleIndex = FindRainParticleForItem(card.ItemIndex, card.Slot);
+                        if (TryGetRainParticleState(
+                                particleIndex,
+                                width,
+                                height,
+                                cardW,
+                                cardH,
+                                t,
+                                out float backX,
+                                out float backY,
+                                out float backAngle,
+                                out float backAngleY))
+                        {
+                            x += (backX - x) * ease;
+                            y += (backY - y) * ease;
+                            angle += (backAngle - angle) * ease;
+                            angleY += (backAngleY - angleY) * ease;
+                        }
+
+                        // Уменьшается до размера «капли» дождя и растворяется в ней.
+                        scale *= 1f - (1f - RainCardScaleFactor) * ease;
+                        alpha = 1f - 0.15f * ease;
+                    }
+                    else
+                    {
+                        double fall = local - card.DurationSeconds;
+                        float rainG = g * 0.6f;
+
+                        y += (float)(0.5 * rainG * fall * fall);
+                        angle += (float)(fall * 0.5);
+                    }
                 }
             }
             else if (exit > 0.01 && local > card.DurationSeconds - exit)

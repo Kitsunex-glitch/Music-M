@@ -239,6 +239,12 @@ namespace VK_UI3.EditCreator.Models
         /// </summary>
         public double RainAttractSpeed { get; set; } = 1.0;
 
+        /// <summary>
+        /// Возвращать карточку обратно в дождь: после показа снимок не падает
+        /// за кадр, а уменьшается и улетает назад в дождь.
+        /// </summary>
+        public bool RainReturnToRain { get; set; } = false;
+
         // ---- Куча (Pile) ----
 
         /// <summary>

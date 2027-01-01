@@ -1598,6 +1598,7 @@ namespace VK_UI3.EditCreator.Views
             collageBinder.BindSlider("CollageRainDensitySlider", "RainDensity", "CollageRainDensityLabel", "Плотность дождя: {0:0}");
             collageBinder.BindSlider("CollageRainSpeedSlider", "RainSpeed", "CollageRainSpeedLabel", "Скорость падения: {0:0.00}");
             collageBinder.BindSlider("CollageRainAttractSlider", "RainAttractSpeed", "CollageRainAttractLabel", "Скорость притяжения: {0:0.00}");
+            collageBinder.BindToggle("CollageRainReturnToggle", "RainReturnToRain");
 
             // Куча фотографий.
             collageBinder.BindSlider("CollagePileGravitySlider", "PileGravity", "CollagePileGravityLabel", "Гравитация кучи: {0:0.00}");
