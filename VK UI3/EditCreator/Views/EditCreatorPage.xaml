@@ -1183,6 +1183,222 @@
                         </StackPanel>
                     </Expander>
 
+                    <!--  Анимированный коллаж  -->
+                    <Expander HorizontalContentAlignment="Stretch" Header="Анимированный коллаж" HorizontalAlignment="Stretch" IsExpanded="False">
+                        <StackPanel Spacing="8">
+                            <ToggleSwitch x:Name="CollageEnabledToggle" Header="Включить коллаж" />
+
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Фото и видео вылетают на экран по таймингам музыки: падают под гравитацией, отскакивают и вращаются."
+                                TextWrapping="Wrap" />
+
+                            <ComboBox
+                                x:Name="CollagePresetCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Режим"
+                                SelectionChanged="CollagePresetCombo_SelectionChanged" />
+
+                            <TextBlock
+                                x:Name="CollagePresetDescription"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text=""
+                                TextWrapping="Wrap" />
+
+                            <ComboBox
+                                x:Name="CollageStyleCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Визуальный стиль" />
+
+                            <ComboBox
+                                x:Name="CollageEnterStyleCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Анимация появления" />
+
+                            <ComboBox
+                                x:Name="CollageStyleModeCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Смена стиля между карточками" />
+
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Какие визуальные стили работают (ничего не выбрано — все):"
+                                TextWrapping="Wrap" />
+                            <ListView
+                                x:Name="CollageAllowedStylesList"
+                                MaxHeight="150"
+                                SelectionMode="Multiple"
+                                SelectionChanged="CollageAllowedStylesList_SelectionChanged" />
+
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Какие анимации появления работают (ничего не выбрано — все):"
+                                TextWrapping="Wrap" />
+                            <ListView
+                                x:Name="CollageAllowedEnterList"
+                                MaxHeight="150"
+                                SelectionMode="Multiple"
+                                SelectionChanged="CollageAllowedEnterList_SelectionChanged" />
+
+                            <ToggleSwitch x:Name="CollageBeatFlashToggle" Header="Вспышка на музыкальный акцент" />
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageBeatFlashAmountLabel" Text="Сила вспышки: 0.35" />
+                                <Slider
+                                    x:Name="CollageBeatFlashAmountSlider"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="0.35" />
+                            </StackPanel>
+
+                            <Button
+                                x:Name="AddPhotosButton"
+                                HorizontalAlignment="Stretch"
+                                Click="AddPhotosButton_Click"
+                                Content="Добавить фото и видео" />
+
+                            <ListView
+                                x:Name="CollageList"
+                                MaxHeight="180"
+                                SelectionMode="None">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                Grid.Column="0"
+                                                VerticalAlignment="Center"
+                                                Text="{Binding DisplayName}"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <Button
+                                                Grid.Column="1"
+                                                Click="RemoveCollageItem_Click"
+                                                Content="✕"
+                                                Tag="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageGravityLabel" Text="Гравитация: 1.0" />
+                                <Slider
+                                    x:Name="CollageGravitySlider"
+                                    Maximum="3"
+                                    Minimum="0.1"
+                                    StepFrequency="0.05"
+                                    Value="1" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageBouncinessLabel" Text="Упругость отскока: 0.45" />
+                                <Slider
+                                    x:Name="CollageBouncinessSlider"
+                                    Maximum="0.9"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="0.45" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageRotationLabel" Text="Сила вращения: 0.35" />
+                                <Slider
+                                    x:Name="CollageRotationSlider"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="0.35" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageScaleLabel" Text="Размер карточки: 0.72" />
+                                <Slider
+                                    x:Name="CollageScaleSlider"
+                                    Maximum="1.2"
+                                    Minimum="0.3"
+                                    StepFrequency="0.02"
+                                    Value="0.72" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageMinSecondsLabel" Text="Минимальная длительность: 1.6 с" />
+                                <Slider
+                                    x:Name="CollageMinSecondsSlider"
+                                    Maximum="6"
+                                    Minimum="0.5"
+                                    StepFrequency="0.1"
+                                    Value="1.6" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageMaxSecondsLabel" Text="Максимальная длительность: 4.0 с" />
+                                <Slider
+                                    x:Name="CollageMaxSecondsSlider"
+                                    Maximum="10"
+                                    Minimum="1"
+                                    StepFrequency="0.1"
+                                    Value="4" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageEnterSecondsLabel" Text="Длительность появления: 0.55 с" />
+                                <Slider
+                                    x:Name="CollageEnterSecondsSlider"
+                                    Maximum="2"
+                                    Minimum="0.1"
+                                    StepFrequency="0.05"
+                                    Value="0.55" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollagePulseLabel" Text="Реакция на амплитуду: 0.08" />
+                                <Slider
+                                    x:Name="CollagePulseSlider"
+                                    Maximum="0.4"
+                                    Minimum="0"
+                                    StepFrequency="0.01"
+                                    Value="0.08" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageCornerRadiusLabel" Text="Скругление углов: 28" />
+                                <Slider
+                                    x:Name="CollageCornerRadiusSlider"
+                                    Maximum="120"
+                                    Minimum="0"
+                                    StepFrequency="2"
+                                    Value="28" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageBorderWidthLabel" Text="Толщина рамки: 6" />
+                                <Slider
+                                    x:Name="CollageBorderWidthSlider"
+                                    Maximum="30"
+                                    Minimum="0"
+                                    StepFrequency="1"
+                                    Value="6" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageMaxConcurrentLabel" Text="Карточек на экране: 1" />
+                                <Slider
+                                    x:Name="CollageMaxConcurrentSlider"
+                                    Maximum="4"
+                                    Minimum="1"
+                                    StepFrequency="1"
+                                    Value="1" />
+                            </StackPanel>
+
+                            <ToggleSwitch x:Name="CollageBeatSyncToggle" Header="Синхронизация с битами" />
+                            <ToggleSwitch x:Name="CollageBorderToggle" Header="Показывать рамку" />
+                            <ToggleSwitch x:Name="CollageShowAllToggle" Header="Показать все файлы" />
+                        </StackPanel>
+                    </Expander>
+
                     <!--  Действия  -->
                     <Button
                         x:Name="AutoCreateButton"

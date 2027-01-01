@@ -61,6 +61,7 @@ namespace VK_UI3.EditCreator.Views
         private AudioSegment _previewSegment;
         private CancellationTokenSource _previewEnvelopeCts;
         private bool _previewEnvelopeLoading;
+        private bool _previewEnvelopePending;
 
         private List<SettingsPreset> _presets = new();
         private SettingsBinder _coverBinder;
@@ -68,6 +69,7 @@ namespace VK_UI3.EditCreator.Views
         private SettingsBinder _snowBinder;
         private SettingsBinder _antigravityBinder;
         private SettingsBinder _brandingBinder;
+        private SettingsBinder _collageBinder;
 
         private readonly List<LayerItem> _layerItems = new();
         private bool _layerListUpdating;
@@ -78,6 +80,7 @@ namespace VK_UI3.EditCreator.Views
         private SnowFrameRenderer _previewSnowRenderer;
         private AntigravityFrameRenderer _previewAntigravityRenderer;
         private BrandingFrameRenderer _previewBrandingRenderer;
+        private CollageFrameRenderer _previewCollageRenderer;
         private EditPlan _previewPlan;
         private EditRenderer.CoverPulseState _previewPulseState;
         private bool _previewRenderersDirty = true;
@@ -115,6 +118,10 @@ namespace VK_UI3.EditCreator.Views
             AntigravityColorModeCombo.SelectedItem = VK_UI3.Visualization.Antigravity.AntigravityColorMode.Conic;
             AntigravityShapeCombo.ItemsSource = Enum.GetValues(typeof(VK_UI3.Visualization.Antigravity.AntigravityParticleShape));
             AntigravityShapeCombo.SelectedItem = VK_UI3.Visualization.Antigravity.AntigravityParticleShape.Capsule;
+
+            CollagePresetCombo.ItemsSource = CollagePresets.All;
+            CollageAllowedStylesList.ItemsSource = Enum.GetValues(typeof(CollageStyle));
+            CollageAllowedEnterList.ItemsSource = Enum.GetValues(typeof(CollageEnterStyle));
 
             Loaded += EditCreatorPage_Loaded;
             Unloaded += EditCreatorPage_Unloaded;
@@ -172,6 +179,7 @@ namespace VK_UI3.EditCreator.Views
             UpdateTimingLabels();
 
             ClipsList.ItemsSource = _project.Clips;
+            CollageList.ItemsSource = _project.CollageItems;
 
             ApplyFormatToPreview();
             BindSettings();
@@ -293,6 +301,10 @@ namespace VK_UI3.EditCreator.Views
             UpdateTimingLabels();
             UpdatePreviewPosition();
             InvalidatePreviewEnvelope();
+
+            // Тайминг изменился — огибающую нужно построить заново,
+            // иначе амплитуда в превью перестаёт работать.
+            EnsurePreviewEnvelopeAsync();
         }
 
         private void EndSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -308,6 +320,10 @@ namespace VK_UI3.EditCreator.Views
 
             UpdateTimingLabels();
             InvalidatePreviewEnvelope();
+
+            // Тайминг изменился — огибающую нужно построить заново,
+            // иначе амплитуда в превью перестаёт работать.
+            EnsurePreviewEnvelopeAsync();
         }
 
         private void UpdateTimingLabels()
@@ -420,9 +436,15 @@ namespace VK_UI3.EditCreator.Views
                 return;
 
             if (_previewEnvelopeLoading)
+            {
+                // Декодирование уже идёт — попросим пересчитать огибающую,
+                // когда оно закончится (например, при перетаскивании слайдера).
+                _previewEnvelopePending = true;
                 return;
+            }
 
             _previewEnvelopeLoading = true;
+            _previewEnvelopePending = false;
             try
             {
                 _previewEnvelopeCts?.Cancel();
@@ -441,6 +463,9 @@ namespace VK_UI3.EditCreator.Views
                 {
                     _previewSegment = segment;
                     _previewEnvelope = segment?.Envelope;
+
+                    // Огибающая пришла — пересобираем таймлайн коллажа под неё.
+                    InvalidatePreviewRenderers();
                 }
             }
             catch (OperationCanceledException)
@@ -454,6 +479,12 @@ namespace VK_UI3.EditCreator.Views
             finally
             {
                 _previewEnvelopeLoading = false;
+
+                if (_previewEnvelopePending)
+                {
+                    _previewEnvelopePending = false;
+                    EnsurePreviewEnvelopeAsync();
+                }
             }
         }
 
@@ -806,6 +837,174 @@ namespace VK_UI3.EditCreator.Views
                 _project.Clips.Remove(clip);
         }
 
+        // ---- Коллаж ----
+
+        private async void AddPhotosButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    ViewMode = PickerViewMode.Thumbnail,
+                    SuggestedStartLocation = PickerLocationId.PicturesLibrary
+                };
+
+                picker.FileTypeFilter.Add(".jpg");
+                picker.FileTypeFilter.Add(".jpeg");
+                picker.FileTypeFilter.Add(".png");
+                picker.FileTypeFilter.Add(".bmp");
+                picker.FileTypeFilter.Add(".gif");
+                picker.FileTypeFilter.Add(".webp");
+                picker.FileTypeFilter.Add(".mp4");
+                picker.FileTypeFilter.Add(".mov");
+                picker.FileTypeFilter.Add(".mkv");
+                picker.FileTypeFilter.Add(".webm");
+                picker.FileTypeFilter.Add(".avi");
+                picker.FileTypeFilter.Add(".m4v");
+
+                var window = App.m_window;
+                var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hWnd);
+
+                var files = await picker.PickMultipleFilesAsync();
+                if (files == null)
+                    return;
+
+                foreach (var file in files)
+                {
+                    _project.CollageItems.Add(new CollageItem
+                    {
+                        Path = file.Path,
+                        IsVideo = IsVideoExtension(file.Path)
+                    });
+                }
+
+                // Добавили файлы — сразу включаем коллаж, чтобы было видно результат.
+                if (_project.CollageItems.Count > 0 && !_project.CollageSettings.Enabled)
+                {
+                    _project.CollageSettings.Enabled = true;
+                    _collageBinder?.Refresh();
+                }
+
+                ApplyCollageSettingsToPreview();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[EditCreator] Ошибка выбора файлов для коллажа: {ex.Message}");
+            }
+        }
+
+        private static bool IsVideoExtension(string path)
+        {
+            var ext = System.IO.Path.GetExtension(path)?.ToLowerInvariant();
+            return ext is ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" or ".m4v";
+        }
+
+        private void RemoveCollageItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (sender is Button button && button.Tag is CollageItem item)
+            {
+                _project.CollageItems.Remove(item);
+                ApplyCollageSettingsToPreview();
+            }
+        }
+
+        /// <summary>
+        /// Настройки коллажа влияют на таймлайн и раскладку, поэтому
+        /// пересобираем рендерер превью целиком.
+        /// </summary>
+        private void ApplyCollageSettingsToPreview()
+        {
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
+        }
+
+        private void CollagePresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (CollagePresetCombo.SelectedItem is not CollagePreset preset)
+                return;
+
+            CollagePresets.Apply(preset, _project.CollageSettings);
+
+            if (CollagePresetDescription != null)
+                CollagePresetDescription.Text = preset.Description;
+
+            _collageBinder?.Refresh();
+            SyncCollageFiltersFromModel();
+            ApplyCollageSettingsToPreview();
+        }
+
+        // ---- Фильтры коллажа: какие стили и анимации работают ----
+
+        private bool _collageFilterUpdating;
+
+        private void CollageAllowedStylesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null || _collageFilterUpdating)
+                return;
+
+            var list = new List<CollageStyle>();
+            foreach (var item in CollageAllowedStylesList.SelectedItems)
+            {
+                if (item is CollageStyle style)
+                    list.Add(style);
+            }
+
+            _project.CollageSettings.AllowedStyles = list;
+            ApplyCollageSettingsToPreview();
+        }
+
+        private void CollageAllowedEnterList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null || _collageFilterUpdating)
+                return;
+
+            var list = new List<CollageEnterStyle>();
+            foreach (var item in CollageAllowedEnterList.SelectedItems)
+            {
+                if (item is CollageEnterStyle style)
+                    list.Add(style);
+            }
+
+            _project.CollageSettings.AllowedEnterStyles = list;
+            ApplyCollageSettingsToPreview();
+        }
+
+        private void SyncCollageFiltersFromModel()
+        {
+            if (_project == null)
+                return;
+
+            _collageFilterUpdating = true;
+            try
+            {
+                CollageAllowedStylesList.SelectedItems.Clear();
+                foreach (var style in _project.CollageSettings.AllowedStyles)
+                    CollageAllowedStylesList.SelectedItems.Add(style);
+
+                CollageAllowedEnterList.SelectedItems.Clear();
+                foreach (var style in _project.CollageSettings.AllowedEnterStyles)
+                    CollageAllowedEnterList.SelectedItems.Add(style);
+            }
+            catch
+            {
+                // список ещё не готов
+            }
+            finally
+            {
+                _collageFilterUpdating = false;
+            }
+        }
+
         // ---- Привязка настроек к UI ----
 
         private void BindSettings()
@@ -960,6 +1159,30 @@ namespace VK_UI3.EditCreator.Views
             brandingBinder.BindCombo<BrandingPosition>("BrandingPositionCombo", "Position");
             brandingBinder.BindText("BrandingNameBox", "AppName");
 
+            // Коллаж
+            var collageBinder = new SettingsBinder(this, _project.CollageSettings, ApplyCollageSettingsToPreview);
+            _collageBinder = collageBinder;
+            collageBinder.BindToggle("CollageEnabledToggle", "Enabled");
+            collageBinder.BindCombo<CollageStyle>("CollageStyleCombo", "Style");
+            collageBinder.BindCombo<CollageEnterStyle>("CollageEnterStyleCombo", "EnterStyle");
+            collageBinder.BindCombo<CollageStyleMode>("CollageStyleModeCombo", "StyleMode");
+            collageBinder.BindToggle("CollageBeatFlashToggle", "BeatFlash");
+            collageBinder.BindSlider("CollageBeatFlashAmountSlider", "BeatFlashAmount", "CollageBeatFlashAmountLabel", "Сила вспышки: {0:0.00}");
+            collageBinder.BindSlider("CollageGravitySlider", "Gravity", "CollageGravityLabel", "Гравитация: {0:0.00}");
+            collageBinder.BindSlider("CollageBouncinessSlider", "Bounciness", "CollageBouncinessLabel", "Упругость отскока: {0:0.00}");
+            collageBinder.BindSlider("CollageRotationSlider", "RotationAmount", "CollageRotationLabel", "Сила вращения: {0:0.00}");
+            collageBinder.BindSlider("CollageScaleSlider", "CardScale", "CollageScaleLabel", "Размер карточки: {0:0.00}");
+            collageBinder.BindSlider("CollageMinSecondsSlider", "MinCardSeconds", "CollageMinSecondsLabel", "Минимальная длительность: {0:0.0} с");
+            collageBinder.BindSlider("CollageMaxSecondsSlider", "MaxCardSeconds", "CollageMaxSecondsLabel", "Максимальная длительность: {0:0.0} с");
+            collageBinder.BindSlider("CollageEnterSecondsSlider", "EnterSeconds", "CollageEnterSecondsLabel", "Длительность появления: {0:0.00} с");
+            collageBinder.BindSlider("CollagePulseSlider", "PulseAmount", "CollagePulseLabel", "Реакция на амплитуду: {0:0.00}");
+            collageBinder.BindSlider("CollageCornerRadiusSlider", "CornerRadius", "CollageCornerRadiusLabel", "Скругление углов: {0:0}");
+            collageBinder.BindSlider("CollageBorderWidthSlider", "BorderWidth", "CollageBorderWidthLabel", "Толщина рамки: {0:0}");
+            collageBinder.BindSlider("CollageMaxConcurrentSlider", "MaxConcurrent", "CollageMaxConcurrentLabel", "Карточек на экране: {0:0}");
+            collageBinder.BindToggle("CollageBeatSyncToggle", "BeatSync");
+            collageBinder.BindToggle("CollageBorderToggle", "ShowBorder");
+
+            SyncCollageFiltersFromModel();
             SyncSnowCombosFromModel();
             RefreshLayerList();
         }
@@ -992,6 +1215,7 @@ namespace VK_UI3.EditCreator.Views
             _snowBinder?.Refresh();
             _antigravityBinder?.Refresh();
             _brandingBinder?.Refresh();
+            _collageBinder?.Refresh();
             SyncSnowCombosFromModel();
             ApplyBrandingToPreview();
             RefreshLayerList();
@@ -999,6 +1223,7 @@ namespace VK_UI3.EditCreator.Views
             ApplySettingsToPreview();
             ApplySnowSettingsToPreview();
             ApplyAntigravitySettingsToPreview();
+            ApplyCollageSettingsToPreview();
         }
 
         private static void CopyProperties(object source, object target)
@@ -1022,6 +1247,7 @@ namespace VK_UI3.EditCreator.Views
             CopyProperties(_project.SnowSettings, preset.SnowSettings);
             CopyProperties(_project.AntigravitySettings, preset.AntigravitySettings);
             CopyProperties(_project.BrandingSettings, preset.BrandingSettings);
+            CopyProperties(_project.CollageSettings, preset.CollageSettings);
             preset.CoverPulseSmoothness = _project.CoverPulseSmoothness;
             preset.CoverPulseAmount = _project.CoverPulseAmount;
             preset.CoverBlurAmount = _project.CoverBlurAmount;
@@ -1041,6 +1267,7 @@ namespace VK_UI3.EditCreator.Views
             CopyProperties(preset.SnowSettings, _project.SnowSettings);
             CopyProperties(preset.AntigravitySettings, _project.AntigravitySettings);
             CopyProperties(preset.BrandingSettings, _project.BrandingSettings);
+            CopyProperties(preset.CollageSettings, _project.CollageSettings);
             _project.CoverPulseSmoothness = preset.CoverPulseSmoothness;
             _project.CoverPulseAmount = preset.CoverPulseAmount;
             _project.CoverBlurAmount = preset.CoverBlurAmount;
@@ -1067,6 +1294,7 @@ namespace VK_UI3.EditCreator.Views
                 CopyProperties(_project.SnowSettings, existing.SnowSettings);
                 CopyProperties(_project.AntigravitySettings, existing.AntigravitySettings);
                 CopyProperties(_project.BrandingSettings, existing.BrandingSettings);
+                CopyProperties(_project.CollageSettings, existing.CollageSettings);
                 existing.CoverPulseSmoothness = _project.CoverPulseSmoothness;
                 existing.CoverPulseAmount = _project.CoverPulseAmount;
                 existing.CoverBlurAmount = _project.CoverBlurAmount;
@@ -1312,6 +1540,7 @@ namespace VK_UI3.EditCreator.Views
                     _previewSnowRenderer,
                     _previewAntigravityRenderer,
                     _previewBrandingRenderer,
+                    _previewCollageRenderer,
                     null,
                     _previewSegment,
                     _previewEnvelope,
@@ -1346,6 +1575,22 @@ namespace VK_UI3.EditCreator.Views
             _ = _previewBrandingRenderer.LoadAsync(device);
             _previewPulseState = new EditRenderer.CoverPulseState();
 
+            // Коллаж: таймлайн строится по огибающей музыки, картинки грузим заранее.
+            try { _previewCollageRenderer?.Dispose(); } catch { /* ignore */ }
+
+            var collageTimeline = CollagePlanner.Plan(
+                _project.CollageItems,
+                Math.Max(0.01, _project.DurationSeconds),
+                _previewEnvelope,
+                _project.CollageSettings);
+
+            _previewCollageRenderer = new CollageFrameRenderer(
+                _project.CollageSettings,
+                collageTimeline,
+                _project.CollageItems);
+
+            _ = _previewCollageRenderer.LoadAsync(device);
+
             _previewPlan = new EditPlan { DurationSeconds = Math.Max(0.01, _project.DurationSeconds) };
             _previewPlan.Scenes.Add(new EditScene
             {
@@ -1377,6 +1622,7 @@ namespace VK_UI3.EditCreator.Views
             ("Lyrics", "Текст"),
             ("Snow", "Снежинки"),
             ("Branding", "Брендинг"),
+            ("Collage", "Коллаж"),
         };
 
         private bool IsLayerEnabled(string key)
@@ -1391,6 +1637,7 @@ namespace VK_UI3.EditCreator.Views
                 "Lyrics" => true,
                 "Snow" => _project.SnowSettings.Enabled,
                 "Branding" => _project.BrandingSettings.Enabled,
+                "Collage" => _project.CollageSettings.Enabled && _project.CollageItems.Count > 0,
                 _ => false,
             };
         }

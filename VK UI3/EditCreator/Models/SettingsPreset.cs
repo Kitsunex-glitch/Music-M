@@ -17,6 +17,8 @@ namespace VK_UI3.EditCreator.Models
 
         public BrandingSettings BrandingSettings { get; set; } = new();
 
+        public CollageSettings CollageSettings { get; set; } = new();
+
         public double CoverPulseSmoothness { get; set; } = 0.5;
 
         public double CoverPulseAmount { get; set; } = 0.06;
@@ -25,7 +27,7 @@ namespace VK_UI3.EditCreator.Models
 
         public System.Collections.Generic.List<string> LayerOrder { get; set; } = new()
         {
-            "Cover", "Antigravity", "Lyrics", "Snow", "Branding"
+            "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage"
         };
 
         public override string ToString() => Name;

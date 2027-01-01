@@ -122,6 +122,20 @@ namespace VK_UI3.EditCreator.Services
             var brandingRenderer = new BrandingFrameRenderer(project.BrandingSettings);
             await brandingRenderer.LoadAsync(device);
 
+            // Коллаж: планируем таймлайн по огибающей музыки и грузим картинки.
+            var collageTimeline = CollagePlanner.Plan(
+                project.CollageItems,
+                plan.DurationSeconds,
+                segment.Envelope,
+                project.CollageSettings);
+
+            var collageRenderer = new CollageFrameRenderer(
+                project.CollageSettings,
+                collageTimeline,
+                project.CollageItems);
+
+            await collageRenderer.LoadAsync(device);
+
             // Подбираем цвет текста под обложку, чтобы он не сливался с фоном.
             lyricsRenderer?.SetCoverColor(ComputeAverageColor(coverBitmap));
 
@@ -161,6 +175,7 @@ namespace VK_UI3.EditCreator.Services
                             snowRenderer,
                             antigravityRenderer,
                             brandingRenderer,
+                            collageRenderer,
                             clipStreams,
                             segment,
                             envelope,
@@ -193,6 +208,8 @@ namespace VK_UI3.EditCreator.Services
                         try { kv.Value?.Dispose(); } catch { /* ignore */ }
                     }
 
+                    try { collageRenderer?.Dispose(); } catch { /* ignore */ }
+
                     coverBitmap?.Dispose();
                 }
             }, token).ConfigureAwait(false);
@@ -213,6 +230,7 @@ namespace VK_UI3.EditCreator.Services
             SnowFrameRenderer snowRenderer,
             AntigravityFrameRenderer antigravityRenderer,
             BrandingFrameRenderer brandingRenderer,
+            CollageFrameRenderer collageRenderer,
             Dictionary<string, MediaFile> clipStreams,
             AudioSegment segment,
             AudioEnvelope envelope,
@@ -234,6 +252,7 @@ namespace VK_UI3.EditCreator.Services
                     snowRenderer,
                     antigravityRenderer,
                     brandingRenderer,
+                    collageRenderer,
                     clipStreams,
                     segment,
                     envelope,
@@ -261,6 +280,7 @@ namespace VK_UI3.EditCreator.Services
             SnowFrameRenderer snowRenderer,
             AntigravityFrameRenderer antigravityRenderer,
             BrandingFrameRenderer brandingRenderer,
+            CollageFrameRenderer collageRenderer,
             Dictionary<string, MediaFile> clipStreams,
             AudioSegment segment,
             AudioEnvelope envelope,
@@ -294,7 +314,7 @@ namespace VK_UI3.EditCreator.Services
             {
                 layerOrder = new System.Collections.Generic.List<string>
                 {
-                    "Cover", "Antigravity", "Lyrics", "Snow", "Branding"
+                    "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage"
                 };
             }
 
@@ -328,6 +348,10 @@ namespace VK_UI3.EditCreator.Services
 
                     case "Branding":
                         brandingRenderer?.Draw(ds, format.Width, format.Height);
+                        break;
+
+                    case "Collage":
+                        collageRenderer?.Draw(ds, format.Width, format.Height, t, energy);
                         break;
                 }
             }

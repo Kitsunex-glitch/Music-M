@@ -52,6 +52,9 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Настройки брендинга (иконка + название приложения на видео).</summary>
         public BrandingSettings BrandingSettings { get; set; } = new();
 
+        /// <summary>Настройки анимированного коллажа (фото/видео с «физикой»).</summary>
+        public CollageSettings CollageSettings { get; set; } = new();
+
         /// <summary>
         /// Плавность «дёргания» обложки по амплитуде (0..1).
         /// Чем больше — тем сильнее сглаживается энергия.
@@ -67,15 +70,18 @@ namespace VK_UI3.EditCreator.Models
         public double CoverBlurAmount { get; set; } = 12.0;
 
         /// <summary>
-        /// Порядок отрисовки слоёв (снизу вверх): "Cover", "Antigravity", "Lyrics", "Snow", "Branding".
+        /// Порядок отрисовки слоёв (снизу вверх): "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage".
         /// </summary>
         public System.Collections.Generic.List<string> LayerOrder { get; set; } = new()
         {
-            "Cover", "Antigravity", "Lyrics", "Snow", "Branding"
+            "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage"
         };
 
         /// <summary>Добавленные пользователем видео.</summary>
         public ObservableCollection<EditClip> Clips { get; } = new();
+
+        /// <summary>Фото и видео для анимированного коллажа.</summary>
+        public ObservableCollection<CollageItem> CollageItems { get; } = new();
 
         /// <summary>Начало фрагмента (секунды от начала трека).</summary>
         public double StartSeconds { get; set; }

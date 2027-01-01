@@ -36,6 +36,18 @@ namespace VK_UI3.EditCreator.Services
             return Rms[idx];
         }
 
+        /// <summary>Сила онсета (прирост энергии) в момент <paramref name="seconds"/>.</summary>
+        public float OnsetAt(double seconds)
+        {
+            if (Onset.Length == 0)
+                return 0f;
+
+            int idx = (int)(seconds * 1000.0 / WindowMs);
+            if (idx < 0) idx = 0;
+            if (idx >= Onset.Length) idx = Onset.Length - 1;
+            return Onset[idx];
+        }
+
         /// <summary>Средняя энергия на отрезке [startSeconds, endSeconds].</summary>
         public float AverageEnergy(double startSeconds, double endSeconds)
         {
