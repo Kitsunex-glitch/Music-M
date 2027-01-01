@@ -1,0 +1,313 @@
+<Window
+    x:Class="VK_UI3.EditCreator.Views.CollageMediaWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:VK_UI3.EditCreator.Models">
+
+    <Grid
+        x:Name="RootGrid"
+        AllowDrop="True"
+        Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+        DragOver="RootGrid_DragOver"
+        Drop="RootGrid_Drop">
+        <Grid.Resources>
+            <ItemsPanelTemplate x:Key="GridPanel">
+                <ItemsWrapGrid Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+            <ItemsPanelTemplate x:Key="ListPanel">
+                <ItemsStackPanel Orientation="Vertical" />
+            </ItemsPanelTemplate>
+
+            <!--  Карточка для режима сетки  -->
+            <DataTemplate x:Key="GridItemTemplate" x:DataType="models:MediaLibraryItem">
+                <Grid
+                    Width="184"
+                    Height="228"
+                    Padding="6"
+                    RowSpacing="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border
+                        Grid.Row="0"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        CornerRadius="8">
+                        <Grid>
+                            <Image
+                                Margin="4"
+                                Source="{Binding Thumbnail}"
+                                Stretch="Uniform" />
+
+                            <!--  Бейдж типа файла  -->
+                            <Border
+                                Margin="6"
+                                Padding="6,2"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                                CornerRadius="4">
+                                <TextBlock FontSize="10" Text="{Binding TypeText}" />
+                            </Border>
+
+                            <!--  Бейдж статуса обработки  -->
+                            <Border
+                                Margin="6"
+                                Padding="6,2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                                CornerRadius="4">
+                                <TextBlock
+                                    Name="StatusText"
+                                    FontSize="10"
+                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Row="1" Spacing="1">
+                        <TextBlock
+                            FontSize="12"
+                            Text="{Binding Name}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            FontSize="11"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{Binding InfoText}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+
+            <!--  Строка для режима списка  -->
+            <DataTemplate x:Key="ListItemTemplate" x:DataType="models:MediaLibraryItem">
+                <Grid Padding="6,4" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border
+                        Grid.Column="0"
+                        Width="64"
+                        Height="64"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        CornerRadius="6">
+                        <Image
+                            Margin="2"
+                            Source="{Binding Thumbnail}"
+                            Stretch="Uniform" />
+                    </Border>
+
+                    <StackPanel
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Spacing="2">
+                        <TextBlock
+                            FontSize="14"
+                            Text="{Binding Name}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{Binding InfoText}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <Border
+                        Grid.Column="2"
+                        Padding="8,2"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        CornerRadius="4">
+                        <TextBlock FontSize="11" Text="{Binding TypeText}" />
+                    </Border>
+
+                    <TextBlock
+                        Grid.Column="3"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        Text="{Binding StatusText}" />
+                </Grid>
+            </DataTemplate>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--  Кастомный заголовок окна (как в главном окне)  -->
+        <Grid
+            x:Name="AppTitleBar"
+            Grid.Row="0"
+            Height="32"
+            Padding="12,0,140,0"
+            Background="Transparent">
+            <StackPanel
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+                <FontIcon FontSize="14" Glyph="&#xE8B9;" />
+                <TextBlock VerticalAlignment="Center" Text="Медиатека коллажа" />
+            </StackPanel>
+        </Grid>
+
+        <!--  Панель инструментов  -->
+        <Grid
+            Grid.Row="1"
+            Padding="12,4,12,8"
+            ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Button Grid.Column="0" Click="AddFilesButton_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE710;" />
+                    <TextBlock Text="Добавить файлы" />
+                </StackPanel>
+            </Button>
+
+            <Button Grid.Column="1" Click="AddFolderButton_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE8B7;" />
+                    <TextBlock Text="Добавить папку" />
+                </StackPanel>
+            </Button>
+
+            <TextBox
+                x:Name="SearchBox"
+                Grid.Column="2"
+                Margin="8,0,0,0"
+                PlaceholderText="Поиск по имени…"
+                TextChanged="SearchBox_TextChanged" />
+
+            <ComboBox
+                x:Name="TypeFilterCombo"
+                Grid.Column="3"
+                MinWidth="130"
+                SelectionChanged="TypeFilterCombo_SelectionChanged" />
+
+            <ComboBox
+                x:Name="SortCombo"
+                Grid.Column="4"
+                MinWidth="170"
+                SelectionChanged="SortCombo_SelectionChanged" />
+
+            <ToggleButton
+                x:Name="ViewModeToggle"
+                Grid.Column="5"
+                Click="ViewModeToggle_Click"
+                Content="Список" />
+        </Grid>
+
+        <!--  Список файлов  -->
+        <ListView
+            x:Name="MediaGrid"
+            Grid.Row="2"
+            Padding="12,0,12,12"
+            ContainerContentChanging="MediaGrid_ContainerContentChanging"
+            ItemTemplate="{StaticResource GridItemTemplate}"
+            RightTapped="MediaGrid_RightTapped"
+            SelectionChanged="MediaGrid_SelectionChanged"
+            SelectionMode="Extended">
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsWrapGrid Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
+        </ListView>
+
+        <!--  Пустое состояние  -->
+        <StackPanel
+            x:Name="EmptyStatePanel"
+            Grid.Row="2"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Spacing="8">
+            <FontIcon
+                HorizontalAlignment="Center"
+                FontSize="40"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Glyph="&#xE8B9;" />
+            <TextBlock
+                HorizontalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Пока пусто" />
+            <TextBlock
+                HorizontalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Добавьте фото и видео или перетащите их в окно" />
+        </StackPanel>
+
+        <!--  Нижняя панель  -->
+        <Grid
+            Grid.Row="3"
+            Padding="12"
+            ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Button
+                x:Name="RemoveButton"
+                Grid.Column="0"
+                Click="RemoveButton_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                    <TextBlock Text="Удалить выбранные" />
+                </StackPanel>
+            </Button>
+
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Spacing="2">
+                <TextBlock
+                    x:Name="CountText"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Файлов: 0"
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    x:Name="StatusText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Text=""
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <StackPanel
+                x:Name="ProgressPanel"
+                Grid.Column="2"
+                Width="240"
+                Spacing="2"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="ProgressText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Обработка…" />
+                <ProgressBar
+                    x:Name="LoadProgressBar"
+                    Maximum="1"
+                    Minimum="0"
+                    Value="0" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

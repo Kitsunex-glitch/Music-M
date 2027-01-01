@@ -28,11 +28,29 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Исходный трек VK (может быть null, если эдит строится по локальному файлу).</summary>
         public VkNet.Model.Attachments.Audio Track { get; set; }
 
-        /// <summary>URL аудиопотока для декодирования.</summary>
+        /// <summary>URL аудиопотока для декодирования (или путь к локальному файлу).</summary>
         public string AudioUrl { get; set; } = string.Empty;
+
+        /// <summary>Путь к локальному аудиофайлу, выбранному вместо трека из VK.</summary>
+        public string LocalTrackPath { get; set; }
+
+        /// <summary>Название локального трека (берётся из имени файла).</summary>
+        public string LocalTrackTitle { get; set; }
+
+        /// <summary>Исполнитель локального трека (если удалось разобрать имя файла).</summary>
+        public string LocalTrackArtist { get; set; }
+
+        /// <summary>Трек взят из локального файла, а не из списка приложения.</summary>
+        public bool IsLocalTrack => !string.IsNullOrWhiteSpace(LocalTrackPath);
 
         /// <summary>Локальный путь к обложке (если уже скачана).</summary>
         public string CoverPath { get; set; }
+
+        /// <summary>
+        /// Путь к обложке, выбранной пользователем вручную. Если задан —
+        /// обложка трека из VK не подставляется.
+        /// </summary>
+        public string CustomCoverPath { get; set; }
 
         /// <summary>Байты обложки (если загружена в память).</summary>
         public byte[] CoverBytes { get; set; }
@@ -70,12 +88,87 @@ namespace VK_UI3.EditCreator.Models
         public double CoverBlurAmount { get; set; } = 12.0;
 
         /// <summary>
-        /// Порядок отрисовки слоёв (снизу вверх): "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage".
+        /// Динамический список слоёв эдита (снизу вверх). Слоёв одного типа может
+        /// быть сколько угодно — каждый со своими настройками и своим местом в порядке.
         /// </summary>
-        public System.Collections.Generic.List<string> LayerOrder { get; set; } = new()
+        public ObservableCollection<EditLayer> Layers { get; } = new();
+
+        /// <summary>
+        /// Порядок отрисовки слоёв (снизу вверх) в виде списка идентификаторов.
+        /// Поддерживается в актуальном состоянии методом <see cref="SyncLayerOrder"/>.
+        /// </summary>
+        public System.Collections.Generic.List<string> LayerOrder { get; set; } = new();
+
+        /// <summary>
+        /// Создаёт проект и наполняет список слоёв базовым набором:
+        /// обложка, Antigravity, текст, снежинки, брендинг и коллаж.
+        /// </summary>
+        public EditProject()
         {
-            "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage"
-        };
+            Layers.Add(new EditLayer
+            {
+                Kind = EditLayerKind.Cover,
+                Name = EditLayerFactory.DefaultName(EditLayerKind.Cover),
+                Settings = null
+            });
+
+            Layers.Add(new EditLayer
+            {
+                Kind = EditLayerKind.Antigravity,
+                Name = EditLayerFactory.DefaultName(EditLayerKind.Antigravity),
+                Settings = AntigravitySettings
+            });
+
+            Layers.Add(new EditLayer
+            {
+                Kind = EditLayerKind.Lyrics,
+                Name = EditLayerFactory.DefaultName(EditLayerKind.Lyrics),
+                Settings = LyricsSettings
+            });
+
+            Layers.Add(new EditLayer
+            {
+                Kind = EditLayerKind.Snow,
+                Name = EditLayerFactory.DefaultName(EditLayerKind.Snow),
+                Settings = SnowSettings
+            });
+
+            Layers.Add(new EditLayer
+            {
+                Kind = EditLayerKind.Branding,
+                Name = EditLayerFactory.DefaultName(EditLayerKind.Branding),
+                Settings = BrandingSettings
+            });
+
+            Layers.Add(new EditLayer
+            {
+                Kind = EditLayerKind.Collage,
+                Name = EditLayerFactory.DefaultName(EditLayerKind.Collage),
+                Settings = CollageSettings
+            });
+
+            SyncLayerOrder();
+        }
+
+        /// <summary>Пересобирает <see cref="LayerOrder"/> из текущего списка слоёв.</summary>
+        public void SyncLayerOrder()
+        {
+            LayerOrder = new System.Collections.Generic.List<string>();
+            foreach (var layer in Layers)
+                LayerOrder.Add(layer.Id);
+        }
+
+        /// <summary>Возвращает первый слой указанного типа (или null).</summary>
+        public EditLayer FindLayer(EditLayerKind kind)
+        {
+            foreach (var layer in Layers)
+            {
+                if (layer.Kind == kind)
+                    return layer;
+            }
+
+            return null;
+        }
 
         /// <summary>Добавленные пользователем видео.</summary>
         public ObservableCollection<EditClip> Clips { get; } = new();
@@ -98,9 +191,15 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Полная длительность трека (секунды), если известна.</summary>
         public double TrackDurationSeconds { get; set; }
 
-        public string TrackTitle => Track?.Title ?? "Трек";
+        public string TrackTitle =>
+            !string.IsNullOrWhiteSpace(LocalTrackTitle)
+                ? LocalTrackTitle
+                : (Track?.Title ?? "Трек");
 
-        public string TrackArtist => Track?.Artist ?? string.Empty;
+        public string TrackArtist =>
+            !string.IsNullOrWhiteSpace(LocalTrackArtist)
+                ? LocalTrackArtist
+                : (Track?.Artist ?? string.Empty);
 
         public string OutputFileName
         {

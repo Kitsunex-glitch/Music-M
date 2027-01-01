@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using FFMediaToolkit.Decoding;
 using FFMediaToolkit.Graphics;
@@ -12,6 +14,27 @@ using Windows.UI;
 
 namespace VK_UI3.EditCreator.Services
 {
+    /// <summary>
+    /// Прогресс подготовки файлов коллажа (декодирование видео и загрузка фото).
+    /// </summary>
+    public sealed class CollageLoadProgress
+    {
+        /// <summary>Имя обрабатываемого файла.</summary>
+        public string ItemName { get; init; } = string.Empty;
+
+        /// <summary>Индекс элемента в списке.</summary>
+        public int Index { get; init; }
+
+        /// <summary>Всего элементов.</summary>
+        public int Total { get; init; }
+
+        /// <summary>Общий прогресс 0..1.</summary>
+        public double Fraction { get; init; }
+
+        /// <summary>Видео ли обрабатывается.</summary>
+        public bool IsVideo { get; init; }
+    }
+
     /// <summary>
     /// Рисует анимированный коллаж в кадре эдита: карточки с фото/видео
     /// вылетают на экран по таймингам музыки и ведут себя «физически» —
@@ -39,15 +62,278 @@ namespace VK_UI3.EditCreator.Services
             (-0.09f, -0.13f, -0.05f),
         };
 
+        /// <summary>
+        /// Размер фотографий в куче и в дожде относительно обычной карточки.
+        /// Маленькие снимки физически скатываются и складываются в кучу.
+        /// </summary>
+        private const float PileCardScaleFactor = 0.30f;
+
+        /// <summary>Размер фотографий в фоновом дожде относительно обычной карточки.</summary>
+        private const float RainCardScaleFactor = 0.34f;
+
+        /// <summary>
+        /// Максимум фотографий в физической куче. Симуляция квадратична по числу
+        /// снимков, поэтому на больших наборах ограничиваем количество.
+        /// </summary>
+        private const int MaxPileItems = 80;
+
         private readonly CollageSettings _settings;
         private readonly CollageTimeline _timeline;
         private readonly IReadOnlyList<CollageItem> _items;
 
+        /// <summary>
+        /// Для каждого элемента — момент, когда его впервые «вытащили» из кучи.
+        /// Считается один раз, чтобы не перебирать весь таймлайн на каждом кадре.
+        /// </summary>
+        private readonly Dictionary<int, double> _itemFirstStart = new();
+
+        /// <summary>Максимальная длительность карточки для каждого элемента.</summary>
+        private readonly Dictionary<int, double> _itemDuration = new();
+
         /// <summary>Битмапы карточек (индекс элемента → битмап).</summary>
         private readonly Dictionary<int, CanvasBitmap> _bitmaps = new();
 
-        /// <summary>Кэш цепочек эффектов (индекс элемента + стиль → изображение).</summary>
-        private readonly Dictionary<(int Index, CollageStyle Style), ICanvasImage> _effects = new();
+        /// <summary>
+        /// Кадры видео для элементов-видео (индекс элемента → последовательность кадров).
+        /// Декодируются один раз при загрузке, чтобы <see cref="Draw"/> не трогал FFmpeg.
+        /// </summary>
+        private readonly Dictionary<int, CanvasBitmap[]> _videoFrames = new();
+
+        /// <summary>
+        /// Частота воспроизведения кадров видео (индекс элемента → кадров в секунду).
+        /// Подбирается так, чтобы фрагмент ровно укладывался в длительность карточки.
+        /// </summary>
+        private readonly Dictionary<int, double> _videoFps = new();
+
+        /// <summary>Базовая частота кадров видео в коллаже.</summary>
+        private const int VideoFrameFps = 24;
+
+        /// <summary>Максимальное число кадров видео (защита от огромных клипов).</summary>
+        private const int VideoMaxFrames = 72;
+
+        /// <summary>Максимальная ширина кадра видео (чтобы не есть память).</summary>
+        private const int VideoMaxWidth = 320;
+
+        /// <summary>
+        /// Кэш декодированных видеофрагментов (путь + параметры → кадры).
+        /// Позволяет не передекодировать видео при каждой пересборке превью.
+        /// </summary>
+        private static readonly Dictionary<string, (List<byte[]> Frames, int Width, int Height)> VideoClipCache = new();
+
+        private static readonly object VideoClipCacheLock = new();
+
+        /// <summary>
+        /// Кэш готовых битмапов фотографий (путь → битмап). Общий для всех
+        /// экземпляров рендерера, чтобы смена настроек не перезагружала файлы.
+        /// </summary>
+        private static readonly Dictionary<string, CanvasBitmap> PhotoBitmapCache = new();
+
+        /// <summary>Кэш готовых битмапов кадров видео (путь → кадры).</summary>
+        private static readonly Dictionary<string, CanvasBitmap[]> VideoBitmapCache = new();
+
+        private static readonly object BitmapCacheLock = new();
+
+        /// <summary>Пути файлов, которые уже обработаны (загружены в кэш).</summary>
+        private static readonly HashSet<string> ProcessedPaths = new();
+
+        /// <summary>Файлы, которые обрабатываются прямо сейчас (может быть несколько).</summary>
+        private static readonly HashSet<string> ProcessingPaths = new();
+
+        /// <summary>
+        /// Сколько видео декодируется одновременно. Держим низким, чтобы
+        /// фоновое декодирование не отбирало CPU у UI-потока.
+        /// </summary>
+        private static readonly int MaxParallelVideoDecodes = Math.Clamp(Environment.ProcessorCount / 4, 1, 2);
+
+        private static int _loadTotal;
+        private static int _loadDone;
+
+        /// <summary>Общий прогресс загрузки файлов коллажа (0..1).</summary>
+        public static double LoadProgress
+        {
+            get
+            {
+                lock (BitmapCacheLock)
+                {
+                    return _loadTotal > 0 ? Math.Clamp(_loadDone / (double)_loadTotal, 0.0, 1.0) : 0.0;
+                }
+            }
+        }
+
+        /// <summary>Идёт ли сейчас загрузка файлов коллажа.</summary>
+        public static bool IsLoading
+        {
+            get
+            {
+                lock (BitmapCacheLock)
+                {
+                    return _loadDone < _loadTotal;
+                }
+            }
+        }
+
+        /// <summary>Сколько файлов уже обработано и сколько всего.</summary>
+        public static (int Done, int Total) LoadCounts
+        {
+            get
+            {
+                lock (BitmapCacheLock)
+                {
+                    return (_loadDone, _loadTotal);
+                }
+            }
+        }
+
+        private static void ResetLoadProgress(int total)
+        {
+            lock (BitmapCacheLock)
+            {
+                _loadTotal = total;
+                _loadDone = 0;
+            }
+        }
+
+        private static void IncrementLoadProgress()
+        {
+            lock (BitmapCacheLock)
+            {
+                _loadDone++;
+            }
+        }
+
+        /// <summary>Проверяет, обработан ли файл (загружен в кэш).</summary>
+        public static bool IsPathProcessed(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return false;
+
+            lock (BitmapCacheLock)
+            {
+                return ProcessedPaths.Contains(path);
+            }
+        }
+
+        /// <summary>Проверяет, обрабатывается ли файл прямо сейчас.</summary>
+        public static bool IsPathProcessing(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return false;
+
+            lock (BitmapCacheLock)
+            {
+                return ProcessingPaths.Contains(path);
+            }
+        }
+
+        private static void MarkProcessing(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            lock (BitmapCacheLock)
+            {
+                ProcessingPaths.Add(path);
+            }
+        }
+
+        private static void UnmarkProcessing(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            lock (BitmapCacheLock)
+            {
+                ProcessingPaths.Remove(path);
+            }
+        }
+
+        private static void MarkProcessed(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            lock (BitmapCacheLock)
+            {
+                ProcessedPaths.Add(path);
+            }
+        }
+
+        /// <summary>
+        /// Сбрасывает кэш загруженных файлов. Вызывается, когда список
+        /// элементов коллажа изменился (добавили/удалили файлы).
+        /// </summary>
+        public static void ClearCache()
+        {
+            lock (BitmapCacheLock)
+            {
+                foreach (var kv in PhotoBitmapCache)
+                {
+                    try { kv.Value?.Dispose(); } catch { /* ignore */ }
+                }
+
+                PhotoBitmapCache.Clear();
+
+                foreach (var kv in VideoBitmapCache)
+                {
+                    if (kv.Value == null)
+                        continue;
+
+                    foreach (var frame in kv.Value)
+                    {
+                        try { frame?.Dispose(); } catch { /* ignore */ }
+                    }
+                }
+
+                VideoBitmapCache.Clear();
+            }
+
+            lock (VideoClipCacheLock)
+            {
+                VideoClipCache.Clear();
+            }
+
+            lock (BitmapCacheLock)
+            {
+                ProcessedPaths.Clear();
+            }
+
+            lock (BitmapCacheLock)
+            {
+                ProcessingPaths.Clear();
+            }
+        }
+
+        /// <summary>
+        /// Кэш цепочек эффектов (индекс элемента + стиль + конкретный кадр → изображение).
+        /// Кадр входит в ключ, потому что у видео он меняется каждый кадр.
+        /// </summary>
+        private readonly Dictionary<(int Index, CollageStyle Style, CanvasBitmap Bitmap), ICanvasImage> _effects = new();
+
+        /// <summary>Есть ли в таймлайне карточки, появляющиеся из дождя фотографий.</summary>
+        private readonly bool _anyRain;
+
+        /// <summary>Есть ли в таймлайне карточки, вытягиваемые из кучи.</summary>
+        private readonly bool _anyPile;
+
+        /// <summary>Кэш траектории падения фотографий в кучу.</summary>
+        private PileTrajectory _pileTrajectory;
+        private int _pileTrajectoryCount = -1;
+        private float _pileTrajectoryWidth;
+        private float _pileTrajectoryHeight;
+
+        /// <summary>Кэш параметров частиц дождя из фотографий.</summary>
+        private RainParticle[] _rainParticles;
+
+        /// <summary>Параметры одной «капли» дождя из фотографий.</summary>
+        private struct RainParticle
+        {
+            public int ItemIndex;
+            public float StartX;
+            public float Phase;
+            public float AngleBase;
+            public float AngleYBase;
+            public float SpeedMul;
+        }
 
         public CollageFrameRenderer(
             CollageSettings settings,
@@ -57,56 +343,279 @@ namespace VK_UI3.EditCreator.Services
             _settings = settings ?? new CollageSettings();
             _timeline = timeline;
             _items = items;
+
+            if (_timeline?.Cards != null)
+            {
+                foreach (var card in _timeline.Cards)
+                {
+                    if (card.EnterStyle == CollageEnterStyle.PhotoRain)
+                        _anyRain = true;
+                    else if (card.EnterStyle == CollageEnterStyle.Pile)
+                        _anyPile = true;
+
+                    if (!_itemFirstStart.TryGetValue(card.ItemIndex, out var first) ||
+                        card.StartSeconds < first)
+                    {
+                        _itemFirstStart[card.ItemIndex] = card.StartSeconds;
+                    }
+
+                    if (!_itemDuration.TryGetValue(card.ItemIndex, out var duration) ||
+                        card.DurationSeconds > duration)
+                    {
+                        _itemDuration[card.ItemIndex] = card.DurationSeconds;
+                    }
+                }
+            }
         }
 
         public bool Enabled => _settings.Enabled && _timeline != null && _timeline.Cards.Count > 0;
 
         /// <summary>
-        /// Загружает картинки коллажа в память. Для видео один раз декодируется
-        /// постер-кадр (в фоне), чтобы <see cref="Draw"/> не трогал FFmpeg.
+        /// Загружает картинки коллажа в память. Для видео декодируется короткий
+        /// фрагмент (в фоне), чтобы <see cref="Draw"/> не трогал FFmpeg.
         /// </summary>
-        public async Task LoadAsync(CanvasDevice device)
+        public async Task LoadAsync(CanvasDevice device, IProgress<CollageLoadProgress> progress = null)
         {
             if (device == null || _items == null)
                 return;
 
+            int total = _items.Count;
+            ResetLoadProgress(total);
+
+            // ---- 1. Собираем задания на декодирование видео ----
+            var videoJobs = new List<VideoJob>();
+
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
-                if (item == null || string.IsNullOrWhiteSpace(item.Path))
+                if (item == null || string.IsNullOrWhiteSpace(item.Path) || !item.IsVideo)
                     continue;
 
-                try
+                if (!File.Exists(item.Path))
+                    continue;
+
+                // Длительность карточки, в которую попадёт это видео: под неё
+                // подбираем длину фрагмента, чтобы кадры не дублировались.
+                double cardDuration = GetItemDuration(i);
+                if (cardDuration <= 0.1)
+                    cardDuration = 2.0;
+
+                int maxFrames = Math.Clamp(
+                    (int)Math.Ceiling(cardDuration * VideoFrameFps) + 1,
+                    2,
+                    VideoMaxFrames);
+
+                int seed = _settings.RandomSeed * 31 + i * 17;
+
+                videoJobs.Add(new VideoJob
                 {
-                    if (!File.Exists(item.Path))
+                    Index = i,
+                    Item = item,
+                    CardDuration = cardDuration,
+                    MaxFrames = maxFrames,
+                    Seed = seed,
+                    CacheKey = $"{item.Path}|{maxFrames}|{seed}"
+                });
+            }
+
+            // ---- 2. Декодируем видео в фоне (с пониженным приоритетом) ----
+            var decodedBitmaps = new Dictionary<int, CanvasBitmap[]>();
+            var decodedLock = new object();
+
+            if (videoJobs.Count > 0)
+            {
+                using var gate = new SemaphoreSlim(MaxParallelVideoDecodes);
+
+                var tasks = videoJobs.Select(job => Task.Run(async () =>
+                {
+                    await gate.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        // Понижаем приоритет потока, чтобы не тормозил UI.
+                        try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; } catch { /* ignore */ }
+
+                        // Уже декодировано ранее — берём из кэша.
+                        lock (BitmapCacheLock)
+                        {
+                            if (VideoBitmapCache.TryGetValue(job.CacheKey, out var cachedFrames) && cachedFrames != null)
+                            {
+                                lock (decodedLock)
+                                    decodedBitmaps[job.Index] = cachedFrames;
+
+                                return;
+                            }
+                        }
+
+                        MarkProcessing(job.Item.Path);
+
+                        progress?.Report(new CollageLoadProgress
+                        {
+                            ItemName = job.Item.DisplayName,
+                            Index = job.Index,
+                            Total = total,
+                            Fraction = total > 0 ? job.Index / (double)total : 0,
+                            IsVideo = true
+                        });
+
+                        var clip = ExtractVideoClip(
+                            job.Item.Path,
+                            job.MaxFrames,
+                            VideoMaxWidth,
+                            job.Seed,
+                            job.CardDuration);
+
+                        if (clip == null)
+                            return;
+
+                        // Битмапы создаём тоже в фоне — иначе UI-поток подвисает
+                        // на загрузке десятков кадров в GPU.
+                        var frames = new CanvasBitmap[clip.Value.Frames.Count];
+                        for (int f = 0; f < frames.Length; f++)
+                        {
+                            frames[f] = CanvasBitmap.CreateFromBytes(
+                                device,
+                                clip.Value.Frames[f],
+                                clip.Value.Width,
+                                clip.Value.Height,
+                                Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+                        }
+
+                        lock (BitmapCacheLock)
+                        {
+                            VideoBitmapCache[job.CacheKey] = frames;
+                        }
+
+                        lock (decodedLock)
+                            decodedBitmaps[job.Index] = frames;
+                    }
+                    catch
+                    {
+                        // битый файл — пропускаем
+                    }
+                    finally
+                    {
+                        UnmarkProcessing(job.Item.Path);
+                        gate.Release();
+                    }
+                })).ToList();
+
+                await Task.WhenAll(tasks);
+            }
+
+            // ---- 3. Привязываем готовые битмапы видео ----
+            foreach (var job in videoJobs)
+            {
+                if (!decodedBitmaps.TryGetValue(job.Index, out var frames) || frames == null || frames.Length == 0)
+                    continue;
+
+                _videoFrames[job.Index] = frames;
+                _bitmaps[job.Index] = frames[0];
+
+                // Проигрываем весь фрагмент ровно за длительность карточки —
+                // без зацикливания и дублирования кадров.
+                _videoFps[job.Index] = frames.Length / Math.Max(0.1, job.CardDuration);
+
+                MarkProcessed(job.Item.Path);
+                IncrementLoadProgress();
+            }
+
+            // ---- 4. Загружаем фотографии в фоне (не блокируя UI) ----
+            var photoJobs = new List<(int Index, CollageItem Item)>();
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (item == null || string.IsNullOrWhiteSpace(item.Path) || item.IsVideo)
+                    continue;
+
+                if (!File.Exists(item.Path))
+                    continue;
+
+                photoJobs.Add((i, item));
+            }
+
+            if (photoJobs.Count > 0)
+            {
+                var photoBitmaps = new Dictionary<int, CanvasBitmap>();
+                var photoLock = new object();
+
+                using var photoGate = new SemaphoreSlim(MaxParallelVideoDecodes);
+
+                var photoTasks = photoJobs.Select(job => Task.Run(async () =>
+                {
+                    await photoGate.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; } catch { /* ignore */ }
+
+                        CanvasBitmap bitmap;
+
+                        lock (BitmapCacheLock)
+                        {
+                            PhotoBitmapCache.TryGetValue(job.Item.Path, out bitmap);
+                        }
+
+                        if (bitmap == null)
+                        {
+                            MarkProcessing(job.Item.Path);
+
+                            progress?.Report(new CollageLoadProgress
+                            {
+                                ItemName = job.Item.DisplayName,
+                                Index = job.Index,
+                                Total = total,
+                                Fraction = total > 0 ? job.Index / (double)total : 0,
+                                IsVideo = false
+                            });
+
+                            bitmap = await CanvasBitmap.LoadAsync(device, job.Item.Path)
+                                .AsTask()
+                                .ConfigureAwait(false);
+
+                            lock (BitmapCacheLock)
+                            {
+                                PhotoBitmapCache[job.Item.Path] = bitmap;
+                            }
+
+                            UnmarkProcessing(job.Item.Path);
+                        }
+
+                        lock (photoLock)
+                            photoBitmaps[job.Index] = bitmap;
+                    }
+                    catch
+                    {
+                        UnmarkProcessing(job.Item.Path);
+                    }
+                    finally
+                    {
+                        photoGate.Release();
+                    }
+                })).ToList();
+
+                await Task.WhenAll(photoTasks);
+
+                foreach (var job in photoJobs)
+                {
+                    if (!photoBitmaps.TryGetValue(job.Index, out var bitmap) || bitmap == null)
                         continue;
 
-                    if (item.IsVideo)
-                    {
-                        var poster = await Task.Run(() => ExtractPoster(item.Path)).ConfigureAwait(true);
-                        if (poster == null)
-                            continue;
-
-                        _bitmaps[i] = CanvasBitmap.CreateFromBytes(
-                            device,
-                            poster.Value.Bytes,
-                            poster.Value.Width,
-                            poster.Value.Height,
-                            Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
-                    }
-                    else
-                    {
-                        // Без ConfigureAwait(false): словарь _bitmaps читается из Draw
-                        // на UI-потоке, поэтому заполнять его нужно там же.
-                        var bitmap = await CanvasBitmap.LoadAsync(device, item.Path).AsTask();
-                        _bitmaps[i] = bitmap;
-                    }
-                }
-                catch
-                {
-                    // битый файл — карточка просто не нарисуется
+                    _bitmaps[job.Index] = bitmap;
+                    MarkProcessed(job.Item.Path);
+                    IncrementLoadProgress();
                 }
             }
+        }
+
+        /// <summary>Задание на декодирование одного видео.</summary>
+        private sealed class VideoJob
+        {
+            public int Index { get; init; }
+            public CollageItem Item { get; init; }
+            public double CardDuration { get; init; }
+            public int MaxFrames { get; init; }
+            public int Seed { get; init; }
+            public string CacheKey { get; init; }
         }
 
         /// <summary>Рисует все карточки, видимые в момент <paramref name="t"/>.</summary>
@@ -115,10 +624,346 @@ namespace VK_UI3.EditCreator.Services
             if (!Enabled || ds == null || width <= 1f || height <= 1f)
                 return;
 
-            foreach (var card in _timeline.CardsAt(t))
+            var activeCards = new List<CollageCard>(_timeline.CardsAt(t));
+
+            // Фон: дождь из фотографий и/или куча, из которой вытягиваются снимки.
+            if (_anyRain)
+                DrawRainBackground(ds, width, height, t, energy, activeCards);
+
+            if (_anyPile)
+                DrawPileBackground(ds, width, height, t, energy, activeCards);
+
+            foreach (var card in activeCards)
                 DrawCard(ds, width, height, card, t, energy);
 
             DrawBeatFlash(ds, width, height, t);
+        }
+
+        // ---- Дождь из фотографий ----
+
+        /// <summary>
+        /// Фоновый дождь: фотографии падают сверху под гравитацией под разными
+        /// углами и с 3D-искажением. Из этого дождя потом «вытягиваются» карточки.
+        /// </summary>
+        private void DrawRainBackground(
+            CanvasDrawingSession ds,
+            float width,
+            float height,
+            double t,
+            float energy,
+            List<CollageCard> activeCards)
+        {
+            if (_items == null || _items.Count == 0)
+                return;
+
+            var particles = GetRainParticles();
+            if (particles == null || particles.Length == 0)
+                return;
+
+            float baseCardW = width * (float)Math.Clamp(_settings.CardScale, 0.2, 1.2) * RainCardScaleFactor;
+
+            for (int i = 0; i < particles.Length; i++)
+            {
+                var p = particles[i];
+                if (!_bitmaps.TryGetValue(p.ItemIndex, out var bitmap) || bitmap == null)
+                    continue;
+
+                // Фотографии в дожде не скрываем: они падают, пока полностью
+                // не покинут кадр (цикл падения заканчивается за его пределами).
+                float aspect = GetAspect(bitmap);
+                float cw = baseCardW;
+                float ch = cw * aspect;
+
+                if (!TryGetRainParticleState(i, width, height, cw, ch, t, out float x, out float y, out float angle, out float angleY))
+                    continue;
+
+                DrawSimpleCard(ds, p.ItemIndex, bitmap, x, y, cw, ch, 0.85f, angle, angleY, 0.55f, t, energy);
+            }
+        }
+
+        /// <summary>
+        /// Вычисляет состояние «капли» дождя (позиция, угол, 3D-наклон) в момент <paramref name="t"/>.
+        /// Используется и для фона дождя, и для старта карточки, которая из него вылетает.
+        /// </summary>
+        private bool TryGetRainParticleState(
+            int particleIndex,
+            float width,
+            float height,
+            float cardW,
+            float cardH,
+            double t,
+            out float x,
+            out float y,
+            out float angle,
+            out float angleY)
+        {
+            x = 0f;
+            y = 0f;
+            angle = 0f;
+            angleY = 0f;
+
+            var particles = GetRainParticles();
+            if (particles == null || particles.Length == 0)
+                return false;
+
+            int index = ((particleIndex % particles.Length) + particles.Length) % particles.Length;
+            var p = particles[index];
+
+            float g = (float)(7000.0 * Math.Clamp(_settings.Gravity, 0.05, 4.0) * (height / 1920.0))
+                      * (float)Math.Clamp(_settings.RainSpeed, 0.05, 4.0);
+
+            float spread = (float)Math.Clamp(_settings.RainAngleSpread, 0.0, 1.0);
+            float tilt3d = (float)Math.Clamp(_settings.Rain3D, 0.0, 1.0);
+
+            // Период, за который фото пролетает кадр сверху вниз.
+            float fallTime = (float)Math.Sqrt(2.0 * (height + cardH * 2f) / Math.Max(1f, g)) / Math.Max(0.1f, p.SpeedMul);
+            double cycle = (t + p.Phase) % Math.Max(0.25, fallTime);
+
+            y = -cardH + (float)(0.5 * g * p.SpeedMul * cycle * cycle);
+            x = p.StartX * width + (float)Math.Sin(t * 0.7 + index) * width * 0.05f;
+
+            angle = p.AngleBase + (float)Math.Sin(t * 1.3 + index) * 0.25f * spread;
+            angleY = p.AngleYBase + (float)Math.Sin(t * 0.9 + index * 1.7) * 0.5f * tilt3d;
+
+            return true;
+        }
+
+        /// <summary>Индекс «капли» дождя, в которой падает фотография с данным индексом.</summary>
+        private int FindRainParticleForItem(int itemIndex, int fallback)
+        {
+            var particles = GetRainParticles();
+            if (particles == null || particles.Length == 0)
+                return fallback;
+
+            for (int i = 0; i < particles.Length; i++)
+            {
+                if (particles[i].ItemIndex == itemIndex)
+                    return i;
+            }
+
+            return fallback;
+        }
+
+        private RainParticle[] GetRainParticles()
+        {
+            if (_rainParticles != null)
+                return _rainParticles;
+
+            if (_items == null || _items.Count == 0)
+                return Array.Empty<RainParticle>();
+
+            int density = Math.Clamp(_settings.RainDensity, 1, 60);
+            var particles = new RainParticle[density];
+
+            float spread = (float)Math.Clamp(_settings.RainAngleSpread, 0.0, 1.0);
+            float tilt3d = (float)Math.Clamp(_settings.Rain3D, 0.0, 1.0);
+
+            for (int i = 0; i < density; i++)
+            {
+                var rnd = new Random(_settings.RandomSeed * 131 + i * 977 + 7);
+
+                particles[i] = new RainParticle
+                {
+                    ItemIndex = i % _items.Count,
+                    StartX = (float)rnd.NextDouble(),
+                    Phase = (float)rnd.NextDouble() * 4f,
+                    AngleBase = (float)(rnd.NextDouble() - 0.5) * 1.6f * spread,
+                    AngleYBase = (float)(rnd.NextDouble() - 0.5) * 2.0f * tilt3d,
+                    SpeedMul = 0.7f + (float)rnd.NextDouble() * 0.6f
+                };
+            }
+
+            _rainParticles = particles;
+            return _rainParticles;
+        }
+
+        // ---- Куча фотографий ----
+
+        /// <summary>
+        /// Фоновая куча: фотографии падают сверху в начале эдита, затем лежат
+        /// внизу под разными углами и с 3D-наклоном. Снимки, которые уже
+        /// вытащили на экран, из кучи исчезают.
+        /// </summary>
+        private void DrawPileBackground(
+            CanvasDrawingSession ds,
+            float width,
+            float height,
+            double t,
+            float energy,
+            List<CollageCard> activeCards)
+        {
+            if (_items == null || _items.Count == 0)
+                return;
+
+            var slots = GetPileSlots(width, height, t);
+            if (slots == null || slots.Length == 0)
+                return;
+
+            float baseCardW = width * (float)Math.Clamp(_settings.CardScale, 0.2, 1.2) * PileCardScaleFactor;
+
+            int pileCount = Math.Min(_items.Count, Math.Min(slots.Length, MaxPileItems));
+
+            for (int i = 0; i < pileCount; i++)
+            {
+                if (!_bitmaps.TryGetValue(i, out var bitmap) || bitmap == null)
+                    continue;
+
+                // Фото, которое уже вытащили из кучи, в куче больше не показываем.
+                if (IsItemTaken(i, t))
+                    continue;
+
+                var slot = slots[i];
+                float aspect = GetAspect(bitmap);
+                float cw = baseCardW;
+                float ch = cw * aspect;
+
+                DrawSimpleCard(
+                    ds,
+                    i,
+                    bitmap,
+                    width * slot.X,
+                    height * slot.Y,
+                    cw,
+                    ch,
+                    0.9f,
+                    slot.Angle,
+                    slot.AngleY,
+                    0.92f,
+                    t,
+                    energy);
+            }
+        }
+
+        /// <summary>
+        /// Возвращает true, если фотография с индексом <paramref name="itemIndex"/>
+        /// уже была вытащена из кучи к моменту <paramref name="t"/>.
+        /// </summary>
+        private bool IsItemTaken(int itemIndex, double t)
+        {
+            // O(1): момент «вытаскивания» элемента посчитан заранее.
+            return _itemFirstStart.TryGetValue(itemIndex, out var first) && t >= first;
+        }
+
+        /// <summary>Возвращает (и кэширует) траекторию падения фотографий в кучу.</summary>
+        private PileTrajectory GetPileTrajectory(float width, float height)
+        {
+            int count = _items?.Count ?? 0;
+            if (count == 0)
+                return null;
+
+            // Физика кучи — O(n²) по числу фотографий. На больших наборах
+            // ограничиваем количество, иначе расчёт подвисает на UI-потоке.
+            count = Math.Min(count, MaxPileItems);
+
+            if (_pileTrajectory != null &&
+                _pileTrajectoryCount == count &&
+                Math.Abs(_pileTrajectoryWidth - width) < 1f &&
+                Math.Abs(_pileTrajectoryHeight - height) < 1f)
+            {
+                return _pileTrajectory;
+            }
+
+            // Фотографии в куче маленькие — тогда они физически скатываются
+            // и складываются в кучу, а не перекрывают весь кадр.
+            float cardW = width * (float)Math.Clamp(_settings.CardScale, 0.2, 1.2) * PileCardScaleFactor;
+
+            _pileTrajectory = CollagePileSimulator.SimulateTrajectory(count, width, height, cardW, cardW, _settings);
+            _pileTrajectoryCount = count;
+            _pileTrajectoryWidth = width;
+            _pileTrajectoryHeight = height;
+
+            return _pileTrajectory;
+        }
+
+        /// <summary>Положения фотографий в куче в момент <paramref name="t"/>.</summary>
+        private PileSlot[] GetPileSlots(float width, float height, double t)
+        {
+            var trajectory = GetPileTrajectory(width, height);
+            return trajectory?.Sample(t) ?? Array.Empty<PileSlot>();
+        }
+
+        /// <summary>
+        /// Возвращает визуальный стиль, в котором фотография показывается
+        /// в куче и в дожде — тот же, что и у её карточки на экране.
+        /// </summary>
+        private CollageStyle GetStyleForItem(int itemIndex)
+        {
+            if (_timeline?.Cards != null)
+            {
+                foreach (var card in _timeline.Cards)
+                {
+                    if (card.ItemIndex == itemIndex)
+                        return card.Style;
+                }
+            }
+
+            return _settings.Style;
+        }
+
+        /// <summary>
+        /// Рисует «служебную» карточку (фон дождя или кучи) без анимации появления.
+        /// </summary>
+        private void DrawSimpleCard(
+            CanvasDrawingSession ds,
+            int itemIndex,
+            CanvasBitmap bitmap,
+            float x,
+            float y,
+            float cardW,
+            float cardH,
+            float scale,
+            float angle,
+            float angleY,
+            float alpha,
+            double localSeconds,
+            float energy)
+        {
+            var style = GetStyleForItem(itemIndex);
+
+            float cosY = (float)Math.Cos(angleY);
+            float sinY = (float)Math.Sin(angleY);
+
+            bool showBack = cosY < 0f;
+            float depthScale = Math.Max(0.02f, Math.Abs(cosY));
+            float skew = sinY * 0.18f;
+
+            var shear = new Matrix3x2(1f, skew, 0f, 1f, 0f, 0f);
+
+            var transform =
+                Matrix3x2.CreateTranslation(-cardW / 2f, -cardH / 2f) *
+                Matrix3x2.CreateScale(depthScale, scale) *
+                shear *
+                Matrix3x2.CreateRotation(angle) *
+                Matrix3x2.CreateTranslation(x, y);
+
+            var previous = ds.Transform;
+            ds.Transform = transform * previous;
+
+            try
+            {
+                var size = bitmap.SizeInPixels;
+
+                CollageStylePainter.Draw(ds, new CollageCardContext
+                {
+                    Bitmap = bitmap,
+                    Image = GetEffect(itemIndex, style, bitmap),
+                    SourceRect = new Rect(0, 0, size.Width, size.Height),
+                    Width = cardW,
+                    Height = cardH,
+                    Alpha = alpha,
+                    LocalSeconds = localSeconds,
+                    DurationSeconds = 1.0,
+                    Energy = energy,
+                    Slot = itemIndex,
+                    Style = style,
+                    ShowBack = showBack,
+                    Settings = _settings,
+                });
+            }
+            finally
+            {
+                ds.Transform = previous;
+            }
         }
 
         /// <summary>Короткая вспышка кадра на музыкальный акцент.</summary>
@@ -162,11 +1007,13 @@ namespace VK_UI3.EditCreator.Services
             if (_items == null || card.ItemIndex < 0 || card.ItemIndex >= _items.Count)
                 return;
 
-            if (!_bitmaps.TryGetValue(card.ItemIndex, out var bitmap) || bitmap == null)
-                return;
-
             double local = t - card.StartSeconds;
             if (local < 0 || local > card.DurationSeconds)
+                return;
+
+            // Для видео берём текущий кадр анимации, для фото — статичный битмап.
+            var bitmap = GetBitmapForCard(card, local);
+            if (bitmap == null)
                 return;
 
             // Stop-motion для скрапбукинга: квантуем время до 10 кадров/с.
@@ -342,6 +1189,79 @@ namespace VK_UI3.EditCreator.Services
                     scale = 0.85f + 0.15f * ease;
                     break;
                 }
+
+                case CollageEnterStyle.PhotoRain:
+                {
+                    // Фото «приплывает» из дождя: стартует из той самой капли,
+                    // которая падает в этот момент, и летит к зрителю.
+                    float attract = (float)Math.Clamp(_settings.RainAttractSpeed, 0.1, 4.0);
+                    double enterDuration = Math.Max(0.05, enter / attract);
+
+                    float p = (float)Math.Clamp(animLocal / enterDuration, 0.0, 1.0);
+                    float ease = EaseOutCubic(p);
+                    float easeBack = EaseOutBack(p);
+
+                    // Стартовая точка — реальная «капля» дождя в момент начала слота.
+                    int particleIndex = FindRainParticleForItem(card.ItemIndex, card.Slot);
+
+                    if (!TryGetRainParticleState(
+                            particleIndex,
+                            width,
+                            height,
+                            cardW,
+                            cardH,
+                            card.StartSeconds,
+                            out float startX,
+                            out float startY,
+                            out float startAngle,
+                            out float startAngleY))
+                    {
+                        startX = targetX;
+                        startY = height * 0.05f;
+                        startAngle = baseAngle;
+                        startAngleY = 0f;
+                    }
+
+                    x = startX + (targetX - startX) * ease;
+                    y = startY + (targetY - startY) * ease;
+
+                    // В дожде фото маленькое и повёрнутое, к зрителю — увеличивается.
+                    scale = 0.12f + 0.88f * easeBack;
+
+                    angle = startAngle + (baseAngle - startAngle) * ease;
+                    angleY = startAngleY * (1f - ease);
+
+                    // Лёгкое «подлётное» покачивание по дуге.
+                    y += (float)Math.Sin(p * Math.PI) * height * 0.05f;
+                    break;
+                }
+
+                case CollageEnterStyle.Pile:
+                {
+                    // Фото вытягивается из кучи: стартует маленьким в своей точке
+                    // кучи (под углом и с 3D-наклоном) и «вылетает» на экран.
+                    // Стартуем из той точки кучи, где фото лежало в момент начала слота.
+                    var slots = GetPileSlots(width, height, card.StartSeconds);
+                    var slot = slots.Length > 0
+                        ? slots[Math.Abs(card.ItemIndex) % slots.Length]
+                        : default;
+
+                    float p = (float)Math.Clamp(animLocal / enter, 0.0, 1.0);
+                    float ease = EaseOutBack(p);
+
+                    float pileX = width * slot.X;
+                    float pileY = height * slot.Y;
+
+                    x = pileX + (targetX - pileX) * ease;
+                    y = pileY + (targetY - pileY) * ease;
+
+                    angle = slot.Angle + (baseAngle - slot.Angle) * ease;
+                    angleY = slot.AngleY * (1f - ease);
+
+                    // В куче фото маленькое, на экране — полного размера.
+                    scale = PileCardScaleFactor + (1f - PileCardScaleFactor) * ease;
+                    break;
+                }
             }
 
             // Объёмный наклон карточки в 3D (покачивание вокруг вертикальной оси).
@@ -361,8 +1281,16 @@ namespace VK_UI3.EditCreator.Services
                 alpha = 1f - p;
                 scale *= 1f - 0.12f * p;
 
-                // Карточка «уезжает» вниз, будто её утянуло гравитацией.
-                y += (float)(0.5 * g * 0.25 * p * p * exit * exit);
+                if (card.EnterStyle == CollageEnterStyle.Pile)
+                {
+                    // Фото «растворяется» на месте — в кучу оно не возвращается.
+                    scale *= 1f - 0.25f * p;
+                }
+                else
+                {
+                    // Карточка «уезжает» вниз, будто её утянуло гравитацией.
+                    y += (float)(0.5 * g * 0.25 * p * p * exit * exit);
+                }
             }
 
             if (alpha <= 0.01f)
@@ -440,7 +1368,7 @@ namespace VK_UI3.EditCreator.Services
         /// </summary>
         private ICanvasImage GetEffect(int index, CollageStyle style, CanvasBitmap bitmap)
         {
-            var key = (index, style);
+            var key = (index, style, bitmap);
             if (_effects.TryGetValue(key, out var cached) && cached != null)
                 return cached;
 
@@ -458,17 +1386,22 @@ namespace VK_UI3.EditCreator.Services
             if (size.Width <= 0 || size.Height <= 0)
                 return 1.0f;
 
-            return Math.Clamp(size.Height / (float)size.Width, 0.55f, 1.5f);
+            // Допускаем как вертикальные (9:16), так и горизонтальные кадры.
+            return Math.Clamp(size.Height / (float)size.Width, 0.4f, 2.2f);
         }
 
         /// <summary>
         /// Достаёт один постер-кадр из видео. Вызывается в фоне при загрузке,
         /// чтобы во время отрисовки FFmpeg вообще не трогался.
         /// </summary>
-        private static (byte[] Bytes, int Width, int Height)? ExtractPoster(string path)
+        public static (byte[] Bytes, int Width, int Height)? ExtractPoster(string path)
         {
             try
             {
+                // Нативные библиотеки FFmpeg должны быть загружены до первого
+                // обращения к декодеру (в том числе из фоновых потоков).
+                FFMediaToolkit.FFmpegLoader.LoadFFmpeg();
+
                 using var file = MediaFile.Open(path, new MediaOptions
                 {
                     StreamsToLoad = MediaMode.Video,
@@ -504,6 +1437,281 @@ namespace VK_UI3.EditCreator.Services
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Декодирует короткий фрагмент видео со случайного момента: набор кадров
+        /// уменьшенного размера. Звук не декодируется (StreamsToLoad = Video),
+        /// поэтому в коллаже видео всегда без звука.
+        /// </summary>
+        private static (List<byte[]> Frames, int Width, int Height)? ExtractVideoClip(
+            string path,
+            int maxFrames,
+            int maxWidth,
+            int seed,
+            double clipDuration)
+        {
+            string cacheKey = $"{path}|{maxFrames}|{maxWidth}|{seed}|{clipDuration:0.00}";
+
+            lock (VideoClipCacheLock)
+            {
+                if (VideoClipCache.TryGetValue(cacheKey, out var cached))
+                    return cached;
+            }
+
+            try
+            {
+                // Нативные библиотеки FFmpeg должны быть загружены до первого
+                // обращения к декодеру (в том числе из фоновых потоков).
+                FFMediaToolkit.FFmpegLoader.LoadFFmpeg();
+
+                using var file = MediaFile.Open(path, new MediaOptions
+                {
+                    StreamsToLoad = MediaMode.Video,
+                    VideoPixelFormat = ImagePixelFormat.Bgra32
+                });
+
+                var stream = file.Video;
+                if (stream == null)
+                    return null;
+
+                double duration = 0;
+                try { duration = file.Info.Duration.TotalSeconds; } catch { /* неизвестно */ }
+
+                // Случайный момент старта, но так, чтобы фрагмент нужной длины
+                // целиком поместился в клип (иначе пришлось бы дублировать кадры).
+                var rnd = new Random(seed);
+                double start = 0;
+                if (duration > 0.5)
+                {
+                    double maxStart = Math.Max(0.0, duration - Math.Max(0.1, clipDuration));
+                    start = rnd.NextDouble() * maxStart;
+                }
+
+                if (!stream.TryGetFrame(TimeSpan.FromSeconds(start), out var frame) &&
+                    !stream.TryGetFrame(TimeSpan.Zero, out frame))
+                {
+                    return null;
+                }
+
+                int srcW = frame.ImageSize.Width;
+                int srcH = frame.ImageSize.Height;
+                if (srcW <= 0 || srcH <= 0)
+                    return null;
+
+                // Уменьшаем кадр, чтобы не занимать десятки мегабайт на видео.
+                int dstW = Math.Min(srcW, Math.Max(64, maxWidth));
+                int dstH = Math.Max(1, (int)Math.Round(srcH * (dstW / (double)srcW)));
+
+                // Ориентация из метаданных (телефонные видео часто лежат
+                // «боком» с флагом поворота) — иначе вертикальное видео
+                // превращается в горизонтальное.
+                int rotation = 0;
+                try
+                {
+                    rotation = (int)Math.Round(stream.Info.Rotation);
+                }
+                catch
+                {
+                    // метаданных нет — считаем, что поворота нет
+                }
+
+                int rot = ((rotation % 360) + 360) % 360;
+                bool swapAxes = rot == 90 || rot == 270;
+                int finalW = swapAxes ? dstH : dstW;
+                int finalH = swapAxes ? dstW : dstH;
+
+                byte[] ProcessFrame(byte[] data)
+                {
+                    var scaled = Downscale(data, srcW, srcH, dstW, dstH);
+                    return rot == 0 ? scaled : Rotate(scaled, dstW, dstH, rot);
+                }
+
+                // Родная частота кадров видео: чтобы не получить замедление,
+                // берём каждый N-й кадр, соответствующий VideoFrameFps.
+                double nativeFps = 30;
+                try
+                {
+                    double avg = stream.Info.AvgFrameRate;
+                    if (avg > 0.5 && avg < 240)
+                        nativeFps = avg;
+                }
+                catch
+                {
+                    // оставляем 30 fps
+                }
+
+                // Отбираем кадры по времени, а не по счётчику: так частота
+                // получается ровной независимо от родного fps видео.
+                double frameDuration = 1.0 / Math.Max(1.0, nativeFps);
+                double targetInterval = 1.0 / VideoFrameFps;
+                double currentTime = 0;
+                double nextTarget = targetInterval;
+
+                var frames = new List<byte[]>(maxFrames)
+                {
+                    ProcessFrame(frame.Data.ToArray())
+                };
+
+                while (frames.Count < maxFrames)
+                {
+                    if (!stream.TryGetNextFrame(out var next))
+                        break;
+
+                    currentTime += frameDuration;
+
+                    if (currentTime + 1e-6 < nextTarget)
+                        continue;
+
+                    frames.Add(ProcessFrame(next.Data.ToArray()));
+                    nextTarget += targetInterval;
+                }
+
+                var result = (frames, finalW, finalH);
+
+                lock (VideoClipCacheLock)
+                {
+                    VideoClipCache[cacheKey] = result;
+                }
+
+                return result;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Простое уменьшение BGRA-кадра (ближайший сосед).</summary>
+        private static byte[] Downscale(byte[] src, int srcW, int srcH, int dstW, int dstH)
+        {
+            if (srcW == dstW && srcH == dstH)
+                return src;
+
+            var dst = new byte[dstW * dstH * 4];
+
+            for (int y = 0; y < dstH; y++)
+            {
+                int sy = (int)((long)y * srcH / dstH);
+                int srcRow = sy * srcW * 4;
+                int dstRow = y * dstW * 4;
+
+                for (int x = 0; x < dstW; x++)
+                {
+                    int sx = (int)((long)x * srcW / dstW);
+                    int si = srcRow + sx * 4;
+                    int di = dstRow + x * 4;
+
+                    dst[di] = src[si];
+                    dst[di + 1] = src[si + 1];
+                    dst[di + 2] = src[si + 2];
+                    dst[di + 3] = src[si + 3];
+                }
+            }
+
+            return dst;
+        }
+
+        /// <summary>
+        /// Поворачивает BGRA-кадр на 90/180/270 градусов по часовой стрелке.
+        /// Нужно для телефонных видео, у которых ориентация задана метаданными.
+        /// </summary>
+        private static byte[] Rotate(byte[] src, int srcW, int srcH, int rotationDegrees)
+        {
+            int rot = ((rotationDegrees % 360) + 360) % 360;
+            if (rot == 0)
+                return src;
+
+            if (rot == 180)
+            {
+                var dst180 = new byte[src.Length];
+
+                for (int y = 0; y < srcH; y++)
+                {
+                    for (int x = 0; x < srcW; x++)
+                    {
+                        int si = (y * srcW + x) * 4;
+                        int di = ((srcH - 1 - y) * srcW + (srcW - 1 - x)) * 4;
+
+                        dst180[di] = src[si];
+                        dst180[di + 1] = src[si + 1];
+                        dst180[di + 2] = src[si + 2];
+                        dst180[di + 3] = src[si + 3];
+                    }
+                }
+
+                return dst180;
+            }
+
+            // 90 или 270 градусов — меняются местами ширина и высота.
+            int dstW = srcH;
+            int dstH = srcW;
+            var dst = new byte[dstW * dstH * 4];
+
+            for (int y = 0; y < srcH; y++)
+            {
+                for (int x = 0; x < srcW; x++)
+                {
+                    int si = (y * srcW + x) * 4;
+
+                    int dx;
+                    int dy;
+
+                    if (rot == 90)
+                    {
+                        // по часовой стрелке
+                        dx = srcH - 1 - y;
+                        dy = x;
+                    }
+                    else
+                    {
+                        // против часовой стрелки
+                        dx = y;
+                        dy = srcW - 1 - x;
+                    }
+
+                    int di = (dy * dstW + dx) * 4;
+
+                    dst[di] = src[si];
+                    dst[di + 1] = src[si + 1];
+                    dst[di + 2] = src[si + 2];
+                    dst[di + 3] = src[si + 3];
+                }
+            }
+
+            return dst;
+        }
+
+        /// <summary>
+        /// Возвращает кадр для карточки: для видео — текущий кадр анимации,
+        /// для фото — статичный битмап.
+        /// </summary>
+        private CanvasBitmap GetBitmapForCard(CollageCard card, double localSeconds)
+        {
+            if (_videoFrames.TryGetValue(card.ItemIndex, out var frames) && frames != null && frames.Length > 0)
+            {
+                // Частота подобрана под длительность карточки, поэтому фрагмент
+                // проигрывается целиком и кадры не дублируются.
+                double fps = _videoFps.TryGetValue(card.ItemIndex, out var f) && f > 0.01
+                    ? f
+                    : VideoFrameFps;
+
+                int index = (int)(localSeconds * fps);
+                index = Math.Clamp(index, 0, frames.Length - 1);
+                return frames[index];
+            }
+
+            return _bitmaps.TryGetValue(card.ItemIndex, out var bitmap) ? bitmap : null;
+        }
+
+        /// <summary>
+        /// Максимальная длительность карточки, в которой показывается элемент —
+        /// под неё подбирается длина видеофрагмента.
+        /// </summary>
+        private double GetItemDuration(int itemIndex)
+        {
+            // O(1): длительности посчитаны заранее в конструкторе.
+            return _itemDuration.TryGetValue(itemIndex, out var duration) ? duration : 0;
         }
 
         /// <summary>
@@ -559,8 +1767,8 @@ namespace VK_UI3.EditCreator.Services
         {
             foreach (var kv in _effects)
             {
-                // Базовый стиль возвращает сам битмап — его освобождает _bitmaps.
-                if (kv.Value is IDisposable disposable && !ReferenceEquals(kv.Value, _bitmaps.GetValueOrDefault(kv.Key.Index)))
+                // Базовый стиль возвращает сам битмап — его освобождает кэш.
+                if (kv.Value is IDisposable disposable && !ReferenceEquals(kv.Value, kv.Key.Bitmap))
                 {
                     try { disposable.Dispose(); } catch { /* ignore */ }
                 }
@@ -568,11 +1776,9 @@ namespace VK_UI3.EditCreator.Services
 
             _effects.Clear();
 
-            foreach (var kv in _bitmaps)
-            {
-                try { kv.Value?.Dispose(); } catch { /* ignore */ }
-            }
-
+            // Битмапы не освобождаем: они лежат в общем статическом кэше
+            // и переиспользуются при следующей пересборке превью.
+            _videoFrames.Clear();
             _bitmaps.Clear();
         }
     }

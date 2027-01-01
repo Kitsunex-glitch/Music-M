@@ -77,10 +77,10 @@ namespace VK_UI3.EditCreator.Services
 
             settings ??= new CollageSettings();
 
-            // Сколько слотов нужно, чтобы показать все добавленные файлы.
-            int targetSlots = settings.ShowAllItems ? items.Count : 0;
-
-            var cuts = BuildCutPoints(durationSeconds, envelope, settings, targetSlots);
+            // Количество слотов определяется ритмом музыки (биты, амплитуда),
+            // а не числом добавленных файлов — иначе на больших наборах
+            // карточки начинают мелькать слишком быстро.
+            var cuts = BuildCutPoints(durationSeconds, envelope, settings);
             if (cuts.Count < 2)
                 return timeline;
 
@@ -132,24 +132,13 @@ namespace VK_UI3.EditCreator.Services
         private static List<double> BuildCutPoints(
             double duration,
             AudioEnvelope envelope,
-            CollageSettings settings,
-            int targetSlots)
+            CollageSettings settings)
         {
             double min = Math.Max(0.5, settings.MinCardSeconds);
             double max = Math.Max(min, settings.MaxCardSeconds);
             float threshold = (float)Math.Clamp(settings.EnergyThreshold, 0.0, 1.0);
 
-            // Если файлов больше, чем успевает показать обычный ритм, —
-            // укорачиваем карточки, чтобы успеть показать все.
-            if (targetSlots > 0)
-            {
-                double needed = duration / targetSlots;
-                if (needed < min)
-                    min = Math.Max(0.25, needed);
-            }
-
             var raw = new List<double> { 0 };
-            double last = 0;
 
             if (settings.BeatSync && envelope?.Beats != null && envelope.Beats.Count > 0)
             {
@@ -194,6 +183,69 @@ namespace VK_UI3.EditCreator.Services
                 raw.AddRange(chosen);
             }
 
+            // Если битов не нашлось (тихий трек, нет онсетов) — режем по волнам
+            // амплитуды: берём локальные максимумы RMS. Так смена карточек всё
+            // равно привязана к музыке, а не к количеству файлов.
+            if (raw.Count < 2 && envelope?.Rms != null && envelope.Rms.Length > 0)
+            {
+                double window = Math.Max(0.02, envelope.WindowMs / 1000.0);
+                int step = Math.Max(1, (int)Math.Round(min / window));
+
+                var peaks = new List<(double Time, float Strength)>();
+                for (int i = step; i < envelope.Rms.Length - step; i++)
+                {
+                    float v = envelope.Rms[i];
+                    if (v < threshold)
+                        continue;
+
+                    bool isPeak = true;
+                    for (int k = i - step; k <= i + step; k++)
+                    {
+                        if (k == i || k < 0 || k >= envelope.Rms.Length)
+                            continue;
+
+                        if (envelope.Rms[k] > v)
+                        {
+                            isPeak = false;
+                            break;
+                        }
+                    }
+
+                    if (!isPeak)
+                        continue;
+
+                    double t = i * window;
+                    if (t < min || t > duration - 0.3)
+                        continue;
+
+                    peaks.Add((t, v));
+                }
+
+                peaks.Sort((a, b) => b.Strength.CompareTo(a.Strength));
+
+                var chosenPeaks = new List<double>();
+                foreach (var (time, _) in peaks)
+                {
+                    bool tooClose = false;
+                    foreach (var c in chosenPeaks)
+                    {
+                        if (Math.Abs(c - time) < min)
+                        {
+                            tooClose = true;
+                            break;
+                        }
+                    }
+
+                    if (tooClose)
+                        continue;
+
+                    chosenPeaks.Add(time);
+                }
+
+                chosenPeaks.Sort();
+                raw.AddRange(chosenPeaks);
+            }
+
             // Дробим слишком длинные отрезки.
             var cuts = new List<double> { 0 };
             for (int i = 1; i < raw.Count; i++)
@@ -215,33 +267,6 @@ namespace VK_UI3.EditCreator.Services
                 cuts.Add(cuts[cuts.Count - 1] + max);
 
             cuts.Add(duration);
-
-            // Добиваем количество слотов, чтобы показать как можно больше файлов:
-            // делим пополам самый длинный отрезок, пока слотов не хватает.
-            if (targetSlots > 0)
-            {
-                int guard = 0;
-                while (cuts.Count - 1 < targetSlots && guard++ < 512)
-                {
-                    int bestIndex = -1;
-                    double bestLength = 0;
-
-                    for (int i = 0; i < cuts.Count - 1; i++)
-                    {
-                        double length = cuts[i + 1] - cuts[i];
-                        if (length > bestLength)
-                        {
-                            bestLength = length;
-                            bestIndex = i;
-                        }
-                    }
-
-                    if (bestIndex < 0 || bestLength < 0.4)
-                        break;
-
-                    cuts.Insert(bestIndex + 1, cuts[bestIndex] + bestLength / 2.0);
-                }
-            }
 
             return cuts;
         }
@@ -302,6 +327,14 @@ namespace VK_UI3.EditCreator.Services
 
         private static CollageEnterStyle PickStyle(CollageSettings settings, int index)
         {
+            // Режимы «дождь из фотографий» и «куча» включаются отдельными
+            // переключателями и полностью заменяют обычные анимации появления.
+            if (settings.PileEnabled)
+                return CollageEnterStyle.Pile;
+
+            if (settings.RainEnabled)
+                return CollageEnterStyle.PhotoRain;
+
             if (settings.EnterStyle != CollageEnterStyle.Random)
                 return settings.EnterStyle;
 

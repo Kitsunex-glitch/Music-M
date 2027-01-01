@@ -35,6 +35,15 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{ThemeResource BodyTextBlockStyle}" />
             </StackPanel>
+            <Button
+                x:Name="PickTrackFileButton"
+                VerticalAlignment="Center"
+                Click="PickTrackFileButton_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE8E5;" />
+                    <TextBlock Text="Выбрать трек из файла…" />
+                </StackPanel>
+            </Button>
         </StackPanel>
 
         <!--  Превью + настройки  -->
@@ -195,31 +204,95 @@
                             SelectionChanged="FormatCombo_SelectionChanged" />
                     </Expander>
 
-                    <!--  Порядок слоёв  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Порядок слоёв" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <!--  Слои  -->
+                    <Expander HorizontalContentAlignment="Stretch" Header="Слои" HorizontalAlignment="Stretch" IsExpanded="True">
                         <StackPanel Spacing="8">
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Перетаскивайте элементы, чтобы менять порядок отрисовки (верхний — рисуется последним)."
+                                Text="Слоёв может быть сколько угодно. Перетаскивайте элементы, чтобы менять порядок отрисовки (верхний — рисуется последним). Выберите слой, чтобы настроить его."
                                 TextWrapping="Wrap" />
+
+                            <Button
+                                x:Name="AddLayerButton"
+                                HorizontalAlignment="Stretch"
+                                Content="Добавить слой">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AddLayerFlyout" />
+                                </Button.Flyout>
+                            </Button>
+
                             <ListView
                                 x:Name="LayerOrderList"
                                 AllowDrop="True"
                                 CanReorderItems="True"
-                                SelectionMode="None"
+                                MaxHeight="280"
+                                SelectionMode="Single"
+                                SelectionChanged="LayerOrderList_SelectionChanged"
                                 DragItemsCompleted="LayerOrderList_DragItemsCompleted">
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Title}" />
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{ThemeResource CaptionTextBlockStyle}"
+                                                    Text="{Binding KindBadge}" />
+                                            </StackPanel>
+                                            <ToggleSwitch
+                                                Grid.Column="1"
+                                                MinWidth="0"
+                                                OffContent=""
+                                                OnContent=""
+                                                IsOn="{Binding Enabled, Mode=TwoWay}" />
+                                            <Button
+                                                Grid.Column="2"
+                                                Click="RemoveLayer_Click"
+                                                Content="✕"
+                                                Tag="{Binding}" />
+                                        </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
+
+                            <TextBox
+                                x:Name="LayerNameBox"
+                                Header="Название слоя"
+                                PlaceholderText="Например, «Снег на фоне»"
+                                TextChanged="LayerNameBox_TextChanged" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="LayerOpacityLabel" Text="Прозрачность слоя: 100%" />
+                                <Slider
+                                    x:Name="LayerOpacitySlider"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="1"
+                                    ValueChanged="LayerOpacitySlider_ValueChanged" />
+                            </StackPanel>
                         </StackPanel>
                     </Expander>
 
                     <!--  Настройки обложки  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Настройки обложки" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander
+                        x:Name="CoverSettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Настройки обложки"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
                         <StackPanel Spacing="8">
+                            <Button
+                                x:Name="ReplaceCoverButton"
+                                HorizontalAlignment="Stretch"
+                                Click="ReplaceCoverButton_Click"
+                                Content="Заменить обложку…" />
+
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="CoverPulseSmoothnessLabel" Text="Плавность дёргания: 0.5" />
                                 <Slider
@@ -253,7 +326,12 @@
                     </Expander>
 
                     <!--  Настройки текста (BetterLyric)  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Настройки текста" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander
+                        x:Name="LyricsSettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Настройки текста"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
                         <StackPanel Spacing="8">
 
                             <Expander HorizontalContentAlignment="Stretch" Header="Шрифт и раскладка" HorizontalAlignment="Stretch" IsExpanded="False">
@@ -823,7 +901,12 @@
                     </Expander>
 
                     <!--  Снежинки  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Снежинки" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander
+                        x:Name="SnowSettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Снежинки"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
                         <StackPanel Spacing="8">
                             <ToggleSwitch
                                 x:Name="SnowEnabledToggle"
@@ -896,7 +979,12 @@
                     </Expander>
 
                     <!--  Antigravity  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Antigravity" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander
+                        x:Name="AntigravitySettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Antigravity"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
                         <StackPanel Spacing="8">
                             <ToggleSwitch
                                 x:Name="AntigravityEnabledToggle"
@@ -1109,7 +1197,12 @@
                     </Expander>
 
                     <!--  Брендинг  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Брендинг (иконка и название)" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander
+                        x:Name="BrandingSettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Брендинг (иконка и название)"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
                         <StackPanel Spacing="8">
                             <ToggleSwitch
                                 x:Name="BrandingEnabledToggle"
@@ -1144,6 +1237,110 @@
                                 x:Name="BrandingNameBox"
                                 Header="Название приложения"
                                 Text="Music M" />
+                        </StackPanel>
+                    </Expander>
+
+                    <!--  Информация о треке (картинка, название, исполнитель)  -->
+                    <Expander
+                        x:Name="TrackInfoSettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Информация о треке (картинка, название, автор)"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
+                        <StackPanel Spacing="8">
+                            <ToggleSwitch
+                                x:Name="TrackInfoEnabledToggle"
+                                Header="Показывать информацию о треке"
+                                IsOn="True" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoScaleLabel" Text="Масштаб: 1.00" />
+                                <Slider
+                                    x:Name="TrackInfoScaleSlider"
+                                    Maximum="3"
+                                    Minimum="0.3"
+                                    StepFrequency="0.05"
+                                    Value="1" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoOpacityLabel" Text="Прозрачность подложки: 55%" />
+                                <Slider
+                                    x:Name="TrackInfoOpacitySlider"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    Value="55" />
+                            </StackPanel>
+
+                            <ComboBox
+                                x:Name="TrackInfoPositionCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Положение" />
+
+                            <ToggleSwitch
+                                x:Name="TrackInfoCoverToggle"
+                                Header="Показывать картинку трека"
+                                IsOn="True" />
+
+                            <ToggleSwitch
+                                x:Name="TrackInfoTitleToggle"
+                                Header="Показывать название"
+                                IsOn="True" />
+
+                            <ToggleSwitch
+                                x:Name="TrackInfoArtistToggle"
+                                Header="Показывать исполнителя"
+                                IsOn="True" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoCoverSizeLabel" Text="Размер картинки: 64" />
+                                <Slider
+                                    x:Name="TrackInfoCoverSizeSlider"
+                                    Maximum="200"
+                                    Minimum="16"
+                                    StepFrequency="1"
+                                    Value="64" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoTitleSizeLabel" Text="Размер названия: 26" />
+                                <Slider
+                                    x:Name="TrackInfoTitleSizeSlider"
+                                    Maximum="96"
+                                    Minimum="8"
+                                    StepFrequency="1"
+                                    Value="26" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoArtistSizeLabel" Text="Размер исполнителя: 20" />
+                                <Slider
+                                    x:Name="TrackInfoArtistSizeSlider"
+                                    Maximum="96"
+                                    Minimum="8"
+                                    StepFrequency="1"
+                                    Value="20" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoCornerLabel" Text="Скругление углов: 12" />
+                                <Slider
+                                    x:Name="TrackInfoCornerSlider"
+                                    Maximum="64"
+                                    Minimum="0"
+                                    StepFrequency="1"
+                                    Value="12" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="TrackInfoMarginLabel" Text="Отступ от края: 24" />
+                                <Slider
+                                    x:Name="TrackInfoMarginSlider"
+                                    Maximum="200"
+                                    Minimum="0"
+                                    StepFrequency="1"
+                                    Value="24" />
+                            </StackPanel>
                         </StackPanel>
                     </Expander>
 
@@ -1184,13 +1381,33 @@
                     </Expander>
 
                     <!--  Анимированный коллаж  -->
-                    <Expander HorizontalContentAlignment="Stretch" Header="Анимированный коллаж" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander
+                        x:Name="CollageSettingsExpander"
+                        HorizontalContentAlignment="Stretch"
+                        Header="Анимированный коллаж"
+                        HorizontalAlignment="Stretch"
+                        IsExpanded="False">
                         <StackPanel Spacing="8">
                             <ToggleSwitch x:Name="CollageEnabledToggle" Header="Включить коллаж" />
 
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Фото и видео вылетают на экран по таймингам музыки: падают под гравитацией, отскакивают и вращаются."
+                                TextWrapping="Wrap" />
+
+                            <ToggleSwitch
+                                x:Name="CollageRainToggle"
+                                Header="Дождь из фотографий"
+                                Toggled="CollageRainToggle_Toggled" />
+
+                            <ToggleSwitch
+                                x:Name="CollagePileToggle"
+                                Header="Куча фотографий"
+                                Toggled="CollagePileToggle_Toggled" />
+
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Эти режимы заменяют обычные анимации появления: фото появляются из дождя или вытягиваются из кучи."
                                 TextWrapping="Wrap" />
 
                             <ComboBox
@@ -1275,7 +1492,23 @@
                                 x:Name="AddPhotosButton"
                                 HorizontalAlignment="Stretch"
                                 Click="AddPhotosButton_Click"
-                                Content="Добавить фото и видео" />
+                                Content="Открыть медиатеку коллажа" />
+
+                            <StackPanel
+                                x:Name="CollageLoadPanel"
+                                Spacing="4"
+                                Visibility="Collapsed">
+                                <TextBlock
+                                    x:Name="CollageLoadStatusText"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="Обработка файлов…"
+                                    TextWrapping="Wrap" />
+                                <ProgressBar
+                                    x:Name="CollageLoadProgressBar"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    Value="0" />
+                            </StackPanel>
 
                             <ListView
                                 x:Name="CollageList"
@@ -1415,7 +1648,134 @@
 
                             <ToggleSwitch x:Name="CollageBeatSyncToggle" Header="Синхронизация с битами" />
                             <ToggleSwitch x:Name="CollageBorderToggle" Header="Показывать рамку" />
-                            <ToggleSwitch x:Name="CollageShowAllToggle" Header="Показать все файлы" />
+
+                            <Expander HorizontalContentAlignment="Stretch" Header="Дождь из фотографий" HorizontalAlignment="Stretch" IsExpanded="False">
+                                <StackPanel Spacing="8">
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Фотографии падают сверху под гравитацией под разными углами с 3D-искажением, а карточка «вытягивается» из этого дождя."
+                                        TextWrapping="Wrap" />
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageRainAngleLabel" Text="Разброс углов: 0.70" />
+                                        <Slider
+                                            x:Name="CollageRainAngleSlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.7" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageRain3DLabel" Text="3D-искажение: 0.60" />
+                                        <Slider
+                                            x:Name="CollageRain3DSlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.6" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageRainDensityLabel" Text="Плотность дождя: 14" />
+                                        <Slider
+                                            x:Name="CollageRainDensitySlider"
+                                            Maximum="60"
+                                            Minimum="1"
+                                            StepFrequency="1"
+                                            Value="14" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageRainSpeedLabel" Text="Скорость падения: 0.35" />
+                                        <Slider
+                                            x:Name="CollageRainSpeedSlider"
+                                            Maximum="3"
+                                            Minimum="0.05"
+                                            StepFrequency="0.05"
+                                            Value="0.35" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageRainAttractLabel" Text="Скорость притяжения: 1.00" />
+                                        <Slider
+                                            x:Name="CollageRainAttractSlider"
+                                            Maximum="3"
+                                            Minimum="0.2"
+                                            StepFrequency="0.05"
+                                            Value="1" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander HorizontalContentAlignment="Stretch" Header="Куча фотографий" HorizontalAlignment="Stretch" IsExpanded="False">
+                                <StackPanel Spacing="8">
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="В начале фотографии физически сваливаются в кучу, сталкиваются друг с другом, ложатся под разными углами и переворачиваются. Затем снимки по очереди вытягиваются из кучи на экран."
+                                        TextWrapping="Wrap" />
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollagePileGravityLabel" Text="Гравитация кучи: 1.00" />
+                                        <Slider
+                                            x:Name="CollagePileGravitySlider"
+                                            Maximum="3"
+                                            Minimum="0.1"
+                                            StepFrequency="0.05"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollagePileBouncinessLabel" Text="Упругость столкновений: 0.25" />
+                                        <Slider
+                                            x:Name="CollagePileBouncinessSlider"
+                                            Maximum="0.9"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.25" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollagePileFrictionLabel" Text="Трение: 0.55" />
+                                        <Slider
+                                            x:Name="CollagePileFrictionSlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.55" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollagePileFlipLabel" Text="Переворот в 3D: 0.60" />
+                                        <Slider
+                                            x:Name="CollagePileFlipSlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.6" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollagePileSpreadLabel" Text="Ширина кучи: 0.70" />
+                                        <Slider
+                                            x:Name="CollagePileSpreadSlider"
+                                            Maximum="1"
+                                            Minimum="0.2"
+                                            StepFrequency="0.05"
+                                            Value="0.7" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollagePileSettleLabel" Text="Время сваливания: 2.2 с" />
+                                        <Slider
+                                            x:Name="CollagePileSettleSlider"
+                                            Maximum="6"
+                                            Minimum="0.5"
+                                            StepFrequency="0.1"
+                                            Value="2.2" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Expander>
 

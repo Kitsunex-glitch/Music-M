@@ -14,7 +14,7 @@ namespace VK_UI3.EditCreator.Services
     public sealed class SettingsBinder
     {
         private readonly FrameworkElement _root;
-        private readonly object _settings;
+        private object _settings;
         private readonly Action _onChanged;
         private readonly List<Action> _refreshers = new();
         private bool _initializing;
@@ -26,9 +26,25 @@ namespace VK_UI3.EditCreator.Services
             _onChanged = onChanged;
         }
 
+        /// <summary>Текущий объект настроек, к которому привязаны элементы управления.</summary>
+        public object Settings => _settings;
+
+        /// <summary>
+        /// Перепривязывает элементы управления к другому объекту настроек
+        /// (например, при выборе другого слоя в списке слоёв).
+        /// </summary>
+        public void Rebind(object settings)
+        {
+            if (settings == null)
+                return;
+
+            _settings = settings;
+            Refresh();
+        }
+
         private PropertyInfo GetProperty(string propertyName)
         {
-            return _settings.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
+            return _settings?.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
         }
 
         private T Find<T>(string name) where T : FrameworkElement
@@ -69,7 +85,11 @@ namespace VK_UI3.EditCreator.Services
                 _initializing = true;
                 try
                 {
-                    double value = Convert.ToDouble(prop.GetValue(_settings)) * scale;
+                    var current = GetProperty(propertyName);
+                    if (current == null)
+                        return;
+
+                    double value = Convert.ToDouble(current.GetValue(_settings)) * scale;
                     slider.Value = value;
                     numberBox.Value = value;
                     if (labelName != null && labelFormat != null)
@@ -92,10 +112,13 @@ namespace VK_UI3.EditCreator.Services
             {
                 if (_initializing) return;
 
+                var current = GetProperty(propertyName);
+                if (current == null) return;
+
                 double value = e.NewValue / scale;
-                if (prop.PropertyType == typeof(int)) prop.SetValue(_settings, (int)value);
-                else if (prop.PropertyType == typeof(double)) prop.SetValue(_settings, value);
-                else if (prop.PropertyType == typeof(float)) prop.SetValue(_settings, (float)value);
+                if (current.PropertyType == typeof(int)) current.SetValue(_settings, (int)value);
+                else if (current.PropertyType == typeof(double)) current.SetValue(_settings, value);
+                else if (current.PropertyType == typeof(float)) current.SetValue(_settings, (float)value);
 
                 _initializing = true;
                 try { numberBox.Value = e.NewValue; } finally { _initializing = false; }
@@ -115,10 +138,13 @@ namespace VK_UI3.EditCreator.Services
                 if (_initializing) return;
                 if (double.IsNaN(e.NewValue)) return;
 
+                var current = GetProperty(propertyName);
+                if (current == null) return;
+
                 double value = e.NewValue / scale;
-                if (prop.PropertyType == typeof(int)) prop.SetValue(_settings, (int)Math.Round(value));
-                else if (prop.PropertyType == typeof(double)) prop.SetValue(_settings, value);
-                else if (prop.PropertyType == typeof(float)) prop.SetValue(_settings, (float)value);
+                if (current.PropertyType == typeof(int)) current.SetValue(_settings, (int)Math.Round(value));
+                else if (current.PropertyType == typeof(double)) current.SetValue(_settings, value);
+                else if (current.PropertyType == typeof(float)) current.SetValue(_settings, (float)value);
 
                 // Слайдер ограничит значение своим диапазоном, но модель сохранит введённое.
                 _initializing = true;
@@ -148,7 +174,11 @@ namespace VK_UI3.EditCreator.Services
                 _initializing = true;
                 try
                 {
-                    toggle.IsOn = (bool)prop.GetValue(_settings);
+                    var current = GetProperty(propertyName);
+                    if (current == null)
+                        return;
+
+                    toggle.IsOn = (bool)current.GetValue(_settings);
                 }
                 finally
                 {
@@ -162,7 +192,11 @@ namespace VK_UI3.EditCreator.Services
             toggle.Toggled += (s, e) =>
             {
                 if (_initializing) return;
-                prop.SetValue(_settings, toggle.IsOn);
+
+                var current = GetProperty(propertyName);
+                if (current == null) return;
+
+                current.SetValue(_settings, toggle.IsOn);
                 _onChanged?.Invoke();
             };
         }
@@ -180,8 +214,12 @@ namespace VK_UI3.EditCreator.Services
                 _initializing = true;
                 try
                 {
+                    var current = GetProperty(propertyName);
+                    if (current == null)
+                        return;
+
                     combo.ItemsSource = Enum.GetValues(typeof(TEnum));
-                    combo.SelectedItem = prop.GetValue(_settings);
+                    combo.SelectedItem = current.GetValue(_settings);
                 }
                 finally
                 {
@@ -197,7 +235,10 @@ namespace VK_UI3.EditCreator.Services
                 if (_initializing) return;
                 if (combo.SelectedItem is TEnum value)
                 {
-                    prop.SetValue(_settings, value);
+                    var current = GetProperty(propertyName);
+                    if (current == null) return;
+
+                    current.SetValue(_settings, value);
                     _onChanged?.Invoke();
                 }
             };
@@ -216,7 +257,11 @@ namespace VK_UI3.EditCreator.Services
                 _initializing = true;
                 try
                 {
-                    picker.Color = (Color)prop.GetValue(_settings);
+                    var current = GetProperty(propertyName);
+                    if (current == null)
+                        return;
+
+                    picker.Color = (Color)current.GetValue(_settings);
                 }
                 finally
                 {
@@ -230,7 +275,11 @@ namespace VK_UI3.EditCreator.Services
             picker.ColorChanged += (s, e) =>
             {
                 if (_initializing) return;
-                prop.SetValue(_settings, e.NewColor);
+
+                var current = GetProperty(propertyName);
+                if (current == null) return;
+
+                current.SetValue(_settings, e.NewColor);
                 _onChanged?.Invoke();
             };
         }
@@ -248,7 +297,11 @@ namespace VK_UI3.EditCreator.Services
                 _initializing = true;
                 try
                 {
-                    box.Text = (string)prop.GetValue(_settings) ?? string.Empty;
+                    var current = GetProperty(propertyName);
+                    if (current == null)
+                        return;
+
+                    box.Text = (string)current.GetValue(_settings) ?? string.Empty;
                 }
                 finally
                 {
@@ -262,7 +315,11 @@ namespace VK_UI3.EditCreator.Services
             box.TextChanged += (s, e) =>
             {
                 if (_initializing) return;
-                prop.SetValue(_settings, box.Text);
+
+                var current = GetProperty(propertyName);
+                if (current == null) return;
+
+                current.SetValue(_settings, box.Text);
                 _onChanged?.Invoke();
             };
         }

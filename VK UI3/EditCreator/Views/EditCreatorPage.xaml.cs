@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using FFMediaToolkit.Decoding;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -69,18 +70,16 @@ namespace VK_UI3.EditCreator.Views
         private SettingsBinder _snowBinder;
         private SettingsBinder _antigravityBinder;
         private SettingsBinder _brandingBinder;
+        private SettingsBinder _trackInfoBinder;
         private SettingsBinder _collageBinder;
 
-        private readonly List<LayerItem> _layerItems = new();
+        private EditLayer _selectedLayer;
         private bool _layerListUpdating;
         private DevWinUI.BlurEffectManager _previewBlurManager;
+        private IProgress<CollageLoadProgress> _collageLoadProgress;
 
         private CanvasBitmap _previewCoverBitmap;
-        private LyricsFrameRenderer _previewLyricsRenderer;
-        private SnowFrameRenderer _previewSnowRenderer;
-        private AntigravityFrameRenderer _previewAntigravityRenderer;
-        private BrandingFrameRenderer _previewBrandingRenderer;
-        private CollageFrameRenderer _previewCollageRenderer;
+        private LayerRenderSet _previewLayers;
         private EditPlan _previewPlan;
         private EditRenderer.CoverPulseState _previewPulseState;
         private bool _previewRenderersDirty = true;
@@ -121,7 +120,12 @@ namespace VK_UI3.EditCreator.Views
 
             CollagePresetCombo.ItemsSource = CollagePresets.All;
             CollageAllowedStylesList.ItemsSource = Enum.GetValues(typeof(CollageStyle));
-            CollageAllowedEnterList.ItemsSource = Enum.GetValues(typeof(CollageEnterStyle));
+
+            // «Дождь» и «куча» — отдельные режимы, а не обычные анимации появления.
+            CollageAllowedEnterList.ItemsSource = Enum.GetValues(typeof(CollageEnterStyle))
+                .Cast<CollageEnterStyle>()
+                .Where(s => s != CollageEnterStyle.PhotoRain && s != CollageEnterStyle.Pile)
+                .ToArray();
 
             Loaded += EditCreatorPage_Loaded;
             Unloaded += EditCreatorPage_Unloaded;
@@ -181,6 +185,10 @@ namespace VK_UI3.EditCreator.Views
             ClipsList.ItemsSource = _project.Clips;
             CollageList.ItemsSource = _project.CollageItems;
 
+            // Динамический список слоёв: сколько угодно слоёв одного типа.
+            LayerOrderList.ItemsSource = _project.Layers;
+            BuildAddLayerFlyout();
+
             ApplyFormatToPreview();
             BindSettings();
             LoadPresets();
@@ -188,6 +196,10 @@ namespace VK_UI3.EditCreator.Views
             ApplyBrandingToPreview();
             StartPreviewAnimation();
             EnsurePreviewEnvelopeAsync();
+
+            // По умолчанию выбираем первый слой, чтобы панель настроек была не пустой.
+            if (_project.Layers.Count > 0)
+                LayerOrderList.SelectedIndex = 0;
 
             _initialized = true;
         }
@@ -216,6 +228,13 @@ namespace VK_UI3.EditCreator.Views
 
         private async Task LoadCoverAsync()
         {
+            // Пользователь уже выбрал свою обложку — не перетираем её.
+            if (!string.IsNullOrWhiteSpace(_project.CustomCoverPath) && File.Exists(_project.CustomCoverPath))
+            {
+                await ApplyCustomCoverAsync(_project.CustomCoverPath);
+                return;
+            }
+
             var coverUrl = _project.Track?.Album?.Thumb?.GetBestAvailablePhoto();
             if (string.IsNullOrWhiteSpace(coverUrl))
                 return;
@@ -235,6 +254,208 @@ namespace VK_UI3.EditCreator.Views
             {
                 // обложка недоступна — рендер нарисует градиент
             }
+        }
+
+        /// <summary>
+        /// Применяет выбранную пользователем обложку: показывает её в шапке,
+        /// подставляет байты для рендера и перерисовывает превью.
+        /// </summary>
+        private async Task ApplyCustomCoverAsync(string path)
+        {
+            if (_project == null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return;
+
+            try
+            {
+                _project.CustomCoverPath = path;
+                _project.CoverPath = path;
+                _project.CoverBytes = await File.ReadAllBytesAsync(path);
+
+                try
+                {
+                    var bitmap = new BitmapImage();
+                    using (var stream = File.OpenRead(path))
+                    {
+                        await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+                    }
+
+                    CoverImage.Source = bitmap;
+                }
+                catch
+                {
+                    // превью в шапке необязательно
+                }
+
+                ApplyCoverColorToPreview();
+                await ReloadPreviewCoverAsync();
+                InvalidatePreviewRenderers();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[EditCreator] Не удалось применить обложку: {ex.Message}");
+            }
+        }
+
+        private async void ReplaceCoverButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.PicturesLibrary
+                };
+
+                picker.FileTypeFilter.Add(".jpg");
+                picker.FileTypeFilter.Add(".jpeg");
+                picker.FileTypeFilter.Add(".png");
+                picker.FileTypeFilter.Add(".bmp");
+                picker.FileTypeFilter.Add(".webp");
+                picker.FileTypeFilter.Add(".gif");
+                picker.FileTypeFilter.Add(".heic");
+                picker.FileTypeFilter.Add(".heif");
+
+                var window = App.m_window;
+                var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hWnd);
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null)
+                    return;
+
+                await ApplyCustomCoverAsync(file.Path);
+                StatusText.Text = "Обложка заменена.";
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = $"Не удалось заменить обложку: {ex.Message}";
+            }
+        }
+
+        // ---- Трек из локального файла ----
+
+        private async void PickTrackFileButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.MusicLibrary
+                };
+
+                foreach (var ext in new[]
+                         {
+                             ".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus",
+                             ".wma", ".aiff", ".alac", ".mp4", ".mkv", ".webm"
+                         })
+                {
+                    picker.FileTypeFilter.Add(ext);
+                }
+
+                var window = App.m_window;
+                var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hWnd);
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null)
+                    return;
+
+                await ApplyLocalTrackAsync(file.Path);
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = $"Не удалось выбрать трек: {ex.Message}";
+            }
+        }
+
+        /// <summary>
+        /// Подставляет локальный аудиофайл вместо трека из списка приложения:
+        /// определяет длительность, разбирает «Исполнитель - Название» из имени
+        /// файла и пересчитывает огибающую для превью.
+        /// </summary>
+        private async Task ApplyLocalTrackAsync(string path)
+        {
+            if (_project == null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return;
+
+            double duration = 0;
+            try
+            {
+                duration = await Task.Run(() =>
+                {
+                    try
+                    {
+                        using var file = MediaFile.Open(path, new MediaOptions
+                        {
+                            StreamsToLoad = MediaMode.Audio
+                        });
+                        return file.Info.Duration.TotalSeconds;
+                    }
+                    catch
+                    {
+                        return 0.0;
+                    }
+                });
+            }
+            catch
+            {
+                // длительность неизвестна — возьмём значение по умолчанию
+            }
+
+            if (duration <= 0.5)
+                duration = 180;
+
+            // «Исполнитель - Название» из имени файла.
+            string name = Path.GetFileNameWithoutExtension(path);
+            string artist = string.Empty;
+            string title = name;
+
+            int sep = name.IndexOf(" - ", StringComparison.Ordinal);
+            if (sep > 0)
+            {
+                artist = name.Substring(0, sep).Trim();
+                title = name.Substring(sep + 3).Trim();
+            }
+
+            _project.Track = null;
+            _project.LocalTrackPath = path;
+            _project.LocalTrackTitle = title;
+            _project.LocalTrackArtist = artist;
+            _project.AudioUrl = path;
+            _project.TrackDurationSeconds = duration;
+            _project.StartSeconds = 0;
+            _project.EndSeconds = Math.Min(duration, 30);
+
+            TitleText.Text = string.IsNullOrWhiteSpace(title) ? "Трек" : title;
+            ArtistText.Text = artist;
+
+            StartSlider.Maximum = duration;
+            EndSlider.Maximum = duration;
+            StartSlider.Value = _project.StartSeconds;
+            EndSlider.Value = _project.EndSeconds;
+            UpdateTimingLabels();
+
+            // У локального файла нет обложки из VK — сбрасываем её,
+            // если пользователь не выбрал свою.
+            if (string.IsNullOrWhiteSpace(_project.CustomCoverPath))
+            {
+                _project.CoverBytes = null;
+                _project.CoverPath = null;
+                CoverImage.Source = null;
+                await ReloadPreviewCoverAsync();
+            }
+
+            // Пересчитываем огибающую под новый трек.
+            InvalidatePreviewEnvelope();
+            EnsurePreviewEnvelopeAsync();
+            InvalidatePreviewRenderers();
+
+            StatusText.Text = $"Трек из файла: {title}";
         }
 
         private async Task LoadLyricsAsync()
@@ -275,7 +496,8 @@ namespace VK_UI3.EditCreator.Views
                 }
                 else
                 {
-                    PreviewPlaceholderText.Text = "Текст песни не найден";
+                    // Текст не найден — просто скрываем заглушку, без надписи.
+                    PreviewPlaceholder.Visibility = Visibility.Collapsed;
                 }
 
                 _lyricsPage.Disable();
@@ -283,7 +505,7 @@ namespace VK_UI3.EditCreator.Views
             catch (Exception ex)
             {
                 Debug.WriteLine($"[EditCreator] Ошибка загрузки текста: {ex.Message}");
-                PreviewPlaceholderText.Text = "Не удалось загрузить текст";
+                PreviewPlaceholder.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -392,6 +614,16 @@ namespace VK_UI3.EditCreator.Views
             RefreshLayerList();
         }
 
+        /// <summary>
+        /// Настройки слоя «Информация о треке» читаются рендерером на каждом кадре,
+        /// поэтому достаточно перерисовать превью.
+        /// </summary>
+        private void ApplyTrackInfoToPreview()
+        {
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
+        }
+
         private void StartPreviewAnimation()
         {
             if (_previewAnimTimer != null)
@@ -430,6 +662,71 @@ namespace VK_UI3.EditCreator.Views
         /// Строит огибающую амплитуд для превью тем же способом, что и рендер,
         /// чтобы дрожание обложки совпадало с итоговым видео.
         /// </summary>
+        /// <summary>
+        /// Пытается заново получить ссылку на аудиопоток трека. Ссылки VK
+        /// живут ограниченное время, поэтому при ошибке открытия потока
+        /// имеет смысл запросить свежую.
+        /// </summary>
+        private string TryResolveAudioUrl()
+        {
+            try
+            {
+                var track = _project?.Track;
+                if (track == null)
+                    return null;
+
+                var resolved = AudioPlaybackResolver.Resolve(track, PlaybackType.Auto, true);
+                var url = resolved?.Url?.ToString();
+                if (!string.IsNullOrWhiteSpace(url))
+                    return url;
+
+                return track.Url?.ToString();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Декодирует фрагмент аудио, а при ошибке открытия потока (истёкшая
+        /// ссылка) один раз обновляет URL и повторяет попытку.
+        /// </summary>
+        private async Task<AudioSegment> DecodeSegmentAsync(
+            double startSeconds,
+            double endSeconds,
+            IProgress<double> progress,
+            CancellationToken token)
+        {
+            try
+            {
+                return await AudioSegmentDecoder.DecodeAsync(
+                    _project.AudioUrl,
+                    startSeconds,
+                    endSeconds,
+                    progress,
+                    token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var refreshed = TryResolveAudioUrl();
+                if (string.IsNullOrWhiteSpace(refreshed) ||
+                    string.Equals(refreshed, _project.AudioUrl, StringComparison.Ordinal))
+                {
+                    throw;
+                }
+
+                _project.AudioUrl = refreshed;
+
+                return await AudioSegmentDecoder.DecodeAsync(
+                    refreshed,
+                    startSeconds,
+                    endSeconds,
+                    progress,
+                    token);
+            }
+        }
+
         private async void EnsurePreviewEnvelopeAsync()
         {
             if (_project == null || string.IsNullOrWhiteSpace(_project.AudioUrl))
@@ -452,8 +749,7 @@ namespace VK_UI3.EditCreator.Views
                 _previewEnvelopeCts = new CancellationTokenSource();
                 var token = _previewEnvelopeCts.Token;
 
-                var segment = await AudioSegmentDecoder.DecodeAsync(
-                    _project.AudioUrl,
+                var segment = await DecodeSegmentAsync(
                     _project.StartSeconds,
                     _project.EndSeconds,
                     null,
@@ -505,13 +801,32 @@ namespace VK_UI3.EditCreator.Views
             RefreshLayerList();
         }
 
+        /// <summary>Настройки снега выбранного слоя (или слой по умолчанию).</summary>
+        private SnowSettings CurrentSnowSettings
+        {
+            get
+            {
+                if (_selectedLayer != null && _selectedLayer.Kind == EditLayerKind.Snow &&
+                    _selectedLayer.Settings is SnowSettings selected)
+                {
+                    return selected;
+                }
+
+                return _project?.SnowSettings;
+            }
+        }
+
         private void SnowPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_project == null)
                 return;
 
+            var settings = CurrentSnowSettings;
+            if (settings == null)
+                return;
+
             if (SnowPresetCombo.SelectedItem is string preset)
-                _project.SnowSettings.ColorPreset = preset == "—" ? string.Empty : preset;
+                settings.ColorPreset = preset == "—" ? string.Empty : preset;
 
             ApplySnowSettingsToPreview();
         }
@@ -521,8 +836,12 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null)
                 return;
 
+            var settings = CurrentSnowSettings;
+            if (settings == null)
+                return;
+
             if (SnowShapeCombo.SelectedItem is string shape)
-                _project.SnowSettings.Shapes = new[] { shape };
+                settings.Shapes = new[] { shape };
 
             ApplySnowSettingsToPreview();
         }
@@ -534,7 +853,9 @@ namespace VK_UI3.EditCreator.Views
 
             try
             {
-                var s = _project.SnowSettings;
+                var s = CurrentSnowSettings;
+                if (s == null)
+                    return;
                 string preset = string.IsNullOrEmpty(s.ColorPreset) ? "—" : s.ColorPreset;
                 SnowPresetCombo.SelectedItem = preset;
 
@@ -839,62 +1160,56 @@ namespace VK_UI3.EditCreator.Views
 
         // ---- Коллаж ----
 
-        private async void AddPhotosButton_Click(object sender, RoutedEventArgs e)
+        private CollageMediaWindow _mediaWindow;
+
+        /// <summary>
+        /// Открывает полноценное окно медиатеки коллажа (сетка фото и видео,
+        /// превью, сортировка, множественный выбор, drag & drop, статус обработки).
+        /// </summary>
+        private void AddPhotosButton_Click(object sender, RoutedEventArgs e)
         {
             if (_project == null)
                 return;
 
             try
             {
-                var picker = new FileOpenPicker
+                if (_mediaWindow != null)
                 {
-                    ViewMode = PickerViewMode.Thumbnail,
-                    SuggestedStartLocation = PickerLocationId.PicturesLibrary
+                    _mediaWindow.Activate();
+                    return;
+                }
+
+                _mediaWindow = new CollageMediaWindow(_project);
+                _mediaWindow.CollageChanged += MediaWindow_CollageChanged;
+                _mediaWindow.Closed += (s, args) =>
+                {
+                    if (_mediaWindow != null)
+                        _mediaWindow.CollageChanged -= MediaWindow_CollageChanged;
+
+                    _mediaWindow = null;
                 };
 
-                picker.FileTypeFilter.Add(".jpg");
-                picker.FileTypeFilter.Add(".jpeg");
-                picker.FileTypeFilter.Add(".png");
-                picker.FileTypeFilter.Add(".bmp");
-                picker.FileTypeFilter.Add(".gif");
-                picker.FileTypeFilter.Add(".webp");
-                picker.FileTypeFilter.Add(".mp4");
-                picker.FileTypeFilter.Add(".mov");
-                picker.FileTypeFilter.Add(".mkv");
-                picker.FileTypeFilter.Add(".webm");
-                picker.FileTypeFilter.Add(".avi");
-                picker.FileTypeFilter.Add(".m4v");
-
-                var window = App.m_window;
-                var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hWnd);
-
-                var files = await picker.PickMultipleFilesAsync();
-                if (files == null)
-                    return;
-
-                foreach (var file in files)
-                {
-                    _project.CollageItems.Add(new CollageItem
-                    {
-                        Path = file.Path,
-                        IsVideo = IsVideoExtension(file.Path)
-                    });
-                }
-
-                // Добавили файлы — сразу включаем коллаж, чтобы было видно результат.
-                if (_project.CollageItems.Count > 0 && !_project.CollageSettings.Enabled)
-                {
-                    _project.CollageSettings.Enabled = true;
-                    _collageBinder?.Refresh();
-                }
-
-                ApplyCollageSettingsToPreview();
+                _mediaWindow.Activate();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[EditCreator] Ошибка выбора файлов для коллажа: {ex.Message}");
+                Debug.WriteLine($"[EditCreator] Не удалось открыть медиатеку: {ex.Message}");
             }
+        }
+
+        private void MediaWindow_CollageChanged(object sender, EventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            // Добавили файлы — сразу включаем коллаж, чтобы было видно результат.
+            if (_project.CollageItems.Count > 0 && !_project.CollageSettings.Enabled)
+            {
+                _project.CollageSettings.Enabled = true;
+                _collageBinder?.Refresh();
+            }
+
+            ApplyCollageSettingsToPreview();
         }
 
         private static bool IsVideoExtension(string path)
@@ -911,6 +1226,7 @@ namespace VK_UI3.EditCreator.Views
             if (sender is Button button && button.Tag is CollageItem item)
             {
                 _project.CollageItems.Remove(item);
+                CollageFrameRenderer.ClearCache();
                 ApplyCollageSettingsToPreview();
             }
         }
@@ -925,6 +1241,21 @@ namespace VK_UI3.EditCreator.Views
             RefreshLayerList();
         }
 
+        /// <summary>Настройки коллажа выбранного слоя (или слой по умолчанию).</summary>
+        private CollageSettings CurrentCollageSettings
+        {
+            get
+            {
+                if (_selectedLayer != null && _selectedLayer.Kind == EditLayerKind.Collage &&
+                    _selectedLayer.Settings is CollageSettings selected)
+                {
+                    return selected;
+                }
+
+                return _project?.CollageSettings;
+            }
+        }
+
         private void CollagePresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_project == null)
@@ -933,7 +1264,11 @@ namespace VK_UI3.EditCreator.Views
             if (CollagePresetCombo.SelectedItem is not CollagePreset preset)
                 return;
 
-            CollagePresets.Apply(preset, _project.CollageSettings);
+            var settings = CurrentCollageSettings;
+            if (settings == null)
+                return;
+
+            CollagePresets.Apply(preset, settings);
 
             if (CollagePresetDescription != null)
                 CollagePresetDescription.Text = preset.Description;
@@ -947,6 +1282,47 @@ namespace VK_UI3.EditCreator.Views
 
         private bool _collageFilterUpdating;
 
+        private void CollageRainToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            var settings = CurrentCollageSettings;
+            if (settings == null)
+                return;
+
+            settings.RainEnabled = CollageRainToggle.IsOn;
+
+            // Режимы взаимоисключающие: одновременно дождь и куча не работают.
+            if (settings.RainEnabled && settings.PileEnabled)
+            {
+                settings.PileEnabled = false;
+                _collageBinder?.Refresh();
+            }
+
+            ApplyCollageSettingsToPreview();
+        }
+
+        private void CollagePileToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            var settings = CurrentCollageSettings;
+            if (settings == null)
+                return;
+
+            settings.PileEnabled = CollagePileToggle.IsOn;
+
+            if (settings.PileEnabled && settings.RainEnabled)
+            {
+                settings.RainEnabled = false;
+                _collageBinder?.Refresh();
+            }
+
+            ApplyCollageSettingsToPreview();
+        }
+
         private void CollageAllowedStylesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_project == null || _collageFilterUpdating)
@@ -959,7 +1335,11 @@ namespace VK_UI3.EditCreator.Views
                     list.Add(style);
             }
 
-            _project.CollageSettings.AllowedStyles = list;
+            var settings = CurrentCollageSettings;
+            if (settings == null)
+                return;
+
+            settings.AllowedStyles = list;
             ApplyCollageSettingsToPreview();
         }
 
@@ -975,7 +1355,11 @@ namespace VK_UI3.EditCreator.Views
                     list.Add(style);
             }
 
-            _project.CollageSettings.AllowedEnterStyles = list;
+            var settings = CurrentCollageSettings;
+            if (settings == null)
+                return;
+
+            settings.AllowedEnterStyles = list;
             ApplyCollageSettingsToPreview();
         }
 
@@ -987,12 +1371,16 @@ namespace VK_UI3.EditCreator.Views
             _collageFilterUpdating = true;
             try
             {
+                var settings = CurrentCollageSettings;
+                if (settings == null)
+                    return;
+
                 CollageAllowedStylesList.SelectedItems.Clear();
-                foreach (var style in _project.CollageSettings.AllowedStyles)
+                foreach (var style in settings.AllowedStyles)
                     CollageAllowedStylesList.SelectedItems.Add(style);
 
                 CollageAllowedEnterList.SelectedItems.Clear();
-                foreach (var style in _project.CollageSettings.AllowedEnterStyles)
+                foreach (var style in settings.AllowedEnterStyles)
                     CollageAllowedEnterList.SelectedItems.Add(style);
             }
             catch
@@ -1159,6 +1547,22 @@ namespace VK_UI3.EditCreator.Views
             brandingBinder.BindCombo<BrandingPosition>("BrandingPositionCombo", "Position");
             brandingBinder.BindText("BrandingNameBox", "AppName");
 
+            // Информация о треке (картинка, название, исполнитель)
+            var trackInfoBinder = new SettingsBinder(this, new TrackInfoSettings(), ApplyTrackInfoToPreview);
+            _trackInfoBinder = trackInfoBinder;
+            trackInfoBinder.BindToggle("TrackInfoEnabledToggle", "Enabled");
+            trackInfoBinder.BindSlider("TrackInfoScaleSlider", "Scale", "TrackInfoScaleLabel", "Масштаб: {0:0.00}");
+            trackInfoBinder.BindSlider("TrackInfoOpacitySlider", "Opacity", "TrackInfoOpacityLabel", "Прозрачность подложки: {0:0}%", 100.0);
+            trackInfoBinder.BindCombo<TrackInfoPosition>("TrackInfoPositionCombo", "Position");
+            trackInfoBinder.BindToggle("TrackInfoCoverToggle", "ShowCover");
+            trackInfoBinder.BindToggle("TrackInfoTitleToggle", "ShowTitle");
+            trackInfoBinder.BindToggle("TrackInfoArtistToggle", "ShowArtist");
+            trackInfoBinder.BindSlider("TrackInfoCoverSizeSlider", "CoverSize", "TrackInfoCoverSizeLabel", "Размер картинки: {0:0}");
+            trackInfoBinder.BindSlider("TrackInfoTitleSizeSlider", "TitleFontSize", "TrackInfoTitleSizeLabel", "Размер названия: {0:0}");
+            trackInfoBinder.BindSlider("TrackInfoArtistSizeSlider", "ArtistFontSize", "TrackInfoArtistSizeLabel", "Размер исполнителя: {0:0}");
+            trackInfoBinder.BindSlider("TrackInfoCornerSlider", "CornerRadius", "TrackInfoCornerLabel", "Скругление углов: {0:0}");
+            trackInfoBinder.BindSlider("TrackInfoMarginSlider", "Margin", "TrackInfoMarginLabel", "Отступ от края: {0:0}");
+
             // Коллаж
             var collageBinder = new SettingsBinder(this, _project.CollageSettings, ApplyCollageSettingsToPreview);
             _collageBinder = collageBinder;
@@ -1184,9 +1588,29 @@ namespace VK_UI3.EditCreator.Views
             collageBinder.BindToggle("CollageBeatSyncToggle", "BeatSync");
             collageBinder.BindToggle("CollageBorderToggle", "ShowBorder");
 
+            // Режимы появления: дождь из фотографий и куча (заменяют обычные анимации).
+            collageBinder.BindToggle("CollageRainToggle", "RainEnabled");
+            collageBinder.BindToggle("CollagePileToggle", "PileEnabled");
+
+            // Дождь из фотографий.
+            collageBinder.BindSlider("CollageRainAngleSlider", "RainAngleSpread", "CollageRainAngleLabel", "Разброс углов: {0:0.00}");
+            collageBinder.BindSlider("CollageRain3DSlider", "Rain3D", "CollageRain3DLabel", "3D-искажение: {0:0.00}");
+            collageBinder.BindSlider("CollageRainDensitySlider", "RainDensity", "CollageRainDensityLabel", "Плотность дождя: {0:0}");
+            collageBinder.BindSlider("CollageRainSpeedSlider", "RainSpeed", "CollageRainSpeedLabel", "Скорость падения: {0:0.00}");
+            collageBinder.BindSlider("CollageRainAttractSlider", "RainAttractSpeed", "CollageRainAttractLabel", "Скорость притяжения: {0:0.00}");
+
+            // Куча фотографий.
+            collageBinder.BindSlider("CollagePileGravitySlider", "PileGravity", "CollagePileGravityLabel", "Гравитация кучи: {0:0.00}");
+            collageBinder.BindSlider("CollagePileBouncinessSlider", "PileBounciness", "CollagePileBouncinessLabel", "Упругость столкновений: {0:0.00}");
+            collageBinder.BindSlider("CollagePileFrictionSlider", "PileFriction", "CollagePileFrictionLabel", "Трение: {0:0.00}");
+            collageBinder.BindSlider("CollagePileFlipSlider", "PileFlip", "CollagePileFlipLabel", "Переворот в 3D: {0:0.00}");
+            collageBinder.BindSlider("CollagePileSpreadSlider", "PileSpread", "CollagePileSpreadLabel", "Ширина кучи: {0:0.00}");
+            collageBinder.BindSlider("CollagePileSettleSlider", "PileSettleSeconds", "CollagePileSettleLabel", "Время сваливания: {0:0.0} с");
+
             SyncCollageFiltersFromModel();
             SyncSnowCombosFromModel();
             RefreshLayerList();
+            ApplySelectedLayerToSettingsUi();
         }
 
         // ---- Пресеты настроек ----
@@ -1217,10 +1641,12 @@ namespace VK_UI3.EditCreator.Views
             _snowBinder?.Refresh();
             _antigravityBinder?.Refresh();
             _brandingBinder?.Refresh();
+            _trackInfoBinder?.Refresh();
             _collageBinder?.Refresh();
             SyncSnowCombosFromModel();
             ApplyBrandingToPreview();
             RefreshLayerList();
+            ApplySelectedLayerToSettingsUi();
 
             ApplySettingsToPreview();
             ApplySnowSettingsToPreview();
@@ -1273,7 +1699,10 @@ namespace VK_UI3.EditCreator.Views
             _project.CoverPulseSmoothness = preset.CoverPulseSmoothness;
             _project.CoverPulseAmount = preset.CoverPulseAmount;
             _project.CoverBlurAmount = preset.CoverBlurAmount;
-            _project.LayerOrder = new List<string>(preset.LayerOrder);
+
+            // Порядок слоёв теперь определяется списком Layers, поэтому просто
+            // пересобираем идентификаторы (старые ключи из пресета игнорируем).
+            _project.SyncLayerOrder();
 
             PresetNameBox.Text = preset.Name;
             RefreshSettingsUi();
@@ -1385,8 +1814,7 @@ namespace VK_UI3.EditCreator.Views
                     StatusText.Text = "Анализ амплитуд…";
                 });
 
-                var segment = await AudioSegmentDecoder.DecodeAsync(
-                    _project.AudioUrl,
+                var segment = await DecodeSegmentAsync(
                     _project.StartSeconds,
                     _project.EndSeconds,
                     decodeProgress,
@@ -1538,11 +1966,7 @@ namespace VK_UI3.EditCreator.Views
                     _previewPlan,
                     format,
                     _previewCoverBitmap,
-                    _previewLyricsRenderer,
-                    _previewSnowRenderer,
-                    _previewAntigravityRenderer,
-                    _previewBrandingRenderer,
-                    _previewCollageRenderer,
+                    _previewLayers,
                     null,
                     _previewSegment,
                     _previewEnvelope,
@@ -1567,36 +1991,76 @@ namespace VK_UI3.EditCreator.Views
 
             var format = _project.Format ?? StoryFormat.Story9x16;
 
-            _previewLyricsRenderer = _project.Lyrics?.LyricsLines != null && _project.Lyrics.LyricsLines.Count > 0
-                ? new LyricsFrameRenderer(_project.Lyrics, format.Width, format.Height, _project.LyricsSettings)
-                : null;
+            try { _previewLayers?.Dispose(); } catch { /* ignore */ }
+            _previewLayers = new LayerRenderSet();
 
-            _previewSnowRenderer = new SnowFrameRenderer(_project.SnowSettings);
-            _previewAntigravityRenderer = new AntigravityFrameRenderer(_project.AntigravitySettings);
-            _previewBrandingRenderer = new BrandingFrameRenderer(_project.BrandingSettings);
-            _ = _previewBrandingRenderer.LoadAsync(device);
+            bool hasLyrics = false;
+
+            // Рендерер создаётся для каждого слоя отдельно — слоёв одного типа
+            // может быть сколько угодно.
+            foreach (var layer in _project.Layers)
+            {
+                if (layer == null)
+                    continue;
+
+                var renderers = new LayerRenderers { Kind = layer.Kind };
+
+                switch (layer.Kind)
+                {
+                    case EditLayerKind.Snow:
+                        renderers.Snow = new SnowFrameRenderer(layer.Settings as SnowSettings ?? new SnowSettings());
+                        break;
+
+                    case EditLayerKind.Antigravity:
+                        renderers.Antigravity = new AntigravityFrameRenderer(layer.Settings as AntigravitySettings ?? new AntigravitySettings());
+                        break;
+
+                    case EditLayerKind.Branding:
+                        renderers.Branding = new BrandingFrameRenderer(layer.Settings as BrandingSettings ?? new BrandingSettings());
+                        _ = renderers.Branding.LoadAsync(device);
+                        break;
+
+                    case EditLayerKind.Lyrics:
+                        if (_project.Lyrics?.LyricsLines != null && _project.Lyrics.LyricsLines.Count > 0)
+                        {
+                            renderers.Lyrics = new LyricsFrameRenderer(
+                                _project.Lyrics,
+                                format.Width,
+                                format.Height,
+                                layer.Settings as LyricsSettings ?? _project.LyricsSettings);
+                            hasLyrics = true;
+                        }
+                        break;
+
+                    case EditLayerKind.Collage:
+                    {
+                        var settings = layer.Settings as CollageSettings ?? new CollageSettings();
+
+                        var timeline = CollagePlanner.Plan(
+                            _project.CollageItems,
+                            Math.Max(0.01, _project.DurationSeconds),
+                            _previewEnvelope,
+                            settings);
+
+                        renderers.Collage = new CollageFrameRenderer(settings, timeline, _project.CollageItems);
+                        _ = LoadCollageRendererAsync(renderers.Collage, device);
+                        break;
+                    }
+
+                    case EditLayerKind.TrackInfo:
+                        renderers.TrackInfo = new TrackInfoFrameRenderer(layer.Settings as TrackInfoSettings ?? new TrackInfoSettings());
+                        break;
+                }
+
+                _previewLayers.Set(layer.Id, renderers);
+            }
+
             _previewPulseState = new EditRenderer.CoverPulseState();
-
-            // Коллаж: таймлайн строится по огибающей музыки, картинки грузим заранее.
-            try { _previewCollageRenderer?.Dispose(); } catch { /* ignore */ }
-
-            var collageTimeline = CollagePlanner.Plan(
-                _project.CollageItems,
-                Math.Max(0.01, _project.DurationSeconds),
-                _previewEnvelope,
-                _project.CollageSettings);
-
-            _previewCollageRenderer = new CollageFrameRenderer(
-                _project.CollageSettings,
-                collageTimeline,
-                _project.CollageItems);
-
-            _ = _previewCollageRenderer.LoadAsync(device);
 
             _previewPlan = new EditPlan { DurationSeconds = Math.Max(0.01, _project.DurationSeconds) };
             _previewPlan.Scenes.Add(new EditScene
             {
-                Type = _previewLyricsRenderer != null ? EditSceneType.Lyrics : EditSceneType.Cover,
+                Type = hasLyrics ? EditSceneType.Lyrics : EditSceneType.Cover,
                 StartSeconds = 0,
                 DurationSeconds = Math.Max(0.01, _project.DurationSeconds),
             });
@@ -1608,42 +2072,246 @@ namespace VK_UI3.EditCreator.Views
             try { PreviewCanvasControl?.Invalidate(); } catch { /* ignore */ }
         }
 
-        // ---- Порядок слоёв ----
+        // ---- Прогресс обработки файлов коллажа ----
 
-        private sealed class LayerItem
+        private IProgress<CollageLoadProgress> CollageLoadProgress =>
+            _collageLoadProgress ??= new Progress<CollageLoadProgress>(OnCollageLoadProgress);
+
+        private void OnCollageLoadProgress(CollageLoadProgress p)
         {
-            public string Key { get; set; }
-            public string Title { get; set; }
-            public override string ToString() => Title;
+            if (p == null)
+                return;
+
+            try
+            {
+                if (CollageLoadPanel == null)
+                    return;
+
+                CollageLoadPanel.Visibility = Visibility.Visible;
+                CollageLoadProgressBar.Value = Math.Clamp(p.Fraction, 0.0, 1.0);
+                CollageLoadStatusText.Text =
+                    $"{(p.IsVideo ? "Видео" : "Фото")}: {p.ItemName} ({p.Index + 1}/{p.Total})";
+            }
+            catch
+            {
+                // ignore
+            }
         }
 
-        private static readonly (string Key, string Title)[] AllLayers =
+        private void HideCollageLoadProgress()
         {
-            ("Cover", "Обложка"),
-            ("Antigravity", "Antigravity"),
-            ("Lyrics", "Текст"),
-            ("Snow", "Снежинки"),
-            ("Branding", "Брендинг"),
-            ("Collage", "Коллаж"),
-        };
+            try
+            {
+                if (CollageLoadPanel != null)
+                    CollageLoadPanel.Visibility = Visibility.Collapsed;
+            }
+            catch
+            {
+                // ignore
+            }
+        }
 
-        private bool IsLayerEnabled(string key)
+        /// <summary>
+        /// Загружает файлы коллажа в фоне, показывая прогресс обработки.
+        /// </summary>
+        private async Task LoadCollageRendererAsync(CollageFrameRenderer renderer, CanvasDevice device)
+        {
+            if (renderer == null)
+                return;
+
+            try
+            {
+                await renderer.LoadAsync(device, CollageLoadProgress);
+            }
+            catch
+            {
+                // ignore
+            }
+            finally
+            {
+                HideCollageLoadProgress();
+            }
+        }
+
+        // ---- Динамические слои ----
+
+        /// <summary>Наполняет меню «Добавить слой» всеми доступными типами слоёв.</summary>
+        private void BuildAddLayerFlyout()
+        {
+            if (AddLayerFlyout == null)
+                return;
+
+            AddLayerFlyout.Items.Clear();
+
+            foreach (var kind in EditLayerFactory.AllKinds)
+            {
+                var item = new MenuFlyoutItem
+                {
+                    Text = EditLayerFactory.DefaultName(kind),
+                    Tag = kind
+                };
+                item.Click += AddLayerFlyoutItem_Click;
+                AddLayerFlyout.Items.Add(item);
+            }
+        }
+
+        private void AddLayerFlyoutItem_Click(object sender, RoutedEventArgs e)
         {
             if (_project == null)
-                return false;
+                return;
 
-            return key switch
-            {
-                "Cover" => true,
-                "Antigravity" => _project.AntigravitySettings.Enabled,
-                "Lyrics" => true,
-                "Snow" => _project.SnowSettings.Enabled,
-                "Branding" => _project.BrandingSettings.Enabled,
-                "Collage" => _project.CollageSettings.Enabled && _project.CollageItems.Count > 0,
-                _ => false,
-            };
+            if (sender is not MenuFlyoutItem item || item.Tag is not EditLayerKind kind)
+                return;
+
+            var layer = EditLayerFactory.Create(kind);
+            _project.Layers.Add(layer);
+            _project.SyncLayerOrder();
+
+            _selectedLayer = layer;
+            LayerOrderList.SelectedItem = layer;
+
+            ApplySelectedLayerToSettingsUi();
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
+
+            StatusText.Text = $"Добавлен слой «{layer.DisplayName}».";
         }
 
+        private void RemoveLayer_Click(object sender, RoutedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (sender is not Button button || button.Tag is not EditLayer layer)
+                return;
+
+            // Обложка — базовый слой: без неё кадр будет пустым.
+            if (layer.Kind == EditLayerKind.Cover &&
+                _project.Layers.Count(l => l.Kind == EditLayerKind.Cover) <= 1)
+            {
+                StatusText.Text = "Нельзя удалить единственный слой обложки.";
+                return;
+            }
+
+            _project.Layers.Remove(layer);
+            _project.SyncLayerOrder();
+
+            if (ReferenceEquals(_selectedLayer, layer))
+                _selectedLayer = _project.Layers.FirstOrDefault();
+
+            LayerOrderList.SelectedItem = _selectedLayer;
+            ApplySelectedLayerToSettingsUi();
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
+        }
+
+        private void LayerOrderList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null || _layerListUpdating)
+                return;
+
+            _selectedLayer = LayerOrderList.SelectedItem as EditLayer;
+            ApplySelectedLayerToSettingsUi();
+        }
+
+        /// <summary>
+        /// Показывает панель настроек выбранного слоя и перепривязывает
+        /// элементы управления к его настройкам.
+        /// </summary>
+        private void ApplySelectedLayerToSettingsUi()
+        {
+            if (_project == null)
+                return;
+
+            var layer = _selectedLayer;
+            if (layer == null)
+                return;
+
+            try
+            {
+                CoverSettingsExpander.Visibility = layer.Kind == EditLayerKind.Cover ? Visibility.Visible : Visibility.Collapsed;
+                LyricsSettingsExpander.Visibility = layer.Kind == EditLayerKind.Lyrics ? Visibility.Visible : Visibility.Collapsed;
+                SnowSettingsExpander.Visibility = layer.Kind == EditLayerKind.Snow ? Visibility.Visible : Visibility.Collapsed;
+                AntigravitySettingsExpander.Visibility = layer.Kind == EditLayerKind.Antigravity ? Visibility.Visible : Visibility.Collapsed;
+                BrandingSettingsExpander.Visibility = layer.Kind == EditLayerKind.Branding ? Visibility.Visible : Visibility.Collapsed;
+                TrackInfoSettingsExpander.Visibility = layer.Kind == EditLayerKind.TrackInfo ? Visibility.Visible : Visibility.Collapsed;
+                CollageSettingsExpander.Visibility = layer.Kind == EditLayerKind.Collage ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch
+            {
+                // панели могут быть ещё не готовы
+            }
+
+            switch (layer.Kind)
+            {
+                case EditLayerKind.Lyrics:
+                    _lyricsBinder?.Rebind(layer.Settings);
+                    break;
+
+                case EditLayerKind.Snow:
+                    _snowBinder?.Rebind(layer.Settings);
+                    SyncSnowCombosFromModel();
+                    break;
+
+                case EditLayerKind.Antigravity:
+                    _antigravityBinder?.Rebind(layer.Settings);
+                    break;
+
+                case EditLayerKind.Branding:
+                    _brandingBinder?.Rebind(layer.Settings);
+                    break;
+
+                case EditLayerKind.TrackInfo:
+                    _trackInfoBinder?.Rebind(layer.Settings);
+                    break;
+
+                case EditLayerKind.Collage:
+                    _collageBinder?.Rebind(layer.Settings);
+                    SyncCollageFiltersFromModel();
+                    break;
+            }
+
+            // Название и прозрачность слоя.
+            try
+            {
+                _layerListUpdating = true;
+                LayerNameBox.Text = layer.Name ?? string.Empty;
+                LayerOpacitySlider.Value = Math.Clamp(layer.Opacity, 0.0, 1.0);
+                LayerOpacityLabel.Text = $"Прозрачность слоя: {layer.Opacity * 100:0}%";
+            }
+            catch
+            {
+                // ignore
+            }
+            finally
+            {
+                _layerListUpdating = false;
+            }
+        }
+
+        private void LayerNameBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_project == null || _layerListUpdating || _selectedLayer == null)
+                return;
+
+            _selectedLayer.Name = LayerNameBox.Text;
+        }
+
+        private void LayerOpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_project == null || _layerListUpdating || _selectedLayer == null)
+                return;
+
+            _selectedLayer.Opacity = Math.Clamp(e.NewValue, 0.0, 1.0);
+            LayerOpacityLabel.Text = $"Прозрачность слоя: {_selectedLayer.Opacity * 100:0}%";
+            InvalidatePreviewRenderers();
+        }
+
+        /// <summary>
+        /// Приводит список слоёв в соответствие с проектом. Так как
+        /// <see cref="EditLayer"/> реализует INotifyPropertyChanged, пересоздавать
+        /// источник не нужно — достаточно один раз привязать коллекцию.
+        /// </summary>
         private void RefreshLayerList()
         {
             if (_project == null)
@@ -1653,21 +2321,15 @@ namespace VK_UI3.EditCreator.Views
             {
                 _layerListUpdating = true;
 
-                var order = _project.LayerOrder ?? new List<string>();
-                var items = new List<LayerItem>();
+                if (!ReferenceEquals(LayerOrderList.ItemsSource, _project.Layers))
+                    LayerOrderList.ItemsSource = _project.Layers;
 
-                foreach (var key in order)
+                if (_selectedLayer != null &&
+                    _project.Layers.Contains(_selectedLayer) &&
+                    !ReferenceEquals(LayerOrderList.SelectedItem, _selectedLayer))
                 {
-                    if (!IsLayerEnabled(key))
-                        continue;
-
-                    var title = AllLayers.FirstOrDefault(l => l.Key == key).Title ?? key;
-                    items.Add(new LayerItem { Key = key, Title = title });
+                    LayerOrderList.SelectedItem = _selectedLayer;
                 }
-
-                _layerItems.Clear();
-                _layerItems.AddRange(items);
-                LayerOrderList.ItemsSource = _layerItems;
             }
             catch
             {
@@ -1686,21 +2348,9 @@ namespace VK_UI3.EditCreator.Views
 
             try
             {
-                // Сохраняем новый порядок видимых слоёв, а выключенные оставляем на месте.
-                var newOrder = _layerItems.Select(i => i.Key).ToList();
-                var result = new List<string>();
-
-                foreach (var key in _project.LayerOrder)
-                {
-                    if (IsLayerEnabled(key))
-                        continue;
-                    result.Add(key);
-                }
-
-                // Видимые слои в новом порядке добавляем в конец (они рисуются поверх).
-                result.AddRange(newOrder);
-                _project.LayerOrder = result;
-
+                // ListView с CanReorderItems сам переставляет элементы в ObservableCollection,
+                // поэтому достаточно пересобрать порядок идентификаторов.
+                _project.SyncLayerOrder();
                 InvalidatePreviewRenderers();
             }
             catch

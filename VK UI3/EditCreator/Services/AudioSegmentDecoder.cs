@@ -86,7 +86,17 @@ namespace VK_UI3.EditCreator.Services
                 string userAgent = GetSetting("user_agent", "MusicM Player");
                 ffmpeg.av_dict_set(&options, "user_agent", userAgent, 0);
 
-                if (ffmpeg.avformat_open_input(&formatContext, url, null, &options) != 0)
+                int openResult = ffmpeg.avformat_open_input(&formatContext, url, null, &options);
+
+                if (openResult != 0)
+                {
+                    // Некоторые CDN отклоняют запрос с заданным User-Agent —
+                    // пробуем открыть поток без дополнительных опций.
+                    formatContext = null;
+                    openResult = ffmpeg.avformat_open_input(&formatContext, url, null, null);
+                }
+
+                if (openResult != 0 || formatContext == null)
                     throw new InvalidOperationException("Не удалось открыть аудиопоток.");
 
                 if (ffmpeg.avformat_find_stream_info(formatContext, null) < 0)

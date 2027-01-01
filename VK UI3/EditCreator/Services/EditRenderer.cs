@@ -110,34 +110,21 @@ namespace VK_UI3.EditCreator.Services
             var device = CanvasDevice.GetSharedDevice();
             using var renderTarget = new CanvasRenderTarget(device, format.Width, format.Height, 96);
 
-            // Создаём рендерер текста ДО первого await, чтобы BetterLyric (Control)
-            // был создан на UI-потоке.
-            var lyricsRenderer = CreateLyricsRenderer(project, format);
-
             // Без ConfigureAwait(false): после await нужно остаться на UI-потоке,
             // иначе SetCoverColor (DependencyProperty) упадёт с RPC_E_WRONG_THREAD.
             CanvasBitmap coverBitmap = await LoadCoverAsync(device, project);
 
-            // Брендинг (иконка + название приложения) — грузим иконку заранее.
-            var brandingRenderer = new BrandingFrameRenderer(project.BrandingSettings);
-            await brandingRenderer.LoadAsync(device);
-
-            // Коллаж: планируем таймлайн по огибающей музыки и грузим картинки.
-            var collageTimeline = CollagePlanner.Plan(
-                project.CollageItems,
+            // Рендереры для всех слоёв проекта (слоёв одного типа может быть много).
+            var layerRenderers = await LayerRenderSet.BuildAsync(
+                device,
+                project,
                 plan.DurationSeconds,
-                segment.Envelope,
-                project.CollageSettings);
-
-            var collageRenderer = new CollageFrameRenderer(
-                project.CollageSettings,
-                collageTimeline,
-                project.CollageItems);
-
-            await collageRenderer.LoadAsync(device);
+                segment.Envelope);
 
             // Подбираем цвет текста под обложку, чтобы он не сливался с фоном.
-            lyricsRenderer?.SetCoverColor(ComputeAverageColor(coverBitmap));
+            var coverColor = ComputeAverageColor(coverBitmap);
+            foreach (var layer in project.Layers)
+                layerRenderers.Get(layer.Id)?.Lyrics?.SetCoverColor(coverColor);
 
             // Тяжёлая часть (рендер кадров + запись аудио) — в фоне, чтобы UI не зависал.
             await Task.Run(() =>
@@ -156,8 +143,6 @@ namespace VK_UI3.EditCreator.Services
 
                     var audioWriter = new AudioWriter(output, segment, audioSettings.SamplesPerFrame);
                     var pulseState = new CoverPulseState();
-                    var snowRenderer = new SnowFrameRenderer(project.SnowSettings);
-                    var antigravityRenderer = new AntigravityFrameRenderer(project.AntigravitySettings);
 
                     for (int f = 0; f < totalFrames; f++)
                     {
@@ -171,11 +156,7 @@ namespace VK_UI3.EditCreator.Services
                             plan,
                             format,
                             coverBitmap,
-                            lyricsRenderer,
-                            snowRenderer,
-                            antigravityRenderer,
-                            brandingRenderer,
-                            collageRenderer,
+                            layerRenderers,
                             clipStreams,
                             segment,
                             envelope,
@@ -208,7 +189,7 @@ namespace VK_UI3.EditCreator.Services
                         try { kv.Value?.Dispose(); } catch { /* ignore */ }
                     }
 
-                    try { collageRenderer?.Dispose(); } catch { /* ignore */ }
+                    try { layerRenderers?.Dispose(); } catch { /* ignore */ }
 
                     coverBitmap?.Dispose();
                 }
@@ -226,11 +207,7 @@ namespace VK_UI3.EditCreator.Services
             EditPlan plan,
             StoryFormat format,
             CanvasBitmap coverBitmap,
-            LyricsFrameRenderer lyricsRenderer,
-            SnowFrameRenderer snowRenderer,
-            AntigravityFrameRenderer antigravityRenderer,
-            BrandingFrameRenderer brandingRenderer,
-            CollageFrameRenderer collageRenderer,
+            LayerRenderSet layerRenderers,
             Dictionary<string, MediaFile> clipStreams,
             AudioSegment segment,
             AudioEnvelope envelope,
@@ -248,11 +225,7 @@ namespace VK_UI3.EditCreator.Services
                     plan,
                     format,
                     coverBitmap,
-                    lyricsRenderer,
-                    snowRenderer,
-                    antigravityRenderer,
-                    brandingRenderer,
-                    collageRenderer,
+                    layerRenderers,
                     clipStreams,
                     segment,
                     envelope,
@@ -276,11 +249,7 @@ namespace VK_UI3.EditCreator.Services
             EditPlan plan,
             StoryFormat format,
             CanvasBitmap coverBitmap,
-            LyricsFrameRenderer lyricsRenderer,
-            SnowFrameRenderer snowRenderer,
-            AntigravityFrameRenderer antigravityRenderer,
-            BrandingFrameRenderer brandingRenderer,
-            CollageFrameRenderer collageRenderer,
+            LayerRenderSet layerRenderers,
             Dictionary<string, MediaFile> clipStreams,
             AudioSegment segment,
             AudioEnvelope envelope,
@@ -292,11 +261,11 @@ namespace VK_UI3.EditCreator.Services
             float coverEnergy = pulseState?.Update(energy, project.CoverPulseSmoothness) ?? energy;
 
             // Спектр для линии-осциллограммы Antigravity (как в превью).
-            if (antigravityRenderer != null && segment != null)
+            float[] bands = null;
+            if (segment != null)
             {
-                var bands = new float[PreviewSpectrum.BandCount];
+                bands = new float[PreviewSpectrum.BandCount];
                 PreviewSpectrum.Compute(segment.InterleavedStereo, segment.Channels, segment.SampleRate, t, bands);
-                antigravityRenderer.SetBands(bands);
             }
 
             ds.Clear(Colors.Black);
@@ -309,20 +278,25 @@ namespace VK_UI3.EditCreator.Services
                     ds, device, clipStreams, scene, t, format.Width, format.Height, energy);
             }
 
-            var layerOrder = project.LayerOrder;
-            if (layerOrder == null || layerOrder.Count == 0)
+            // Слои рисуются в порядке списка (снизу вверх). Слоёв одного типа
+            // может быть сколько угодно — у каждого свой рендерер и свои настройки.
+            foreach (var layer in project.Layers)
             {
-                layerOrder = new System.Collections.Generic.List<string>
-                {
-                    "Cover", "Antigravity", "Lyrics", "Snow", "Branding", "Collage"
-                };
-            }
+                if (layer == null || !layer.Enabled)
+                    continue;
 
-            foreach (var layer in layerOrder)
-            {
-                switch (layer)
+                float opacity = (float)Math.Clamp(layer.Opacity, 0.0, 1.0);
+                if (opacity <= 0.001f)
+                    continue;
+
+                var renderers = layerRenderers?.Get(layer.Id);
+
+                // Прозрачность слоя реализуется через активный слой Win2D.
+                using var activeLayer = opacity < 0.999f ? ds.CreateLayer(opacity) : null;
+
+                switch (layer.Kind)
                 {
-                    case "Cover":
+                    case EditLayerKind.Cover:
                         if (!drewVideo)
                         {
                             // Размываем фон обложки, чтобы при увеличении не было пикселизации.
@@ -330,40 +304,47 @@ namespace VK_UI3.EditCreator.Services
                         }
                         break;
 
-                    case "Antigravity":
-                        antigravityRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps, energy);
-                        break;
-
-                    case "Lyrics":
-                        if (lyricsRenderer != null && scene != null &&
-                            (scene.Type == EditSceneType.Lyrics || scene.Type == EditSceneType.Cover))
+                    case EditLayerKind.Antigravity:
+                        if (renderers?.Antigravity != null)
                         {
-                            lyricsRenderer.Draw(ds, (project.StartSeconds + t) * 1000.0, format.Width, format.Height, energy);
+                            if (bands != null)
+                                renderers.Antigravity.SetBands(bands);
+
+                            renderers.Antigravity.Draw(ds, format.Width, format.Height, 1f / format.Fps, energy);
                         }
                         break;
 
-                    case "Snow":
-                        snowRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps);
+                    case EditLayerKind.Lyrics:
+                        if (renderers?.Lyrics != null && scene != null &&
+                            (scene.Type == EditSceneType.Lyrics || scene.Type == EditSceneType.Cover))
+                        {
+                            renderers.Lyrics.Draw(ds, (project.StartSeconds + t) * 1000.0, format.Width, format.Height, energy);
+                        }
                         break;
 
-                    case "Branding":
-                        brandingRenderer?.Draw(ds, format.Width, format.Height);
+                    case EditLayerKind.Snow:
+                        renderers?.Snow?.Draw(ds, format.Width, format.Height, 1f / format.Fps);
                         break;
 
-                    case "Collage":
-                        collageRenderer?.Draw(ds, format.Width, format.Height, t, energy);
+                    case EditLayerKind.Branding:
+                        renderers?.Branding?.Draw(ds, format.Width, format.Height);
+                        break;
+
+                    case EditLayerKind.Collage:
+                        renderers?.Collage?.Draw(ds, format.Width, format.Height, t, energy);
+                        break;
+
+                    case EditLayerKind.TrackInfo:
+                        renderers?.TrackInfo?.Draw(
+                            ds,
+                            format.Width,
+                            format.Height,
+                            coverBitmap,
+                            project.TrackTitle,
+                            project.TrackArtist);
                         break;
                 }
             }
-
-        }
-
-        private static LyricsFrameRenderer CreateLyricsRenderer(EditProject project, StoryFormat format)
-        {
-            if (project.Lyrics?.LyricsLines == null || project.Lyrics.LyricsLines.Count == 0)
-                return null;
-
-            return new LyricsFrameRenderer(project.Lyrics, format.Width, format.Height, project.LyricsSettings);
         }
 
         /// <summary>
@@ -565,11 +546,27 @@ namespace VK_UI3.EditCreator.Services
                     return false;
 
                 var bytes = frameData.Data.ToArray();
+                int frameW = frameData.ImageSize.Width;
+                int frameH = frameData.ImageSize.Height;
+
+                // Ориентация из метаданных: телефонные видео часто лежат «боком»
+                // с флагом поворота — иначе вертикальный клип станет горизонтальным.
+                int rotation = 0;
+                try { rotation = (int)Math.Round(stream.Info.Rotation); } catch { /* нет метаданных */ }
+
+                int rot = ((rotation % 360) + 360) % 360;
+                if (rot != 0)
+                {
+                    bytes = RotateFrame(bytes, frameW, frameH, rot);
+                    if (rot == 90 || rot == 270)
+                        (frameW, frameH) = (frameH, frameW);
+                }
+
                 using var bitmap = CanvasBitmap.CreateFromBytes(
                     device,
                     bytes,
-                    frameData.ImageSize.Width,
-                    frameData.ImageSize.Height,
+                    frameW,
+                    frameH,
                     Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
 
                 float zoom = 1.04f + 0.04f * Math.Clamp(energy, 0f, 1f);
@@ -580,6 +577,72 @@ namespace VK_UI3.EditCreator.Services
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Поворачивает BGRA-кадр на 90/180/270 градусов по часовой стрелке.
+        /// </summary>
+        private static byte[] RotateFrame(byte[] src, int srcW, int srcH, int rotationDegrees)
+        {
+            int rot = ((rotationDegrees % 360) + 360) % 360;
+            if (rot == 0)
+                return src;
+
+            if (rot == 180)
+            {
+                var dst180 = new byte[src.Length];
+
+                for (int y = 0; y < srcH; y++)
+                {
+                    for (int x = 0; x < srcW; x++)
+                    {
+                        int si = (y * srcW + x) * 4;
+                        int di = ((srcH - 1 - y) * srcW + (srcW - 1 - x)) * 4;
+
+                        dst180[di] = src[si];
+                        dst180[di + 1] = src[si + 1];
+                        dst180[di + 2] = src[si + 2];
+                        dst180[di + 3] = src[si + 3];
+                    }
+                }
+
+                return dst180;
+            }
+
+            int dstW = srcH;
+            int dstH = srcW;
+            var dst = new byte[dstW * dstH * 4];
+
+            for (int y = 0; y < srcH; y++)
+            {
+                for (int x = 0; x < srcW; x++)
+                {
+                    int si = (y * srcW + x) * 4;
+
+                    int dx;
+                    int dy;
+
+                    if (rot == 90)
+                    {
+                        dx = srcH - 1 - y;
+                        dy = x;
+                    }
+                    else
+                    {
+                        dx = y;
+                        dy = srcW - 1 - x;
+                    }
+
+                    int di = (dy * dstW + dx) * 4;
+
+                    dst[di] = src[si];
+                    dst[di + 1] = src[si + 1];
+                    dst[di + 2] = src[si + 2];
+                    dst[di + 3] = src[si + 3];
+                }
+            }
+
+            return dst;
         }
 
         private static unsafe bool IsEncoderAvailable(FFmpeg.AutoGen.AVCodecID codecId)
