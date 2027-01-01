@@ -370,6 +370,9 @@ namespace VK_UI3.EditCreator.Services
         /// <summary>Есть ли в таймлайне карточки, появляющиеся из дождя фотографий.</summary>
         private readonly bool _anyRain;
 
+        /// <summary>Элементы, которые в таймлайне появляются из дождя.</summary>
+        private readonly HashSet<int> _rainItems = new();
+
         /// <summary>Есть ли в таймлайне карточки, вытягиваемые из кучи.</summary>
         private readonly bool _anyPile;
 
@@ -407,7 +410,10 @@ namespace VK_UI3.EditCreator.Services
                 foreach (var card in _timeline.Cards)
                 {
                     if (card.EnterStyle == CollageEnterStyle.PhotoRain)
+                    {
                         _anyRain = true;
+                        _rainItems.Add(card.ItemIndex);
+                    }
                     else if (card.EnterStyle == CollageEnterStyle.Pile)
                         _anyPile = true;
 
@@ -457,6 +463,11 @@ namespace VK_UI3.EditCreator.Services
                 double cardDuration = GetItemDuration(i);
                 if (cardDuration <= 0.1)
                     cardDuration = 2.0;
+
+                // В дожде карточка живёт дольше слота (падает, пока не уйдёт
+                // за кадр), поэтому и видеофрагмент берём длиннее.
+                if (_rainItems.Contains(i))
+                    cardDuration += CollageCard.RainTailSeconds;
 
                 int maxFrames = Math.Clamp(
                     (int)Math.Ceiling(cardDuration * VideoFrameFps) + 1,
@@ -517,17 +528,21 @@ namespace VK_UI3.EditCreator.Services
 
                         var clip = ExtractVideoClip(
                             job.Item.Path,
-                            job.MaxFrames,
                             VideoMaxWidth,
-                            job.Seed,
-                            job.CardDuration);
+                            job.Seed);
 
                         if (clip == null)
                             return;
 
+                        // Из длинного кэшированного клипа берём столько кадров,
+                        // сколько нужно текущей карточке.
+                        int frameCount = Math.Min(job.MaxFrames, clip.Value.Frames.Count);
+                        if (frameCount <= 0)
+                            return;
+
                         // Битмапы создаём тоже в фоне — иначе UI-поток подвисает
                         // на загрузке десятков кадров в GPU.
-                        var frames = new CanvasBitmap[clip.Value.Frames.Count];
+                        var frames = new CanvasBitmap[frameCount];
                         for (int f = 0; f < frames.Length; f++)
                         {
                             frames[f] = CanvasBitmap.CreateFromBytes(
@@ -1066,7 +1081,14 @@ namespace VK_UI3.EditCreator.Services
                 return;
 
             double local = t - card.StartSeconds;
-            if (local < 0 || local > card.DurationSeconds)
+            if (local < 0)
+                return;
+
+            // В дожде карточка не исчезает в конце слота: она продолжает падать,
+            // пока полностью не уйдёт за нижний край кадра.
+            bool isRain = card.EnterStyle == CollageEnterStyle.PhotoRain;
+            double lifetime = card.DurationSeconds + (isRain ? card.TailSeconds : 0.0);
+            if (local > lifetime)
                 return;
 
             // Для видео берём текущий кадр анимации, для фото — статичный битмап.
@@ -1333,7 +1355,20 @@ namespace VK_UI3.EditCreator.Services
             scale *= 1f + Math.Clamp(energy, 0f, 1f) * (float)_settings.PulseAmount;
 
             // Исчезновение в конце слота.
-            if (exit > 0.01 && local > card.DurationSeconds - exit)
+            if (isRain)
+            {
+                // Дождь: карточка не растворяется — она продолжает падать вниз
+                // и уходит за кадр целиком, только после этого пропадает.
+                if (local > card.DurationSeconds)
+                {
+                    double fall = local - card.DurationSeconds;
+                    float rainG = g * 0.6f;
+
+                    y += (float)(0.5 * rainG * fall * fall);
+                    angle += (float)(fall * 0.5);
+                }
+            }
+            else if (exit > 0.01 && local > card.DurationSeconds - exit)
             {
                 float p = (float)Math.Clamp((local - (card.DurationSeconds - exit)) / exit, 0.0, 1.0);
                 alpha = 1f - p;
@@ -1504,18 +1539,23 @@ namespace VK_UI3.EditCreator.Services
         /// </summary>
         private static (List<byte[]> Frames, int Width, int Height)? ExtractVideoClip(
             string path,
-            int maxFrames,
             int maxWidth,
-            int seed,
-            double clipDuration)
+            int seed)
         {
-            string cacheKey = $"{path}|{maxFrames}|{maxWidth}|{seed}|{clipDuration:0.00}";
+            // Ключ кэша не зависит от длительности карточки: клип всегда
+            // декодируется одной и той же длины, а нужное число кадров
+            // отрезается при использовании. Так смена тайминга не заставляет
+            // заново декодировать все видео.
+            string cacheKey = $"{path}|{maxWidth}|{seed}";
 
             lock (VideoClipCacheLock)
             {
                 if (VideoClipCache.TryGetValue(cacheKey, out var cached))
                     return cached;
             }
+
+            int maxFrames = VideoMaxFrames;
+            double clipDuration = VideoMaxFrames / (double)VideoFrameFps;
 
             try
             {

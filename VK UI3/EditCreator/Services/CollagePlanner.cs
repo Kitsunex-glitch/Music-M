@@ -21,6 +21,18 @@ namespace VK_UI3.EditCreator.Services
 
         public double EndSeconds => StartSeconds + DurationSeconds;
 
+        /// <summary>
+        /// Дополнительное время жизни карточки в дожде: она не исчезает в конце
+        /// слота, а падает, пока полностью не уйдёт за нижний край кадра.
+        /// </summary>
+        public const double RainTailSeconds = 1.2;
+
+        /// <summary>Сколько карточка ещё видна после конца слота (секунды).</summary>
+        public double TailSeconds { get; init; }
+
+        /// <summary>Момент, когда карточка окончательно пропадает с экрана.</summary>
+        public double VisibleEndSeconds => EndSeconds + TailSeconds;
+
         /// <summary>Стиль появления карточки.</summary>
         public CollageEnterStyle EnterStyle { get; init; }
 
@@ -52,7 +64,7 @@ namespace VK_UI3.EditCreator.Services
             for (int i = 0; i < Cards.Count; i++)
             {
                 var c = Cards[i];
-                if (t >= c.StartSeconds && t < c.EndSeconds)
+                if (t >= c.StartSeconds && t < c.VisibleEndSeconds)
                     yield return c;
             }
         }
@@ -104,15 +116,23 @@ namespace VK_UI3.EditCreator.Services
                 double cardStart = i > 0 ? Math.Max(0, start - overlap) : start;
                 double cardDuration = Math.Max(0.3, end - cardStart);
 
+                var enterStyle = PickStyle(settings, cardIndex);
+
                 timeline.Cards.Add(new CollageCard
                 {
                     ItemIndex = order[cardIndex % order.Length],
                     StartSeconds = cardStart,
                     DurationSeconds = cardDuration,
-                    EnterStyle = PickStyle(settings, cardIndex),
+                    EnterStyle = enterStyle,
                     Style = PickVisualStyle(settings, cardIndex),
                     Slot = cardIndex,
-                    Energy = envelope?.AverageEnergy(start, end) ?? 0f
+                    Energy = envelope?.AverageEnergy(start, end) ?? 0f,
+
+                    // В дожде карточка не исчезает в конце слота — она падает,
+                    // пока полностью не уйдёт за кадр.
+                    TailSeconds = enterStyle == CollageEnterStyle.PhotoRain
+                        ? CollageCard.RainTailSeconds
+                        : 0.0
                 });
 
                 cardIndex++;
