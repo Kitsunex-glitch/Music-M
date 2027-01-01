@@ -30,14 +30,26 @@ namespace VK_UI3.EditCreator.Services
         public const int TargetSampleRate = 44100;
         public const int TargetChannels = 2;
 
-        public static Task<AudioSegment> DecodeAsync(
+        // FFmpeg.AutoGen не потокобезопасен при одновременном декодировании,
+        // поэтому сериализуем вызовы (превью и рендер не должны декодировать параллельно).
+        private static readonly SemaphoreSlim DecodeGate = new(1, 1);
+
+        public static async Task<AudioSegment> DecodeAsync(
             string url,
             double startSeconds,
             double endSeconds,
             IProgress<double> progress,
             CancellationToken token)
         {
-            return Task.Run(() => Decode(url, startSeconds, endSeconds, progress, token), token);
+            await DecodeGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return await Task.Run(() => Decode(url, startSeconds, endSeconds, progress, token), token).ConfigureAwait(false);
+            }
+            finally
+            {
+                DecodeGate.Release();
+            }
         }
 
         private static unsafe AudioSegment Decode(
@@ -52,6 +64,10 @@ namespace VK_UI3.EditCreator.Services
 
             if (endSeconds <= startSeconds)
                 throw new ArgumentException("Конец фрагмента должен быть больше начала.", nameof(endSeconds));
+
+            // Гарантируем, что нативные библиотеки FFmpeg загружены (иначе
+            // декодирование превью до первого рендера падало бы).
+            FFMediaToolkit.FFmpegLoader.LoadFFmpeg();
 
             AVFormatContext* formatContext = null;
             AVCodecContext* codecContext = null;

@@ -51,6 +51,19 @@ namespace VK_UI3.EditCreator.Services
             if (slider == null || prop == null)
                 return;
 
+            // Поле для ручного ввода значения (без ограничения min/max слайдера).
+            var numberBox = new NumberBox
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
+                SmallChange = 1,
+                LargeChange = 10,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+
+            if (slider.Parent is Panel parentPanel)
+                parentPanel.Children.Add(numberBox);
+
             void Refresh()
             {
                 _initializing = true;
@@ -58,6 +71,7 @@ namespace VK_UI3.EditCreator.Services
                 {
                     double value = Convert.ToDouble(prop.GetValue(_settings)) * scale;
                     slider.Value = value;
+                    numberBox.Value = value;
                     if (labelName != null && labelFormat != null)
                     {
                         var label = Find<TextBlock>(labelName);
@@ -82,6 +96,33 @@ namespace VK_UI3.EditCreator.Services
                 if (prop.PropertyType == typeof(int)) prop.SetValue(_settings, (int)value);
                 else if (prop.PropertyType == typeof(double)) prop.SetValue(_settings, value);
                 else if (prop.PropertyType == typeof(float)) prop.SetValue(_settings, (float)value);
+
+                _initializing = true;
+                try { numberBox.Value = e.NewValue; } finally { _initializing = false; }
+
+                if (labelName != null && labelFormat != null)
+                {
+                    var label = Find<TextBlock>(labelName);
+                    if (label != null)
+                        label.Text = string.Format(labelFormat, e.NewValue);
+                }
+
+                _onChanged?.Invoke();
+            };
+
+            numberBox.ValueChanged += (s, e) =>
+            {
+                if (_initializing) return;
+                if (double.IsNaN(e.NewValue)) return;
+
+                double value = e.NewValue / scale;
+                if (prop.PropertyType == typeof(int)) prop.SetValue(_settings, (int)Math.Round(value));
+                else if (prop.PropertyType == typeof(double)) prop.SetValue(_settings, value);
+                else if (prop.PropertyType == typeof(float)) prop.SetValue(_settings, (float)value);
+
+                // Слайдер ограничит значение своим диапазоном, но модель сохранит введённое.
+                _initializing = true;
+                try { slider.Value = e.NewValue; } finally { _initializing = false; }
 
                 if (labelName != null && labelFormat != null)
                 {

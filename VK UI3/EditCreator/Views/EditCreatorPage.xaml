@@ -1,10 +1,10 @@
-<Page
+﻿<Page
     x:Class="VK_UI3.EditCreator.Views.EditCreatorPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:antigravity="using:VK_UI3.Visualization.Antigravity"
-    xmlns:confetti="using:VK_UI3.Confetti"
+    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     xmlns:dev="using:VK_UI3.Controls.BetterLyric"
+    xmlns:primitives="using:Microsoft.UI.Xaml.Controls.Primitives"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
     <Grid Padding="24" RowSpacing="16">
@@ -38,10 +38,11 @@
         </StackPanel>
 
         <!--  Превью + настройки  -->
-        <Grid Grid.Row="1" ColumnSpacing="16">
+        <Grid Grid.Row="1" ColumnSpacing="0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="380" />
+                <ColumnDefinition x:Name="PreviewColumn" Width="*" MinWidth="200" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="SettingsColumn" Width="380" MinWidth="250" />
             </Grid.ColumnDefinitions>
 
             <!--  Превью  -->
@@ -59,60 +60,12 @@
                             x:Name="PreviewCanvas"
                             Width="360"
                             Height="640">
-                            <Image
-                                x:Name="PreviewCover"
-                                Stretch="UniformToFill">
-                                <Image.RenderTransform>
-                                    <CompositeTransform
-                                        x:Name="PreviewCoverTransform"
-                                        CenterX="0"
-                                        CenterY="0"
-                                        ScaleX="1"
-                                        ScaleY="1" />
-                                </Image.RenderTransform>
-                            </Image>
-
-                            <antigravity:Antigravity
-                                x:Name="PreviewAntigravity"
+                            <canvas:CanvasControl
+                                x:Name="PreviewCanvasControl"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Stretch"
-                                IsHitTestVisible="False"
-                                Visibility="Collapsed" />
-
-                            <dev:BetterLyric
-                                x:Name="PreviewLyrics"
-                                AutoWrap="True"
-                                CurrentIsPlaying="False"
-                                CurrentPosition="0:0:0"
-                                Is3DLyricsEnabled="False"
-                                IsAutoLayoutEnabled="True"
-                                IsDynamicLyricsFontSize="True"
-                                IsFanLyricsEnabled="False"
-                                IsLyricsBlurEffectEnabled="True"
-                                IsLyricsBrethingEffectEnabled="False"
-                                IsLyricsFadeOutEffectEnabled="True"
-                                IsLyricsFloatAnimationEnabled="True"
-                                IsLyricsGlowEffectEnabled="True"
-                                IsLyricsOutOfSightEffectEnabled="True"
-                                IsLyricsScaleEffectEnabled="True"
-                                IsLyricsVisible="True"
-                                IsPhoneticEnabled="False"
-                                IsScrollViewerEnabled="False"
-                                IsTranslationEnabled="True"
-                                LyricsAlignmentType="Center"
-                                LyricsFontWeight="SemiBold"
-                                LyricsLineContentOrientation="Vertical"
-                                LyricsLineOverallSpacingFactor="0.6"
-                                NonCurrentLineFillColor="White"
-                                OriginalLyricsFontSize="24"
-                                PlayedCurrentLineFillColor="White"
-                                PlayedOriginalLyricsOpacity="100"
-                                PlayingLineTopOffset="45"
-                                UnplayedCurrentLineFillColor="White"
-                                UnplayedOriginalLyricsOpacity="35"
-                                WordByWordEffectMode="Auto" />
-
-                            <confetti:ConfettiCannon x:Name="PreviewSnow" />
+                                CreateResources="PreviewCanvasControl_CreateResources"
+                                Draw="PreviewCanvasControl_Draw" />
                         </Grid>
                     </Viewbox>
 
@@ -149,12 +102,32 @@
                 </Grid>
             </Border>
 
+            <!--  Сплиттер между превью и настройками  -->
+            <primitives:Thumb
+                Grid.Column="1"
+                Width="16"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Background="Transparent"
+                DragDelta="Splitter_DragDelta">
+                <primitives:Thumb.Template>
+                    <ControlTemplate TargetType="primitives:Thumb">
+                        <Border Background="Transparent">
+                            <Border
+                                Width="2"
+                                HorizontalAlignment="Center"
+                                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                        </Border>
+                    </ControlTemplate>
+                </primitives:Thumb.Template>
+            </primitives:Thumb>
+
             <!--  Настройки  -->
-            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="8">
 
                     <!--  Пресеты  -->
-                    <Expander Header="Пресеты настроек" HorizontalAlignment="Stretch" IsExpanded="True">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Пресеты настроек" HorizontalAlignment="Stretch" IsExpanded="True">
                         <StackPanel Spacing="8">
                             <ComboBox
                                 x:Name="PresetCombo"
@@ -185,7 +158,7 @@
                     </Expander>
 
                     <!--  Тайминг  -->
-                    <Expander Header="Тайминг сторис" HorizontalAlignment="Stretch" IsExpanded="True">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Тайминг сторис" HorizontalAlignment="Stretch" IsExpanded="True">
                         <StackPanel Spacing="8">
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="StartLabel" Text="Начало: 0:00" />
@@ -215,15 +188,37 @@
                     </Expander>
 
                     <!--  Формат  -->
-                    <Expander Header="Формат и разрешение" HorizontalAlignment="Stretch" IsExpanded="True">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Формат и разрешение" HorizontalAlignment="Stretch" IsExpanded="True">
                         <ComboBox
                             x:Name="FormatCombo"
                             HorizontalAlignment="Stretch"
                             SelectionChanged="FormatCombo_SelectionChanged" />
                     </Expander>
 
+                    <!--  Порядок слоёв  -->
+                    <Expander HorizontalContentAlignment="Stretch" Header="Порядок слоёв" HorizontalAlignment="Stretch" IsExpanded="False">
+                        <StackPanel Spacing="8">
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Перетаскивайте элементы, чтобы менять порядок отрисовки (верхний — рисуется последним)."
+                                TextWrapping="Wrap" />
+                            <ListView
+                                x:Name="LayerOrderList"
+                                AllowDrop="True"
+                                CanReorderItems="True"
+                                SelectionMode="None"
+                                DragItemsCompleted="LayerOrderList_DragItemsCompleted">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Title}" />
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </StackPanel>
+                    </Expander>
+
                     <!--  Настройки обложки  -->
-                    <Expander Header="Настройки обложки" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Настройки обложки" HorizontalAlignment="Stretch" IsExpanded="False">
                         <StackPanel Spacing="8">
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="CoverPulseSmoothnessLabel" Text="Плавность дёргания: 0.5" />
@@ -244,14 +239,24 @@
                                     StepFrequency="0.01"
                                     Value="0.06" />
                             </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CoverBlurLabel" Text="Сила размытия обложки: 12" />
+                                <Slider
+                                    x:Name="CoverBlurSlider"
+                                    Maximum="60"
+                                    Minimum="0"
+                                    StepFrequency="1"
+                                    Value="12" />
+                            </StackPanel>
                         </StackPanel>
                     </Expander>
 
                     <!--  Настройки текста (BetterLyric)  -->
-                    <Expander Header="Настройки текста" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Настройки текста" HorizontalAlignment="Stretch" IsExpanded="False">
                         <StackPanel Spacing="8">
 
-                            <Expander Header="Шрифт и раскладка" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Шрифт и раскладка" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="FontSizeLabel" Text="Размер шрифта: 24" />
@@ -260,6 +265,16 @@
                                             Maximum="72"
                                             Minimum="12"
                                             Value="24" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="LyricsScaleLabel" Text="Масштаб текста: 1.00" />
+                                        <Slider
+                                            x:Name="LyricsScaleSlider"
+                                            Maximum="2.5"
+                                            Minimum="0.3"
+                                            StepFrequency="0.05"
+                                            Value="1" />
                                     </StackPanel>
 
                                     <StackPanel Spacing="4">
@@ -348,7 +363,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="Цвета и прозрачность" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Цвета и прозрачность" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="PlayedOpacityLabel" Text="Проигранная часть: 100%" />
@@ -406,7 +421,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="Эффекты" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Эффекты" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <ComboBox
                                         x:Name="WordByWordCombo"
@@ -596,7 +611,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="3D / веер" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="3D / веер" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <ToggleSwitch
                                         x:Name="Toggle3D"
@@ -667,7 +682,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="Искажения" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Искажения" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <ComboBox
                                         x:Name="DistortionCombo"
@@ -719,7 +734,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="Скролл" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Скролл" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <ComboBox
                                         x:Name="ScrollEasingTypeCombo"
@@ -778,7 +793,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="Дыхание" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Дыхание" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="BreathingIntensityLabel" Text="Интенсивность дыхания: 80" />
@@ -791,7 +806,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <Expander Header="Перевод и фонетика" HorizontalAlignment="Stretch" IsExpanded="False">
+                            <Expander HorizontalContentAlignment="Stretch" Header="Перевод и фонетика" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <ToggleSwitch
                                         x:Name="TranslationToggle"
@@ -808,7 +823,7 @@
                     </Expander>
 
                     <!--  Снежинки  -->
-                    <Expander Header="Снежинки" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Снежинки" HorizontalAlignment="Stretch" IsExpanded="False">
                         <StackPanel Spacing="8">
                             <ToggleSwitch
                                 x:Name="SnowEnabledToggle"
@@ -823,6 +838,16 @@
                                     Minimum="1"
                                     StepFrequency="10"
                                     Value="100" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="SnowScaleLabel" Text="Масштаб снежинок: 1.00" />
+                                <Slider
+                                    x:Name="SnowScaleSlider"
+                                    Maximum="3"
+                                    Minimum="0.2"
+                                    StepFrequency="0.05"
+                                    Value="1" />
                             </StackPanel>
 
                             <StackPanel Spacing="4">
@@ -859,17 +884,19 @@
                             <ComboBox
                                 x:Name="SnowPresetCombo"
                                 HorizontalAlignment="Stretch"
-                                Header="Пресет палитры" />
+                                Header="Пресет палитры"
+                                SelectionChanged="SnowPresetCombo_SelectionChanged" />
 
                             <ComboBox
                                 x:Name="SnowShapeCombo"
                                 HorizontalAlignment="Stretch"
-                                Header="Форма снежинок" />
+                                Header="Форма снежинок"
+                                SelectionChanged="SnowShapeCombo_SelectionChanged" />
                         </StackPanel>
                     </Expander>
 
                     <!--  Antigravity  -->
-                    <Expander Header="Antigravity" HorizontalAlignment="Stretch" IsExpanded="False">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Antigravity" HorizontalAlignment="Stretch" IsExpanded="False">
                         <StackPanel Spacing="8">
                             <ToggleSwitch
                                 x:Name="AntigravityEnabledToggle"
@@ -958,6 +985,16 @@
                                     StepFrequency="0.05"
                                     Value="0.9" />
                             </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityScaleLabel" Text="Масштаб частиц: 1.00" />
+                                <Slider
+                                    x:Name="AntigravityScaleSlider"
+                                    Maximum="3"
+                                    Minimum="0.2"
+                                    StepFrequency="0.05"
+                                    Value="1" />
+                            </StackPanel>
                             <StackPanel Spacing="4">
                                 <TextBlock x:Name="AntigravityColorSpeedLabel" Text="Скорость цвета: 0.05" />
                                 <Slider
@@ -1037,6 +1074,25 @@
                                 x:Name="AntigravityAudioToggle"
                                 Header="Реакция на музыку"
                                 IsOn="True" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityAudioSmoothnessLabel" Text="Плавность реакции: 0.60" />
+                                <Slider
+                                    x:Name="AntigravityAudioSmoothnessSlider"
+                                    Maximum="0.99"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="0.6" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AntigravityAudioAmountLabel" Text="Сила реакции: 1.00" />
+                                <Slider
+                                    x:Name="AntigravityAudioAmountSlider"
+                                    Maximum="3"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="1" />
+                            </StackPanel>
                             <ToggleSwitch
                                 x:Name="AntigravityLineToggle"
                                 Header="Линия-осциллограмма"
@@ -1052,8 +1108,47 @@
                         </StackPanel>
                     </Expander>
 
+                    <!--  Брендинг  -->
+                    <Expander HorizontalContentAlignment="Stretch" Header="Брендинг (иконка и название)" HorizontalAlignment="Stretch" IsExpanded="False">
+                        <StackPanel Spacing="8">
+                            <ToggleSwitch
+                                x:Name="BrandingEnabledToggle"
+                                Header="Показывать брендинг"
+                                IsOn="False" />
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="BrandingOpacityLabel" Text="Прозрачность подложки: 60%" />
+                                <Slider
+                                    x:Name="BrandingOpacitySlider"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    Value="60" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="BrandingScaleLabel" Text="Масштаб: 1.00" />
+                                <Slider
+                                    x:Name="BrandingScaleSlider"
+                                    Maximum="3"
+                                    Minimum="0.3"
+                                    StepFrequency="0.05"
+                                    Value="1" />
+                            </StackPanel>
+
+                            <ComboBox
+                                x:Name="BrandingPositionCombo"
+                                HorizontalAlignment="Stretch"
+                                Header="Положение" />
+
+                            <TextBox
+                                x:Name="BrandingNameBox"
+                                Header="Название приложения"
+                                Text="Music M" />
+                        </StackPanel>
+                    </Expander>
+
                     <!--  Видео  -->
-                    <Expander Header="Видео для эдита" HorizontalAlignment="Stretch" IsExpanded="True">
+                    <Expander HorizontalContentAlignment="Stretch" Header="Видео для эдита" HorizontalAlignment="Stretch" IsExpanded="True">
                         <StackPanel Spacing="8">
                             <Button
                                 x:Name="AddVideosButton"

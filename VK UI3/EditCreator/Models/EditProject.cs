@@ -49,6 +49,9 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Настройки фона Antigravity (как в настройках приложения).</summary>
         public AntigravitySettings AntigravitySettings { get; set; } = new();
 
+        /// <summary>Настройки брендинга (иконка + название приложения на видео).</summary>
+        public BrandingSettings BrandingSettings { get; set; } = new();
+
         /// <summary>
         /// Плавность «дёргания» обложки по амплитуде (0..1).
         /// Чем больше — тем сильнее сглаживается энергия.
@@ -59,6 +62,17 @@ namespace VK_UI3.EditCreator.Models
         /// Максимальное увеличение обложки от амплитуды (например, 0.06 = +6%).
         /// </summary>
         public double CoverPulseAmount { get; set; } = 0.06;
+
+        /// <summary>Сила размытия фона обложки (0 — без размытия).</summary>
+        public double CoverBlurAmount { get; set; } = 12.0;
+
+        /// <summary>
+        /// Порядок отрисовки слоёв (снизу вверх): "Cover", "Antigravity", "Lyrics", "Snow", "Branding".
+        /// </summary>
+        public System.Collections.Generic.List<string> LayerOrder { get; set; } = new()
+        {
+            "Cover", "Antigravity", "Lyrics", "Snow", "Branding"
+        };
 
         /// <summary>Добавленные пользователем видео.</summary>
         public ObservableCollection<EditClip> Clips { get; } = new();

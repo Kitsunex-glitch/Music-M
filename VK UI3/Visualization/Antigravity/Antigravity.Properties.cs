@@ -238,5 +238,25 @@ namespace VK_UI3.Visualization.Antigravity
 
         public static readonly DependencyProperty LineModeProperty =
             DependencyProperty.Register(nameof(LineMode), typeof(bool), typeof(Antigravity), new PropertyMetadata(false, OnSettingsChanged));
+
+        /// <summary>Плавность реакции на музыку (0..1, больше — плавнее).</summary>
+        public double AudioSmoothness
+        {
+            get { return (double)GetValue(AudioSmoothnessProperty); }
+            set { SetValue(AudioSmoothnessProperty, value); }
+        }
+
+        public static readonly DependencyProperty AudioSmoothnessProperty =
+            DependencyProperty.Register(nameof(AudioSmoothness), typeof(double), typeof(Antigravity), new PropertyMetadata(0.6, OnSettingsChanged));
+
+        /// <summary>Множитель силы реакции на музыку.</summary>
+        public double AudioAmount
+        {
+            get { return (double)GetValue(AudioAmountProperty); }
+            set { SetValue(AudioAmountProperty, value); }
+        }
+
+        public static readonly DependencyProperty AudioAmountProperty =
+            DependencyProperty.Register(nameof(AudioAmount), typeof(double), typeof(Antigravity), new PropertyMetadata(1.0, OnSettingsChanged));
     }
 }

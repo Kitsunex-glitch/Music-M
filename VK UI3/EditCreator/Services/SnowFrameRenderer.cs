@@ -109,7 +109,7 @@ namespace VK_UI3.EditCreator.Services
                 Gravity = 0.35,
                 Drift = drift,
                 Ticks = Math.Max(20, _settings.Lifetime),
-                Scalar = 0.6 * sizeJitter,
+                Scalar = 0.6 * sizeJitter * Math.Clamp(_settings.SnowScale, 0.1, 4.0),
                 Shapes = new List<string> { shape },
                 OvalScalar = ovalScalar,
                 Origin = new Point(_random.NextDouble(), -0.05),

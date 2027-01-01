@@ -76,6 +76,8 @@ namespace VK_UI3.Visualization.Antigravity
     {
         public bool Enabled { get; init; }
         public bool AudioReactive { get; init; }
+        public double AudioSmoothness { get; init; } = 0.6;
+        public double AudioAmount { get; init; } = 1.0;
         public bool LineMode { get; init; }
         public bool Interactive { get; init; }
         public bool ClickBurst { get; init; }

@@ -43,6 +43,7 @@ namespace VK_UI3.EditCreator.Services
         private float _colorPhase;
         private float _audioPeakSmooth;
         private float _lineMix;
+        private float[] _bands;
         private bool _built;
 
         public AntigravityFrameRenderer(AntigravitySettings settings)
@@ -52,6 +53,12 @@ namespace VK_UI3.EditCreator.Services
         }
 
         public bool Enabled => _settings.Enabled;
+
+        /// <summary>Задаёт спектр (полосы) для линии-осциллограммы на текущий кадр.</summary>
+        public void SetBands(float[] bands)
+        {
+            _bands = bands;
+        }
 
         public void Draw(CanvasDrawingSession ds, float width, float height, float dt, float energy)
         {
@@ -219,16 +226,17 @@ namespace VK_UI3.EditCreator.Services
 
             _orbit += (float)s.RotationSpeed * dt;
 
+            float audioAlpha = 1f - Math.Clamp((float)s.AudioSmoothness, 0f, 0.99f);
             if (s.AudioReactive)
-                _audioPeakSmooth += (energy - _audioPeakSmooth) * MathF.Min(1f, dt * 12f);
+                _audioPeakSmooth += (energy - _audioPeakSmooth) * audioAlpha;
             else
-                _audioPeakSmooth *= 1f - MathF.Min(1f, dt * 12f);
+                _audioPeakSmooth *= 1f - audioAlpha;
 
             bool lineMode = s.LineMode && s.AudioReactive;
             _lineMix += ((lineMode ? 1f : 0f) - _lineMix) * MathF.Min(1f, dt * 2.5f);
 
             var mouse = _mouse;
-            float audioBoost = s.AudioReactive ? 1f + _audioPeakSmooth * 0.9f : 1f;
+            float audioBoost = s.AudioReactive ? 1f + _audioPeakSmooth * 0.9f * (float)s.AudioAmount : 1f;
             float effMagnet = (float)s.MagnetRadius * _ringMix * audioBoost;
             float stiffness = 1800f * MathF.Min((float)s.LerpSpeed, 0.5f);
             float fieldDeviation = 50f / ((float)s.FieldStrength + 0.1f);
@@ -258,7 +266,18 @@ namespace VK_UI3.EditCreator.Services
                     float uu = 0.2f + u * 0.6f;
                     float lineY = h * 0.72f;
                     float lineX = uu * w;
-                    float amp = MathF.Pow(Math.Clamp(energy, 0f, 1f), 0.6f) * h * 0.45f;
+
+                    float level = energy;
+                    if (_bands != null && _bands.Length > 0)
+                    {
+                        float bandIdx = u * (_bands.Length - 1);
+                        int b0 = Math.Clamp((int)bandIdx, 0, _bands.Length - 1);
+                        int b1 = Math.Min(b0 + 1, _bands.Length - 1);
+                        float bf = bandIdx - b0;
+                        level = _bands[b0] + (_bands[b1] - _bands[b0]) * bf;
+                    }
+
+                    float amp = MathF.Pow(Math.Clamp(level * (float)s.AudioAmount, 0f, 1f), 0.6f) * h * 0.45f;
                     var lineTarget = new Vector2(lineX, lineY - amp);
                     tgt = Vector2.Lerp(tgt, lineTarget, _lineMix);
                 }
@@ -314,7 +333,7 @@ namespace VK_UI3.EditCreator.Services
 
                 float pulse = 1f + (float)s.Variance * 0.35f * MathF.Sin(time * (float)s.PulseSpeed + p.Phase);
                 float depthScale = MathF.Max(0.2f, 1f + (float)s.DepthFactor * 0.45f * p.Depth);
-                float radius = 2.1f * (float)s.ParticleSize * p.Size * pulse * depthScale;
+                float radius = 2.1f * (float)s.ParticleSize * (float)s.AntigravityScale * p.Size * pulse * depthScale;
                 float alpha = ((float)s.Ambient + (1f - (float)s.Ambient) * p.Glow)
                     * Math.Clamp(1f + (float)s.DepthFactor * 0.4f * p.Depth, 0.25f, 1f)
                     * (float)s.Opacity;

@@ -89,6 +89,10 @@ namespace VK_UI3.Visualization.Antigravity
         private readonly float[] _audioBands = new float[RealtimeAudioMeter.BandCount];
         private float _audioPeak;
         private float _audioPeakSmooth;
+        // Внешний источник аудио (например, превью эдита): если задан,
+        // контрол не читает глобальный RealtimeAudioMeter.
+        private bool _useExternalAudio;
+        private float _externalPeak;
         // Насколько активен режим линии-осциллограммы (плавный переход 0..1).
         private float _lineMix;
 
@@ -308,6 +312,8 @@ namespace VK_UI3.Visualization.Antigravity
                 ClickBurst = ClickBurst,
                 Intro = Intro,
                 AudioReactive = AudioReactive,
+                AudioSmoothness = (float)Math.Clamp(AudioSmoothness, 0.0, 0.99),
+                AudioAmount = (float)Math.Clamp(AudioAmount, 0.0, 5.0),
                 LineMode = LineMode,
                 LutLinear = _lutLinear,
                 LutCyclic = _lutCyclic,
@@ -356,6 +362,8 @@ namespace VK_UI3.Visualization.Antigravity
             if (!snapshot.Enabled) return;
 
             AudioReactive = snapshot.AudioReactive;
+            AudioSmoothness = snapshot.AudioSmoothness;
+            AudioAmount = snapshot.AudioAmount;
             IsInteractive = snapshot.Interactive;
             ClickBurst = snapshot.ClickBurst;
             AutoAnimate = snapshot.AutoAnimate;
@@ -377,6 +385,31 @@ namespace VK_UI3.Visualization.Antigravity
             Ambient = snapshot.Ambient;
             ParticleVariance = snapshot.Variance;
             LerpSpeed = snapshot.LerpSpeed;
+        }
+
+        /// <summary>
+        /// Задаёт внешний источник аудио (спектр и пик) вместо глобального
+        /// <see cref="RealtimeAudioMeter"/>. Нужно для превью эдита, где звук
+        /// играет отдельный плеер.
+        /// </summary>
+        public void SetExternalAudio(float[] bands, float peak)
+        {
+            _useExternalAudio = true;
+            _externalPeak = Math.Clamp(peak, 0f, 1f);
+
+            if (bands != null)
+            {
+                int n = Math.Min(bands.Length, _audioBands.Length);
+                for (int i = 0; i < n; i++)
+                    _audioBands[i] = Math.Clamp(bands[i], 0f, 1f);
+            }
+        }
+
+        /// <summary>Возвращает чтение аудио из глобального <see cref="RealtimeAudioMeter"/>.</summary>
+        public void ClearExternalAudio()
+        {
+            _useExternalAudio = false;
+            _externalPeak = 0f;
         }
 
         private void AttachCanvas()
@@ -733,20 +766,28 @@ namespace VK_UI3.Visualization.Antigravity
             _burstPending = false;
 
             // ---- Аудио: читаем спектр реже кадров (нагрузка на UI-поток) ----
+            float audioAlpha = 1f - Math.Clamp(s.AudioSmoothness, 0f, 0.99f);
             if (s.AudioReactive)
             {
                 if (++_audioFrameCounter >= AudioReadEveryNFrames)
                 {
                     _audioFrameCounter = 0;
-                    RealtimeAudioMeter.CopyBands(_audioBands);
-                    _audioPeak = RealtimeAudioMeter.CurrentPeak;
+                    if (_useExternalAudio)
+                    {
+                        _audioPeak = _externalPeak;
+                    }
+                    else
+                    {
+                        RealtimeAudioMeter.CopyBands(_audioBands);
+                        _audioPeak = RealtimeAudioMeter.CurrentPeak;
+                    }
                 }
-                _audioPeakSmooth += (_audioPeak - _audioPeakSmooth) * MathF.Min(1f, dt * 12f);
+                _audioPeakSmooth += (_audioPeak - _audioPeakSmooth) * audioAlpha;
             }
             else
             {
                 _audioPeak = 0f;
-                _audioPeakSmooth *= 1f - MathF.Min(1f, dt * 12f);
+                _audioPeakSmooth *= 1f - audioAlpha;
             }
 
             // Режим линии: оверлей скрыт или курсора нет -> часть частиц
@@ -755,7 +796,7 @@ namespace VK_UI3.Visualization.Antigravity
             _lineMix += ((lineMode ? 1f : 0f) - _lineMix) * MathF.Min(1f, dt * 2.5f);
 
             var mouse = _mouse;
-            var audioBoost = s.AudioReactive ? 1f + _audioPeakSmooth * 0.9f : 1f;
+            var audioBoost = s.AudioReactive ? 1f + _audioPeakSmooth * 0.9f * s.AudioAmount : 1f;
             var effMagnet = s.Magnet * _ringMix * (1f + 0.15f * _press) * audioBoost;
             var ringScale = 1f - 0.45f * _press;
             var stiffness = 1800f * MathF.Min(s.Lerp, 0.5f);
@@ -800,7 +841,7 @@ namespace VK_UI3.Visualization.Antigravity
                     float lineY = h * 0.72f;
                     float lineX = uu * w;
                     // Амплитуда больше: до 45% высоты.
-                    float amp = (float)Math.Pow(Math.Clamp(level, 0f, 1f), 0.6) * h * 0.45f;
+                    float amp = (float)Math.Pow(Math.Clamp(level * s.AudioAmount, 0f, 1f), 0.6) * h * 0.45f;
 
                     var lineTarget = new Vector2(lineX, lineY - amp);
                     tgt = Vector2.Lerp(tgt, lineTarget, _lineMix);

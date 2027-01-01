@@ -12,6 +12,8 @@ namespace VK_UI3.EditCreator.Models
     public sealed class LyricsSettings
     {
         // ---- Шрифт и раскладка ----
+        /// <summary>Общий масштаб текста (множитель размера шрифта).</summary>
+        public double LyricsScale { get; set; } = 1.0;
         public bool IsDynamicLyricsFontSize { get; set; } = true;
         public int OriginalLyricsFontSize { get; set; } = 24;
         public int TranslatedLyricsFontSize { get; set; } = 12;

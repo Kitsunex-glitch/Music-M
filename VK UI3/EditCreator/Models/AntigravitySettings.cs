@@ -12,6 +12,9 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Включить Antigravity в эдите.</summary>
         public bool Enabled { get; set; } = false;
 
+        /// <summary>Общий масштаб частиц Antigravity (множитель размера).</summary>
+        public double AntigravityScale { get; set; } = 1.0;
+
         /// <summary>Количество частиц.</summary>
         public int ParticleCount { get; set; } = 1200;
 
@@ -71,6 +74,12 @@ namespace VK_UI3.EditCreator.Models
 
         /// <summary>Реакция на музыку.</summary>
         public bool AudioReactive { get; set; } = true;
+
+        /// <summary>Плавность реакции на музыку (0..1, больше — плавнее).</summary>
+        public double AudioSmoothness { get; set; } = 0.6;
+
+        /// <summary>Множитель силы реакции на музыку.</summary>
+        public double AudioAmount { get; set; } = 1.0;
 
         /// <summary>Режим линии-осциллограммы.</summary>
         public bool LineMode { get; set; } = true;

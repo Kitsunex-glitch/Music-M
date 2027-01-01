@@ -79,6 +79,15 @@ public partial class BetterLyric
             translatedFontSize = translatedLyricsFontSize;
         }
 
+        // Общий масштаб текста (множитель размера шрифта).
+        double fontScale = Math.Clamp(lyricsFontSizeScale, 0.1, 4.0);
+        if (Math.Abs(fontScale - 1.0) > 0.001)
+        {
+            originalFontSize = Math.Max(1, (int)Math.Round(originalFontSize * fontScale));
+            translatedFontSize = Math.Max(1, (int)Math.Round(translatedFontSize * fontScale));
+            phoneticFontSize = Math.Max(1, (int)Math.Round(phoneticFontSize * fontScale));
+        }
+
         var fontWeight = lyricsFontWeight;
 
         if (isLogLayout)

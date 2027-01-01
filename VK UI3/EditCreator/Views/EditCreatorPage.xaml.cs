@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -43,12 +44,21 @@ namespace VK_UI3.EditCreator.Views
         private Microsoft.UI.Xaml.DispatcherTimer _snowTimer;
         private double _snowBudget;
         private readonly Random _snowRandom = new();
+        private double _snowWindCurrent;
+        private double _snowWindTarget;
+        private double _snowWindAngleCurrent;
+        private double _snowWindAngleTarget;
+        private int _snowWindTicksLeft;
+        private int _snowGustTicksLeft;
+        private double _snowGustStrength;
 
         private Microsoft.UI.Xaml.DispatcherTimer _previewAnimTimer;
         private double _previewAnimTime;
         private float _previewPulseEnergy;
+        private readonly float[] _previewAudioBands = new float[VK_UI3.Visualization.RealtimeAudioMeter.BandCount];
 
         private AudioEnvelope _previewEnvelope;
+        private AudioSegment _previewSegment;
         private CancellationTokenSource _previewEnvelopeCts;
         private bool _previewEnvelopeLoading;
 
@@ -57,6 +67,20 @@ namespace VK_UI3.EditCreator.Views
         private SettingsBinder _lyricsBinder;
         private SettingsBinder _snowBinder;
         private SettingsBinder _antigravityBinder;
+        private SettingsBinder _brandingBinder;
+
+        private readonly List<LayerItem> _layerItems = new();
+        private bool _layerListUpdating;
+        private DevWinUI.BlurEffectManager _previewBlurManager;
+
+        private CanvasBitmap _previewCoverBitmap;
+        private LyricsFrameRenderer _previewLyricsRenderer;
+        private SnowFrameRenderer _previewSnowRenderer;
+        private AntigravityFrameRenderer _previewAntigravityRenderer;
+        private BrandingFrameRenderer _previewBrandingRenderer;
+        private EditPlan _previewPlan;
+        private EditRenderer.CoverPulseState _previewPulseState;
+        private bool _previewRenderersDirty = true;
 
         public EditCreatorPage()
         {
@@ -94,10 +118,6 @@ namespace VK_UI3.EditCreator.Views
 
             Loaded += EditCreatorPage_Loaded;
             Unloaded += EditCreatorPage_Unloaded;
-
-            // Контрол Antigravity при загрузке применяет глобальные настройки приложения,
-            // поэтому переприменяем настройки превью после его Loaded.
-            PreviewAntigravity.Loaded += (s, e) => ApplyAntigravitySettingsToPreview();
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -157,6 +177,7 @@ namespace VK_UI3.EditCreator.Views
             BindSettings();
             LoadPresets();
             ApplyAntigravitySettingsToPreview();
+            ApplyBrandingToPreview();
             StartPreviewAnimation();
             EnsurePreviewEnvelopeAsync();
 
@@ -183,7 +204,6 @@ namespace VK_UI3.EditCreator.Views
             try { _lyricsPage?.Disable(); } catch { /* ignore */ }
 
             StopPreview();
-            StopPreviewSnow();
         }
 
         private async Task LoadCoverAsync()
@@ -197,11 +217,11 @@ namespace VK_UI3.EditCreator.Views
                 var uri = new Uri(coverUrl);
                 var bitmap = new BitmapImage(uri);
                 CoverImage.Source = bitmap;
-                PreviewCover.Source = bitmap;
 
                 // Скачиваем байты для рендера.
                 _project.CoverBytes = await _http.GetByteArrayAsync(uri);
                 ApplyCoverColorToPreview();
+                await ReloadPreviewCoverAsync();
             }
             catch
             {
@@ -242,10 +262,8 @@ namespace VK_UI3.EditCreator.Views
                 if (data != null && data.LyricsLines != null && data.LyricsLines.Count > 0)
                 {
                     _project.Lyrics = data;
-                    PreviewLyrics.CurrentLyricsData = data;
-                    PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_project.StartSeconds);
                     PreviewPlaceholder.Visibility = Visibility.Collapsed;
-                    ApplySettingsToPreview();
+                    InvalidatePreviewRenderers();
                 }
                 else
                 {
@@ -307,127 +325,16 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null)
                 return;
 
-            try
-            {
-                PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_project.StartSeconds);
-            }
-            catch
-            {
-                // превью может быть ещё не готово
-            }
+            InvalidatePreviewRenderers();
         }
 
         /// <summary>
-        /// Применяет все настройки текста к превью-контролу BetterLyric.
+        /// Настройки текста применяются в конструкторе LyricsFrameRenderer,
+        /// поэтому пересоздаём рендереры превью.
         /// </summary>
         private void ApplySettingsToPreview()
         {
-            if (_project == null)
-                return;
-
-            var s = _project.LyricsSettings;
-            try
-            {
-                PreviewLyrics.IsDynamicLyricsFontSize = s.IsDynamicLyricsFontSize;
-                PreviewLyrics.OriginalLyricsFontSize = s.OriginalLyricsFontSize;
-                PreviewLyrics.TranslatedLyricsFontSize = s.TranslatedLyricsFontSize;
-                PreviewLyrics.PhoneticLyricsFontSize = s.PhoneticLyricsFontSize;
-                PreviewLyrics.LyricsWesternFontFamily = s.LyricsWesternFontFamily;
-                PreviewLyrics.LyricsCJKFontFamily = s.LyricsCJKFontFamily;
-                PreviewLyrics.LyricsFontWeight = s.LyricsFontWeight;
-                PreviewLyrics.LyricsAlignmentType = s.LyricsAlignmentType;
-                PreviewLyrics.LyricsLineContentOrientation = s.LyricsLineContentOrientation;
-                PreviewLyrics.AutoWrap = s.AutoWrap;
-                PreviewLyrics.LyricsLineOverallSpacingFactor = s.LyricsLineOverallSpacingFactor;
-                PreviewLyrics.LyricsLineInnerSpacingFactor = s.LyricsLineInnerSpacingFactor;
-                PreviewLyrics.IsRightToLeftLyric = s.IsRightToLeftLyric;
-                PreviewLyrics.PlayingLineTopOffset = s.PlayingLineTopOffset;
-
-                PreviewLyrics.PlayedOriginalLyricsOpacity = s.PlayedOriginalLyricsOpacity;
-                PreviewLyrics.UnplayedOriginalLyricsOpacity = s.UnplayedOriginalLyricsOpacity;
-                PreviewLyrics.TranslatedLyricsOpacity = s.TranslatedLyricsOpacity;
-                PreviewLyrics.PhoneticLyricsOpacity = s.PhoneticLyricsOpacity;
-                PreviewLyrics.NonCurrentLineFillColor = s.NonCurrentLineFillColor;
-                PreviewLyrics.PlayedCurrentLineFillColor = s.PlayedCurrentLineFillColor;
-                PreviewLyrics.UnplayedCurrentLineFillColor = s.UnplayedCurrentLineFillColor;
-                PreviewLyrics.PlayedTextStrokeColor = s.PlayedTextStrokeColor;
-                PreviewLyrics.UnplayedTextStrokeColor = s.UnplayedTextStrokeColor;
-                PreviewLyrics.LyricsTextColor = s.LyricsTextColor;
-                PreviewLyrics.LyricsStrokeColor = s.LyricsStrokeColor;
-                PreviewLyrics.LyricsGlowColor = s.LyricsGlowColor;
-                PreviewLyrics.LyricsFontStrokeWidth = s.LyricsFontStrokeWidth;
-
-                PreviewLyrics.WordByWordEffectMode = s.WordByWordEffectMode;
-                PreviewLyrics.IsLyricsBlurEffectEnabled = s.IsLyricsBlurEffectEnabled;
-                PreviewLyrics.IsLyricsFadeOutEffectEnabled = s.IsLyricsFadeOutEffectEnabled;
-                PreviewLyrics.IsLyricsOutOfSightEffectEnabled = s.IsLyricsOutOfSightEffectEnabled;
-                PreviewLyrics.IsLyricsGlowEffectEnabled = s.IsLyricsGlowEffectEnabled;
-                PreviewLyrics.LyricsGlowEffectScope = s.LyricsGlowEffectScope;
-                PreviewLyrics.LyricsGlowEffectLongSyllableDuration = s.LyricsGlowEffectLongSyllableDuration;
-                PreviewLyrics.IsLyricsGlowEffectAmountAutoAdjust = s.IsLyricsGlowEffectAmountAutoAdjust;
-                PreviewLyrics.LyricsGlowEffectAmount = s.LyricsGlowEffectAmount;
-                PreviewLyrics.IsLyricsShadowEffectEnabled = s.IsLyricsShadowEffectEnabled;
-                PreviewLyrics.IsLyricsScaleEffectEnabled = s.IsLyricsScaleEffectEnabled;
-                PreviewLyrics.LyricsScaleEffectLongSyllableDuration = s.LyricsScaleEffectLongSyllableDuration;
-                PreviewLyrics.IsLyricsScaleEffectAmountAutoAdjust = s.IsLyricsScaleEffectAmountAutoAdjust;
-                PreviewLyrics.LyricsScaleEffectAmount = s.LyricsScaleEffectAmount;
-                PreviewLyrics.IsLyricsFloatAnimationEnabled = s.IsLyricsFloatAnimationEnabled;
-                PreviewLyrics.IsLyricsFloatAnimationAmountAutoAdjust = s.IsLyricsFloatAnimationAmountAutoAdjust;
-                PreviewLyrics.LyricsFloatAnimationAmount = s.LyricsFloatAnimationAmount;
-                PreviewLyrics.LyricsFloatAnimationDuration = s.LyricsFloatAnimationDuration;
-
-                PreviewLyrics.LyricsScrollEasingType = s.LyricsScrollEasingType;
-                PreviewLyrics.LyricsScrollEasingMode = s.LyricsScrollEasingMode;
-                PreviewLyrics.LyricsScrollDuration = s.LyricsScrollDuration;
-                PreviewLyrics.LyricsScrollTopDuration = s.LyricsScrollTopDuration;
-                PreviewLyrics.LyricsScrollBottomDuration = s.LyricsScrollBottomDuration;
-                PreviewLyrics.LyricsScrollTopDelay = s.LyricsScrollTopDelay;
-                PreviewLyrics.LyricsScrollBottomDelay = s.LyricsScrollBottomDelay;
-
-                PreviewLyrics.IsFanLyricsEnabled = s.IsFanLyricsEnabled;
-                PreviewLyrics.FanLyricsAngle = s.FanLyricsAngle;
-                PreviewLyrics.Is3DLyricsEnabled = s.Is3DLyricsEnabled;
-                PreviewLyrics.Lyrics3DXAngle = s.Lyrics3DXAngle;
-                PreviewLyrics.Lyrics3DYAngle = s.Lyrics3DYAngle;
-                PreviewLyrics.Lyrics3DZAngle = s.Lyrics3DZAngle;
-                PreviewLyrics.Lyrics3DAutoFitLayout = s.Lyrics3DAutoFitLayout;
-                PreviewLyrics.Lyrics3DDepth = s.Lyrics3DDepth;
-                PreviewLyrics.Is3DSupersamplingEnabled = s.Is3DSupersamplingEnabled;
-                PreviewLyrics.Lyrics3DSupersamplingScale = s.Lyrics3DSupersamplingScale;
-
-                PreviewLyrics.IsLyricsBrethingEffectEnabled = s.IsLyricsBrethingEffectEnabled;
-                PreviewLyrics.LyricsBreathingIntensity = s.LyricsBreathingIntensity;
-
-                PreviewLyrics.LyricsDistortionMode = s.LyricsDistortionMode;
-                PreviewLyrics.LyricsWaveAmplitude = s.LyricsWaveAmplitude;
-                PreviewLyrics.LyricsWaveLength = s.LyricsWaveLength;
-                PreviewLyrics.LyricsWaveSpeed = s.LyricsWaveSpeed;
-                PreviewLyrics.LyricsCurveAmount = s.LyricsCurveAmount;
-                PreviewLyrics.LyricsCurveRadius = s.LyricsCurveRadius;
-
-                PreviewLyrics.IsLyricsMirrorEnabled = s.IsLyricsMirrorEnabled;
-                PreviewLyrics.IsLyricsTrailEffectEnabled = s.IsLyricsTrailEffectEnabled;
-                PreviewLyrics.LyricsTrailLength = s.LyricsTrailLength;
-                PreviewLyrics.LyricsTrailOffset = s.LyricsTrailOffset;
-                PreviewLyrics.LyricsTrailOpacity = s.LyricsTrailOpacity;
-                PreviewLyrics.IsLyricsKaraokeWaveEnabled = s.IsLyricsKaraokeWaveEnabled;
-                PreviewLyrics.LyricsKaraokeWaveWidth = s.LyricsKaraokeWaveWidth;
-                PreviewLyrics.LyricsKaraokeWaveBoost = s.LyricsKaraokeWaveBoost;
-                PreviewLyrics.LyricsShadowBlur = s.LyricsShadowBlur;
-                PreviewLyrics.LyricsShadowOffsetX = s.LyricsShadowOffsetX;
-                PreviewLyrics.LyricsShadowOffsetY = s.LyricsShadowOffsetY;
-                PreviewLyrics.LyricsShadowColor = s.LyricsShadowColor;
-                PreviewLyrics.IsMotionBlurEnabled = s.IsMotionBlurEnabled;
-                PreviewLyrics.MotionBlurAmount = s.MotionBlurAmount;
-                PreviewLyrics.IsMouseHitCacheEnabled = s.IsMouseHitCacheEnabled;
-
-                PreviewLyrics.IsTranslationEnabled = s.IsTranslationEnabled;
-                PreviewLyrics.IsPhoneticEnabled = s.IsPhoneticEnabled;
-            }
-            catch
-            {
-                // превью может быть ещё не готово
-            }
+            InvalidatePreviewRenderers();
         }
 
         /// <summary>
@@ -450,52 +357,23 @@ namespace VK_UI3.EditCreator.Views
         }
 
         /// <summary>
-        /// Применяет настройки Antigravity к превью-контролу.
+        /// Настройки Antigravity читаются рендерером на каждом кадре,
+        /// поэтому достаточно перерисовать превью.
         /// </summary>
         private void ApplyAntigravitySettingsToPreview()
         {
-            if (_project == null)
-                return;
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
+        }
 
-            try
-            {
-                var s = _project.AntigravitySettings;
-                PreviewAntigravity.Visibility = s.Enabled ? Visibility.Visible : Visibility.Collapsed;
-                if (!s.Enabled)
-                    return;
-
-                PreviewAntigravity.ApplySettings(new VK_UI3.Visualization.Antigravity.AntigravitySettingsSnapshot
-                {
-                    Enabled = s.Enabled,
-                    AudioReactive = s.AudioReactive,
-                    LineMode = s.LineMode,
-                    Interactive = s.Interactive,
-                    ClickBurst = s.ClickBurst,
-                    AutoAnimate = s.AutoAnimate,
-                    ParticleCount = s.ParticleCount,
-                    Opacity = s.Opacity,
-                    ColorMode = s.ColorMode,
-                    Shape = s.Shape,
-                    MagnetRadius = s.MagnetRadius,
-                    RingRadius = s.RingRadius,
-                    WaveSpeed = s.WaveSpeed,
-                    WaveAmplitude = s.WaveAmplitude,
-                    WaveCount = s.WaveCount,
-                    ParticleSize = s.ParticleSize,
-                    ColorSpeed = s.ColorSpeed,
-                    RotationSpeed = s.RotationSpeed,
-                    DepthFactor = s.DepthFactor,
-                    PulseSpeed = s.PulseSpeed,
-                    FieldStrength = s.FieldStrength,
-                    Ambient = s.Ambient,
-                    Variance = s.Variance,
-                    LerpSpeed = s.LerpSpeed,
-                });
-            }
-            catch
-            {
-                // превью может быть ещё не готово
-            }
+        /// <summary>
+        /// Настройки брендинга читаются рендерером на каждом кадре,
+        /// поэтому достаточно перерисовать превью.
+        /// </summary>
+        private void ApplyBrandingToPreview()
+        {
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
         }
 
         private void StartPreviewAnimation()
@@ -527,7 +405,9 @@ namespace VK_UI3.EditCreator.Views
                 return;
 
             _previewAnimTime += 0.033;
-            UpdatePreviewCoverTransform();
+
+            // Перерисовываем превью теми же рендерерами, что и итоговое видео.
+            try { PreviewCanvasControl?.Invalidate(); } catch { /* ignore */ }
         }
 
         /// <summary>
@@ -558,7 +438,10 @@ namespace VK_UI3.EditCreator.Views
                     token);
 
                 if (!token.IsCancellationRequested)
+                {
+                    _previewSegment = segment;
                     _previewEnvelope = segment?.Envelope;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -578,33 +461,54 @@ namespace VK_UI3.EditCreator.Views
         {
             try { _previewEnvelopeCts?.Cancel(); } catch { /* ignore */ }
             _previewEnvelope = null;
+            _previewSegment = null;
         }
 
         /// <summary>
-        /// Запускает/останавливает снежинки в превью и применяет их настройки.
+        /// Настройки снега читаются рендерером на каждом кадре,
+        /// поэтому достаточно перерисовать превью.
         /// </summary>
         private void ApplySnowSettingsToPreview()
+        {
+            InvalidatePreviewRenderers();
+            RefreshLayerList();
+        }
+
+        private void SnowPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (SnowPresetCombo.SelectedItem is string preset)
+                _project.SnowSettings.ColorPreset = preset == "—" ? string.Empty : preset;
+
+            ApplySnowSettingsToPreview();
+        }
+
+        private void SnowShapeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_project == null)
+                return;
+
+            if (SnowShapeCombo.SelectedItem is string shape)
+                _project.SnowSettings.Shapes = new[] { shape };
+
+            ApplySnowSettingsToPreview();
+        }
+
+        private void SyncSnowCombosFromModel()
         {
             if (_project == null)
                 return;
 
             try
             {
-                if (!_project.SnowSettings.Enabled)
-                {
-                    StopPreviewSnow();
-                    return;
-                }
+                var s = _project.SnowSettings;
+                string preset = string.IsNullOrEmpty(s.ColorPreset) ? "—" : s.ColorPreset;
+                SnowPresetCombo.SelectedItem = preset;
 
-                if (_snowTimer == null)
-                {
-                    _snowTimer = new Microsoft.UI.Xaml.DispatcherTimer
-                    {
-                        Interval = TimeSpan.FromMilliseconds(33)
-                    };
-                    _snowTimer.Tick += SnowTimer_Tick;
-                    _snowTimer.Start();
-                }
+                string shape = s.Shapes is { Length: > 0 } ? s.Shapes[0] : "circle";
+                SnowShapeCombo.SelectedItem = shape;
             }
             catch
             {
@@ -612,138 +516,12 @@ namespace VK_UI3.EditCreator.Views
             }
         }
 
-        private void StopPreviewSnow()
-        {
-            if (_snowTimer != null)
-            {
-                _snowTimer.Stop();
-                _snowTimer.Tick -= SnowTimer_Tick;
-                _snowTimer = null;
-            }
-
-            try
-            {
-                PreviewSnow?.ClearParticles();
-            }
-            catch
-            {
-                // ignore
-            }
-        }
-
-        private void SnowTimer_Tick(object sender, object e)
-        {
-            if (_project == null || !_project.SnowSettings.Enabled)
-                return;
-
-            try
-            {
-                var s = _project.SnowSettings;
-                double emissionsPerSecond = Math.Clamp(s.Count * 1.2, 10, 1200);
-                _snowBudget += emissionsPerSecond * 0.033;
-                int count = (int)_snowBudget;
-                if (count <= 0)
-                    return;
-
-                _snowBudget -= count;
-
-                var shapes = s.Shapes is { Length: > 0 } ? s.Shapes : new[] { "circle" };
-                string shape = shapes[_snowRandom.Next(shapes.Length)];
-
-                var options = new VK_UI3.Confetti.ConfettiCannonOptions
-                {
-                    ParticleCount = count,
-                    Angle = 90 + (_snowRandom.NextDouble() * 2 - 1) * 4,
-                    Spread = 22,
-                    StartVelocity = 4,
-                    Gravity = 0.35,
-                    Drift = (_snowRandom.NextDouble() * 2 - 1) * 0.8,
-                    Ticks = Math.Max(20, s.Lifetime),
-                    Scalar = 0.6 * (0.75 + _snowRandom.NextDouble() * 0.6),
-                    Shapes = new List<string> { shape },
-                    OvalScalar = shape == "circle" ? 0.5 : null,
-                    Origin = new Windows.Foundation.Point(_snowRandom.NextDouble(), -0.05),
-                    Colors = BuildPreviewSnowColors(s),
-                };
-
-                PreviewSnow?.Fire(options);
-            }
-            catch
-            {
-                // ignore
-            }
-        }
-
-        private List<Windows.UI.Color> BuildPreviewSnowColors(VK_UI3.EditCreator.Models.SnowSettings s)
-        {
-            IReadOnlyList<Windows.UI.Color> palette;
-
-            if (!string.IsNullOrEmpty(s.ColorPreset) &&
-                VK_UI3.Services.ConfettiService.ColorPresets.TryGetValue(s.ColorPreset, out var preset))
-            {
-                palette = preset;
-            }
-            else if (s.UseRainbowColors)
-            {
-                palette = new[]
-                {
-                    Windows.UI.Color.FromArgb(255, 255, 0, 0),
-                    Windows.UI.Color.FromArgb(255, 255, 165, 0),
-                    Windows.UI.Color.FromArgb(255, 255, 255, 0),
-                    Windows.UI.Color.FromArgb(255, 0, 128, 0),
-                    Windows.UI.Color.FromArgb(255, 0, 191, 255),
-                    Windows.UI.Color.FromArgb(255, 0, 0, 255),
-                    Windows.UI.Color.FromArgb(255, 128, 0, 128),
-                    Windows.UI.Color.FromArgb(255, 255, 192, 203),
-                    Windows.UI.Color.FromArgb(255, 0, 255, 255),
-                    Windows.UI.Color.FromArgb(255, 255, 215, 0),
-                    Windows.UI.Color.FromArgb(255, 138, 43, 226),
-                    Windows.UI.Color.FromArgb(255, 50, 205, 50),
-                };
-            }
-            else
-            {
-                palette = new[] { s.Color };
-            }
-
-            double opacity = Math.Clamp(s.Opacity, 0, 100) / 100.0;
-            var colors = new List<Windows.UI.Color>(palette.Count);
-            int offset = palette.Count > 0 ? _snowRandom.Next(palette.Count) : 0;
-
-            for (int i = 0; i < palette.Count; i++)
-            {
-                var c = palette[(i + offset) % palette.Count];
-                colors.Add(Windows.UI.Color.FromArgb((byte)(c.A * opacity), c.R, c.G, c.B));
-            }
-
-            return colors;
-        }
-
         /// <summary>
         /// Подбирает цвет текста в превью под цвет обложки, чтобы текст не сливался.
         /// </summary>
         private void ApplyCoverColorToPreview()
         {
-            if (_project == null)
-                return;
-
-            try
-            {
-                var coverColor = ComputeCoverAverageColor();
-                double luminance = (0.299 * coverColor.R + 0.587 * coverColor.G + 0.114 * coverColor.B) / 255.0;
-                var textColor = luminance > 0.55
-                    ? Windows.UI.Color.FromArgb(255, 20, 20, 20)
-                    : Windows.UI.Color.FromArgb(255, 255, 255, 255);
-
-                PreviewLyrics.NonCurrentLineFillColor = textColor;
-                PreviewLyrics.PlayedCurrentLineFillColor = textColor;
-                PreviewLyrics.UnplayedCurrentLineFillColor = textColor;
-                PreviewLyrics.LyricsGlowColor = textColor;
-            }
-            catch
-            {
-                // ignore
-            }
+            InvalidatePreviewRenderers();
         }
 
         private Windows.UI.Color ComputeCoverAverageColor()
@@ -799,7 +577,6 @@ namespace VK_UI3.EditCreator.Views
             _previewPlaying = true;
             _previewPosition = _project.StartSeconds;
             PreviewPlayButton.Content = "⏸ Пауза";
-            PreviewLyrics.CurrentIsPlaying = true;
 
             EnsurePreviewEnvelopeAsync();
             StartPreviewAudio();
@@ -840,7 +617,6 @@ namespace VK_UI3.EditCreator.Views
         {
             _previewPlaying = false;
             PreviewPlayButton.Content = "▶ Воспроизвести";
-            PreviewLyrics.CurrentIsPlaying = false;
 
             try
             {
@@ -866,7 +642,31 @@ namespace VK_UI3.EditCreator.Views
             if (_project == null || !_previewPlaying)
                 return;
 
-            _previewPosition += 0.033;
+            // Синхронизируемся с реальным положением аудиоплеера, чтобы превью
+            // не отставало от звука при просадках таймера (нагрузка UI).
+            double playerPos = -1;
+            if (_previewPlayer != null)
+            {
+                try
+                {
+                    var session = _previewPlayer.PlaybackSession;
+                    if (session != null &&
+                        session.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing)
+                    {
+                        playerPos = session.Position.TotalSeconds;
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+
+            if (playerPos >= 0)
+                _previewPosition = playerPos;
+            else
+                _previewPosition += 0.033;
+
             if (_previewPosition >= _project.EndSeconds)
             {
                 _previewPosition = _project.StartSeconds;
@@ -883,48 +683,7 @@ namespace VK_UI3.EditCreator.Views
 
             try
             {
-                PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
                 UpdatePreviewSeekSlider();
-                UpdatePreviewCoverTransform();
-            }
-            catch
-            {
-                // ignore
-            }
-        }
-
-        /// <summary>
-        /// Повторяет зум/пан обложки из рендера, чтобы превью совпадало с видео.
-        /// </summary>
-        private void UpdatePreviewCoverTransform()
-        {
-            if (_project == null || PreviewCoverTransform == null)
-                return;
-
-            try
-            {
-                double t = _previewPosition - _project.StartSeconds;
-
-                // Энергия берётся из той же огибающей, что и в рендере;
-                // пока она не готова — синтетическая пульсация для наглядности.
-                float rawEnergy = _previewEnvelope != null
-                    ? _previewEnvelope.EnergyAt(t)
-                    : (float)(0.5 + 0.5 * Math.Sin(_previewAnimTime * 6.0));
-                float alpha = (float)Math.Clamp(1.0 - _project.CoverPulseSmoothness, 0.01, 1.0);
-                _previewPulseEnergy += (rawEnergy - _previewPulseEnergy) * alpha;
-
-                float zoom = 1.06f
-                    + (float)_project.CoverPulseAmount * Math.Clamp(_previewPulseEnergy, 0f, 1f)
-                    + 0.02f * (float)Math.Sin(t * 0.7);
-                float panX = (float)Math.Sin(t * 0.25) * (float)_project.Format.Width * 0.015f;
-                float panY = (float)Math.Cos(t * 0.21) * (float)_project.Format.Height * 0.015f;
-
-                PreviewCoverTransform.CenterX = _project.Format.Width / 2.0;
-                PreviewCoverTransform.CenterY = _project.Format.Height / 2.0;
-                PreviewCoverTransform.ScaleX = zoom;
-                PreviewCoverTransform.ScaleY = zoom;
-                PreviewCoverTransform.TranslateX = panX;
-                PreviewCoverTransform.TranslateY = panY;
             }
             catch
             {
@@ -940,8 +699,6 @@ namespace VK_UI3.EditCreator.Views
             try
             {
                 _previewPosition = _project.StartSeconds + PreviewSeekSlider.Value * Math.Max(0.01, _project.DurationSeconds);
-                PreviewLyrics.CurrentPosition = TimeSpan.FromSeconds(_previewPosition);
-                UpdatePreviewCoverTransform();
 
                 if (_previewPlayer != null)
                     _previewPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(_previewPosition);
@@ -976,6 +733,16 @@ namespace VK_UI3.EditCreator.Views
             return ts.TotalHours >= 1
                 ? $"{(int)ts.TotalHours}:{ts.Minutes:00}:{ts.Seconds:00}"
                 : $"{ts.Minutes}:{ts.Seconds:00}";
+        }
+
+        private void Splitter_DragDelta(object sender, Microsoft.UI.Xaml.Controls.Primitives.DragDeltaEventArgs e)
+        {
+            if (SettingsColumn == null)
+                return;
+
+            double newWidth = SettingsColumn.Width.Value - e.HorizontalChange;
+            newWidth = Math.Clamp(newWidth, 250, 800);
+            SettingsColumn.Width = new GridLength(newWidth);
         }
 
         private void FormatCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1051,11 +818,13 @@ namespace VK_UI3.EditCreator.Views
             _coverBinder = coverBinder;
             coverBinder.BindSlider("CoverPulseSmoothnessSlider", "CoverPulseSmoothness", "CoverPulseSmoothnessLabel", "Плавность дёргания: {0:0.00}");
             coverBinder.BindSlider("CoverPulseAmountSlider", "CoverPulseAmount", "CoverPulseAmountLabel", "Сила дёргания: {0:0.00}");
+            coverBinder.BindSlider("CoverBlurSlider", "CoverBlurAmount", "CoverBlurLabel", "Сила размытия обложки: {0:0}");
 
             // Текст (BetterLyric)
             var lyricsBinder = new SettingsBinder(this, _project.LyricsSettings, ApplySettingsToPreview);
             _lyricsBinder = lyricsBinder;
             lyricsBinder.BindSlider("FontSizeSlider", "OriginalLyricsFontSize", "FontSizeLabel", "Размер шрифта: {0:0}");
+            lyricsBinder.BindSlider("LyricsScaleSlider", "LyricsScale", "LyricsScaleLabel", "Масштаб текста: {0:0.00}");
             lyricsBinder.BindSlider("PlayedOpacitySlider", "PlayedOriginalLyricsOpacity", "PlayedOpacityLabel", "Проигранная часть: {0:0}%");
             lyricsBinder.BindSlider("UnplayedOpacitySlider", "UnplayedOriginalLyricsOpacity", "UnplayedOpacityLabel", "Непроигранная часть: {0:0}%");
             lyricsBinder.BindSlider("StrokeWidthSlider", "LyricsFontStrokeWidth", "StrokeWidthLabel", "Обводка: {0:0}");
@@ -1144,6 +913,7 @@ namespace VK_UI3.EditCreator.Views
             _snowBinder = snowBinder;
             snowBinder.BindToggle("SnowEnabledToggle", "Enabled");
             snowBinder.BindSlider("SnowCountSlider", "Count", "SnowCountLabel", "Количество снежинок: {0:0}");
+            snowBinder.BindSlider("SnowScaleSlider", "SnowScale", "SnowScaleLabel", "Масштаб снежинок: {0:0.00}");
             snowBinder.BindSlider("SnowLifetimeSlider", "Lifetime", "SnowLifetimeLabel", "Время жизни: {0:0}");
             snowBinder.BindSlider("SnowOpacitySlider", "Opacity", "SnowOpacityLabel", "Прозрачность: {0:0}%");
             snowBinder.BindToggle("SnowWindToggle", "WindVariable");
@@ -1164,6 +934,7 @@ namespace VK_UI3.EditCreator.Views
             antigravityBinder.BindSlider("AntigravityWaveAmpSlider", "WaveAmplitude", "AntigravityWaveAmpLabel", "Амплитуда волны: {0:0.00}");
             antigravityBinder.BindSlider("AntigravityWaveCountSlider", "WaveCount", "AntigravityWaveCountLabel", "Число волн: {0:0}");
             antigravityBinder.BindSlider("AntigravitySizeSlider", "ParticleSize", "AntigravitySizeLabel", "Размер частиц: {0:0.00}");
+            antigravityBinder.BindSlider("AntigravityScaleSlider", "AntigravityScale", "AntigravityScaleLabel", "Масштаб частиц: {0:0.00}");
             antigravityBinder.BindSlider("AntigravityColorSpeedSlider", "ColorSpeed", "AntigravityColorSpeedLabel", "Скорость цвета: {0:0.00}");
             antigravityBinder.BindSlider("AntigravityRotationSlider", "RotationSpeed", "AntigravityRotationLabel", "Скорость вращения: {0:0.00}");
             antigravityBinder.BindSlider("AntigravityDepthSlider", "DepthFactor", "AntigravityDepthLabel", "Глубина сцены: {0:0.00}");
@@ -1174,9 +945,23 @@ namespace VK_UI3.EditCreator.Views
             antigravityBinder.BindSlider("AntigravityLerpSlider", "LerpSpeed", "AntigravityLerpLabel", "Скорость отклика: {0:0.00}");
             antigravityBinder.BindToggle("AntigravityAutoToggle", "AutoAnimate");
             antigravityBinder.BindToggle("AntigravityAudioToggle", "AudioReactive");
+            antigravityBinder.BindSlider("AntigravityAudioSmoothnessSlider", "AudioSmoothness", "AntigravityAudioSmoothnessLabel", "Плавность реакции: {0:0.00}");
+            antigravityBinder.BindSlider("AntigravityAudioAmountSlider", "AudioAmount", "AntigravityAudioAmountLabel", "Сила реакции: {0:0.00}");
             antigravityBinder.BindToggle("AntigravityLineToggle", "LineMode");
             antigravityBinder.BindToggle("AntigravityInteractiveToggle", "Interactive");
             antigravityBinder.BindToggle("AntigravityClickBurstToggle", "ClickBurst");
+
+            // Брендинг
+            var brandingBinder = new SettingsBinder(this, _project.BrandingSettings, ApplyBrandingToPreview);
+            _brandingBinder = brandingBinder;
+            brandingBinder.BindToggle("BrandingEnabledToggle", "Enabled");
+            brandingBinder.BindSlider("BrandingOpacitySlider", "Opacity", "BrandingOpacityLabel", "Прозрачность подложки: {0:0}%", 100.0);
+            brandingBinder.BindSlider("BrandingScaleSlider", "Scale", "BrandingScaleLabel", "Масштаб: {0:0.00}");
+            brandingBinder.BindCombo<BrandingPosition>("BrandingPositionCombo", "Position");
+            brandingBinder.BindText("BrandingNameBox", "AppName");
+
+            SyncSnowCombosFromModel();
+            RefreshLayerList();
         }
 
         // ---- Пресеты настроек ----
@@ -1206,11 +991,14 @@ namespace VK_UI3.EditCreator.Views
             _lyricsBinder?.Refresh();
             _snowBinder?.Refresh();
             _antigravityBinder?.Refresh();
+            _brandingBinder?.Refresh();
+            SyncSnowCombosFromModel();
+            ApplyBrandingToPreview();
+            RefreshLayerList();
 
             ApplySettingsToPreview();
             ApplySnowSettingsToPreview();
             ApplyAntigravitySettingsToPreview();
-            UpdatePreviewCoverTransform();
         }
 
         private static void CopyProperties(object source, object target)
@@ -1233,8 +1021,11 @@ namespace VK_UI3.EditCreator.Views
             CopyProperties(_project.LyricsSettings, preset.LyricsSettings);
             CopyProperties(_project.SnowSettings, preset.SnowSettings);
             CopyProperties(_project.AntigravitySettings, preset.AntigravitySettings);
+            CopyProperties(_project.BrandingSettings, preset.BrandingSettings);
             preset.CoverPulseSmoothness = _project.CoverPulseSmoothness;
             preset.CoverPulseAmount = _project.CoverPulseAmount;
+            preset.CoverBlurAmount = _project.CoverBlurAmount;
+            preset.LayerOrder = new List<string>(_project.LayerOrder);
             return preset;
         }
 
@@ -1249,8 +1040,11 @@ namespace VK_UI3.EditCreator.Views
             CopyProperties(preset.LyricsSettings, _project.LyricsSettings);
             CopyProperties(preset.SnowSettings, _project.SnowSettings);
             CopyProperties(preset.AntigravitySettings, _project.AntigravitySettings);
+            CopyProperties(preset.BrandingSettings, _project.BrandingSettings);
             _project.CoverPulseSmoothness = preset.CoverPulseSmoothness;
             _project.CoverPulseAmount = preset.CoverPulseAmount;
+            _project.CoverBlurAmount = preset.CoverBlurAmount;
+            _project.LayerOrder = new List<string>(preset.LayerOrder);
 
             PresetNameBox.Text = preset.Name;
             RefreshSettingsUi();
@@ -1272,8 +1066,11 @@ namespace VK_UI3.EditCreator.Views
                 CopyProperties(_project.LyricsSettings, existing.LyricsSettings);
                 CopyProperties(_project.SnowSettings, existing.SnowSettings);
                 CopyProperties(_project.AntigravitySettings, existing.AntigravitySettings);
+                CopyProperties(_project.BrandingSettings, existing.BrandingSettings);
                 existing.CoverPulseSmoothness = _project.CoverPulseSmoothness;
                 existing.CoverPulseAmount = _project.CoverPulseAmount;
+                existing.CoverBlurAmount = _project.CoverBlurAmount;
+                existing.LayerOrder = new List<string>(_project.LayerOrder);
             }
             else
             {
@@ -1335,6 +1132,10 @@ namespace VK_UI3.EditCreator.Views
             RenderProgressBar.Value = 0;
             StatusText.Text = "Подготовка…";
 
+            // Освобождаем FFmpeg: отменяем фоновое декодирование для превью,
+            // чтобы оно не шло параллельно с декодированием рендера.
+            InvalidatePreviewEnvelope();
+
             _cts?.Cancel();
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
@@ -1395,7 +1196,14 @@ namespace VK_UI3.EditCreator.Views
             catch (Exception ex)
             {
                 Debug.WriteLine($"[EditCreator] Ошибка рендера: {ex}");
-                StatusText.Text = $"Ошибка: {ex.Message}";
+
+                string message = ex.Message;
+                if (string.IsNullOrWhiteSpace(message))
+                    message = ex.GetType().Name;
+                if (ex.InnerException != null && !string.IsNullOrWhiteSpace(ex.InnerException.Message))
+                    message += $" ({ex.InnerException.Message})";
+
+                StatusText.Text = $"Ошибка: {message}";
             }
             finally
             {
@@ -1420,5 +1228,237 @@ namespace VK_UI3.EditCreator.Views
                 Debug.WriteLine($"[EditCreator] Не удалось открыть папку: {ex.Message}");
             }
         }
+
+        // ---- Превью через те же рендереры, что и итоговое видео ----
+
+        private async Task ReloadPreviewCoverAsync()
+        {
+            if (_project == null || PreviewCanvasControl == null)
+                return;
+
+            try
+            {
+                _previewCoverBitmap?.Dispose();
+                _previewCoverBitmap = null;
+
+                if (_project.CoverBytes != null && _project.CoverBytes.Length > 0)
+                {
+                    using var ms = new MemoryStream(_project.CoverBytes);
+                    using var ras = ms.AsRandomAccessStream();
+                    _previewCoverBitmap = await CanvasBitmap.LoadAsync(PreviewCanvasControl, ras);
+                }
+                else if (!string.IsNullOrWhiteSpace(_project.CoverPath) && File.Exists(_project.CoverPath))
+                {
+                    _previewCoverBitmap = await CanvasBitmap.LoadAsync(PreviewCanvasControl, _project.CoverPath);
+                }
+
+                PreviewCanvasControl.Invalidate();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private async void PreviewCanvasControl_CreateResources(Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl sender, Microsoft.Graphics.Canvas.UI.CanvasCreateResourcesEventArgs args)
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                _previewCoverBitmap?.Dispose();
+                _previewCoverBitmap = null;
+
+                if (_project.CoverBytes != null && _project.CoverBytes.Length > 0)
+                {
+                    using var ms = new MemoryStream(_project.CoverBytes);
+                    using var ras = ms.AsRandomAccessStream();
+                    _previewCoverBitmap = await CanvasBitmap.LoadAsync(sender, ras);
+                }
+                else if (!string.IsNullOrWhiteSpace(_project.CoverPath) && File.Exists(_project.CoverPath))
+                {
+                    _previewCoverBitmap = await CanvasBitmap.LoadAsync(sender, _project.CoverPath);
+                }
+            }
+            catch
+            {
+                // обложка недоступна — рендерер нарисует градиент
+            }
+
+            try { sender?.Invalidate(); } catch { /* ignore */ }
+        }
+
+        private void PreviewCanvasControl_Draw(Microsoft.Graphics.Canvas.UI.Xaml.CanvasControl sender, Microsoft.Graphics.Canvas.UI.Xaml.CanvasDrawEventArgs args)
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                EnsurePreviewRenderers(sender.Device);
+
+                var format = _project.Format ?? StoryFormat.Story9x16;
+                double t = _previewPosition - _project.StartSeconds;
+
+                EditRenderer.DrawFrame(
+                    args.DrawingSession,
+                    sender.Device,
+                    _project,
+                    _previewPlan,
+                    format,
+                    _previewCoverBitmap,
+                    _previewLyricsRenderer,
+                    _previewSnowRenderer,
+                    _previewAntigravityRenderer,
+                    _previewBrandingRenderer,
+                    null,
+                    _previewSegment,
+                    _previewEnvelope,
+                    _previewPulseState,
+                    t);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private void EnsurePreviewRenderers(CanvasDevice device)
+        {
+            if (_project == null)
+                return;
+
+            if (!_previewRenderersDirty && _previewPlan != null)
+                return;
+
+            _previewRenderersDirty = false;
+
+            var format = _project.Format ?? StoryFormat.Story9x16;
+
+            _previewLyricsRenderer = _project.Lyrics?.LyricsLines != null && _project.Lyrics.LyricsLines.Count > 0
+                ? new LyricsFrameRenderer(_project.Lyrics, format.Width, format.Height, _project.LyricsSettings)
+                : null;
+
+            _previewSnowRenderer = new SnowFrameRenderer(_project.SnowSettings);
+            _previewAntigravityRenderer = new AntigravityFrameRenderer(_project.AntigravitySettings);
+            _previewBrandingRenderer = new BrandingFrameRenderer(_project.BrandingSettings);
+            _ = _previewBrandingRenderer.LoadAsync(device);
+            _previewPulseState = new EditRenderer.CoverPulseState();
+
+            _previewPlan = new EditPlan { DurationSeconds = Math.Max(0.01, _project.DurationSeconds) };
+            _previewPlan.Scenes.Add(new EditScene
+            {
+                Type = _previewLyricsRenderer != null ? EditSceneType.Lyrics : EditSceneType.Cover,
+                StartSeconds = 0,
+                DurationSeconds = Math.Max(0.01, _project.DurationSeconds),
+            });
+        }
+
+        private void InvalidatePreviewRenderers()
+        {
+            _previewRenderersDirty = true;
+            try { PreviewCanvasControl?.Invalidate(); } catch { /* ignore */ }
+        }
+
+        // ---- Порядок слоёв ----
+
+        private sealed class LayerItem
+        {
+            public string Key { get; set; }
+            public string Title { get; set; }
+            public override string ToString() => Title;
+        }
+
+        private static readonly (string Key, string Title)[] AllLayers =
+        {
+            ("Cover", "Обложка"),
+            ("Antigravity", "Antigravity"),
+            ("Lyrics", "Текст"),
+            ("Snow", "Снежинки"),
+            ("Branding", "Брендинг"),
+        };
+
+        private bool IsLayerEnabled(string key)
+        {
+            if (_project == null)
+                return false;
+
+            return key switch
+            {
+                "Cover" => true,
+                "Antigravity" => _project.AntigravitySettings.Enabled,
+                "Lyrics" => true,
+                "Snow" => _project.SnowSettings.Enabled,
+                "Branding" => _project.BrandingSettings.Enabled,
+                _ => false,
+            };
+        }
+
+        private void RefreshLayerList()
+        {
+            if (_project == null)
+                return;
+
+            try
+            {
+                _layerListUpdating = true;
+
+                var order = _project.LayerOrder ?? new List<string>();
+                var items = new List<LayerItem>();
+
+                foreach (var key in order)
+                {
+                    if (!IsLayerEnabled(key))
+                        continue;
+
+                    var title = AllLayers.FirstOrDefault(l => l.Key == key).Title ?? key;
+                    items.Add(new LayerItem { Key = key, Title = title });
+                }
+
+                _layerItems.Clear();
+                _layerItems.AddRange(items);
+                LayerOrderList.ItemsSource = _layerItems;
+            }
+            catch
+            {
+                // ignore
+            }
+            finally
+            {
+                _layerListUpdating = false;
+            }
+        }
+
+        private void LayerOrderList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+        {
+            if (_project == null || _layerListUpdating)
+                return;
+
+            try
+            {
+                // Сохраняем новый порядок видимых слоёв, а выключенные оставляем на месте.
+                var newOrder = _layerItems.Select(i => i.Key).ToList();
+                var result = new List<string>();
+
+                foreach (var key in _project.LayerOrder)
+                {
+                    if (IsLayerEnabled(key))
+                        continue;
+                    result.Add(key);
+                }
+
+                // Видимые слои в новом порядке добавляем в конец (они рисуются поверх).
+                result.AddRange(newOrder);
+                _project.LayerOrder = result;
+
+                InvalidatePreviewRenderers();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
     }
 }

@@ -38,6 +38,7 @@ namespace VK_UI3.EditCreator.Services
 
         private void ApplySettings(LyricsSettings s)
         {
+            _control.LyricsFontSizeScale = s.LyricsScale;
             _control.IsDynamicLyricsFontSize = s.IsDynamicLyricsFontSize;
             _control.OriginalLyricsFontSize = s.OriginalLyricsFontSize;
             _control.TranslatedLyricsFontSize = s.TranslatedLyricsFontSize;

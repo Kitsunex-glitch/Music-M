@@ -114,7 +114,13 @@ namespace VK_UI3.EditCreator.Services
             // был создан на UI-потоке.
             var lyricsRenderer = CreateLyricsRenderer(project, format);
 
-            CanvasBitmap coverBitmap = await LoadCoverAsync(device, project).ConfigureAwait(false);
+            // Без ConfigureAwait(false): после await нужно остаться на UI-потоке,
+            // иначе SetCoverColor (DependencyProperty) упадёт с RPC_E_WRONG_THREAD.
+            CanvasBitmap coverBitmap = await LoadCoverAsync(device, project);
+
+            // Брендинг (иконка + название приложения) — грузим иконку заранее.
+            var brandingRenderer = new BrandingFrameRenderer(project.BrandingSettings);
+            await brandingRenderer.LoadAsync(device);
 
             // Подбираем цвет текста под обложку, чтобы он не сливался с фоном.
             lyricsRenderer?.SetCoverColor(ComputeAverageColor(coverBitmap));
@@ -154,7 +160,9 @@ namespace VK_UI3.EditCreator.Services
                             lyricsRenderer,
                             snowRenderer,
                             antigravityRenderer,
+                            brandingRenderer,
                             clipStreams,
+                            segment,
                             envelope,
                             pulseState,
                             f);
@@ -204,54 +212,126 @@ namespace VK_UI3.EditCreator.Services
             LyricsFrameRenderer lyricsRenderer,
             SnowFrameRenderer snowRenderer,
             AntigravityFrameRenderer antigravityRenderer,
+            BrandingFrameRenderer brandingRenderer,
             Dictionary<string, MediaFile> clipStreams,
+            AudioSegment segment,
             AudioEnvelope envelope,
             CoverPulseState pulseState,
             int frameIndex)
         {
             double t = frameIndex / (double)format.Fps;
-            var scene = plan.SceneAt(t);
-            float energy = envelope?.EnergyAt(t) ?? 0f;
-            float coverEnergy = pulseState?.Update(energy, project.CoverPulseSmoothness) ?? energy;
 
             using (var ds = renderTarget.CreateDrawingSession())
             {
-                ds.Clear(Colors.Black);
-
-                bool drewVideo = false;
-
-                if (scene != null && scene.Type == EditSceneType.Video && !string.IsNullOrEmpty(scene.VideoPath))
-                {
-                    drewVideo = TryDrawVideoFrame(
-                        ds, device, clipStreams, scene, t, format.Width, format.Height, energy);
-                }
-
-                if (!drewVideo)
-                {
-                    // Без размытия: раньше для сцен с текстом рисовалась размытая обложка,
-                    // из-за чего поверх картинки появлялось «замыливание».
-                    DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, coverEnergy, blur: false, pulseAmount: project.CoverPulseAmount);
-                }
-
-                // Фон Antigravity (под текстом).
-                antigravityRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps, energy);
-
-                if (lyricsRenderer != null && scene != null &&
-                    (scene.Type == EditSceneType.Lyrics || scene.Type == EditSceneType.Cover))
-                {
-                    lyricsRenderer.Draw(ds, (project.StartSeconds + t) * 1000.0, format.Width, format.Height, energy);
-                }
-
-                // Снежинки поверх всего.
-                snowRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps);
-
-                // Лёгкая виньетка/пульсация от амплитуды.
-                DrawEnergyVignette(ds, format.Width, format.Height, energy);
+                DrawFrame(
+                    ds,
+                    device,
+                    project,
+                    plan,
+                    format,
+                    coverBitmap,
+                    lyricsRenderer,
+                    snowRenderer,
+                    antigravityRenderer,
+                    brandingRenderer,
+                    clipStreams,
+                    segment,
+                    envelope,
+                    pulseState,
+                    t);
             }
 
             var pixels = renderTarget.GetPixelBytes();
             var imageData = ImageData.FromArray(pixels, ImagePixelFormat.Bgra32, format.Width, format.Height);
             output.Video.AddFrame(imageData, TimeSpan.FromSeconds(t));
+        }
+
+        /// <summary>
+        /// Рисует один кадр эдита в переданный <see cref="CanvasDrawingSession"/>.
+        /// Используется и рендером видео, и превью, чтобы они выглядели одинаково.
+        /// </summary>
+        public static void DrawFrame(
+            CanvasDrawingSession ds,
+            CanvasDevice device,
+            EditProject project,
+            EditPlan plan,
+            StoryFormat format,
+            CanvasBitmap coverBitmap,
+            LyricsFrameRenderer lyricsRenderer,
+            SnowFrameRenderer snowRenderer,
+            AntigravityFrameRenderer antigravityRenderer,
+            BrandingFrameRenderer brandingRenderer,
+            Dictionary<string, MediaFile> clipStreams,
+            AudioSegment segment,
+            AudioEnvelope envelope,
+            CoverPulseState pulseState,
+            double t)
+        {
+            var scene = plan?.SceneAt(t);
+            float energy = envelope?.EnergyAt(t) ?? 0f;
+            float coverEnergy = pulseState?.Update(energy, project.CoverPulseSmoothness) ?? energy;
+
+            // Спектр для линии-осциллограммы Antigravity (как в превью).
+            if (antigravityRenderer != null && segment != null)
+            {
+                var bands = new float[PreviewSpectrum.BandCount];
+                PreviewSpectrum.Compute(segment.InterleavedStereo, segment.Channels, segment.SampleRate, t, bands);
+                antigravityRenderer.SetBands(bands);
+            }
+
+            ds.Clear(Colors.Black);
+
+            bool drewVideo = false;
+
+            if (scene != null && scene.Type == EditSceneType.Video && !string.IsNullOrEmpty(scene.VideoPath))
+            {
+                drewVideo = TryDrawVideoFrame(
+                    ds, device, clipStreams, scene, t, format.Width, format.Height, energy);
+            }
+
+            var layerOrder = project.LayerOrder;
+            if (layerOrder == null || layerOrder.Count == 0)
+            {
+                layerOrder = new System.Collections.Generic.List<string>
+                {
+                    "Cover", "Antigravity", "Lyrics", "Snow", "Branding"
+                };
+            }
+
+            foreach (var layer in layerOrder)
+            {
+                switch (layer)
+                {
+                    case "Cover":
+                        if (!drewVideo)
+                        {
+                            // Размываем фон обложки, чтобы при увеличении не было пикселизации.
+                            DrawCoverBackground(ds, coverBitmap, format.Width, format.Height, t, coverEnergy, blur: true, pulseAmount: project.CoverPulseAmount, blurAmount: project.CoverBlurAmount);
+                        }
+                        break;
+
+                    case "Antigravity":
+                        antigravityRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps, energy);
+                        break;
+
+                    case "Lyrics":
+                        if (lyricsRenderer != null && scene != null &&
+                            (scene.Type == EditSceneType.Lyrics || scene.Type == EditSceneType.Cover))
+                        {
+                            lyricsRenderer.Draw(ds, (project.StartSeconds + t) * 1000.0, format.Width, format.Height, energy);
+                        }
+                        break;
+
+                    case "Snow":
+                        snowRenderer?.Draw(ds, format.Width, format.Height, 1f / format.Fps);
+                        break;
+
+                    case "Branding":
+                        brandingRenderer?.Draw(ds, format.Width, format.Height);
+                        break;
+                }
+            }
+
         }
 
         private static LyricsFrameRenderer CreateLyricsRenderer(EditProject project, StoryFormat format)
@@ -265,7 +345,7 @@ namespace VK_UI3.EditCreator.Services
         /// <summary>
         /// Сглаживает энергию для «дёргания» обложки: чем больше smoothness, тем плавнее.
         /// </summary>
-        private sealed class CoverPulseState
+        public sealed class CoverPulseState
         {
             private float _smoothed;
 
@@ -340,7 +420,8 @@ namespace VK_UI3.EditCreator.Services
             double t,
             float energy,
             bool blur,
-            double pulseAmount = 0.06)
+            double pulseAmount = 0.06,
+            double blurAmount = 12.0)
         {
             if (cover == null)
             {
@@ -352,16 +433,16 @@ namespace VK_UI3.EditCreator.Services
             float panX = (float)Math.Sin(t * 0.25) * width * 0.015f;
             float panY = (float)Math.Cos(t * 0.21) * height * 0.015f;
 
-            if (blur)
+            if (blur && blurAmount > 0.01)
             {
                 using var blurEffect = new GaussianBlurEffect
                 {
                     Source = cover,
-                    BlurAmount = 28f,
+                    BlurAmount = (float)Math.Clamp(blurAmount, 0.0, 60.0),
                     BorderMode = EffectBorderMode.Hard
                 };
                 DrawBitmapFill(ds, blurEffect, width, height, zoom, panX, panY);
-                ds.FillRectangle(new Rect(0, 0, width, height), Color.FromArgb(120, 0, 0, 0));
+                ds.FillRectangle(new Rect(0, 0, width, height), Color.FromArgb(80, 0, 0, 0));
             }
             else
             {
@@ -475,22 +556,6 @@ namespace VK_UI3.EditCreator.Services
             {
                 return false;
             }
-        }
-
-        private static void DrawEnergyVignette(CanvasDrawingSession ds, float width, float height, float energy)
-        {
-            float e = Math.Clamp(energy, 0f, 1f);
-            if (e <= 0.01f)
-                return;
-
-            // Мягкая пульсирующая рамка по краям.
-            byte alpha = (byte)(e * 60f);
-            var color = Color.FromArgb(alpha, 0, 0, 0);
-            float border = Math.Max(8f, width * 0.02f);
-            ds.FillRectangle(new Rect(0, 0, width, border), color);
-            ds.FillRectangle(new Rect(0, height - border, width, border), color);
-            ds.FillRectangle(new Rect(0, 0, border, height), color);
-            ds.FillRectangle(new Rect(width - border, 0, border, height), color);
         }
 
         private static unsafe bool IsEncoderAvailable(FFmpeg.AutoGen.AVCodecID codecId)

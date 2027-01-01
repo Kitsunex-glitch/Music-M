@@ -27,6 +27,8 @@ namespace VK_UI3.Visualization.Antigravity
         public bool ClickBurst { get; init; }
         public bool Intro { get; init; }
         public bool AudioReactive { get; init; }
+        public float AudioSmoothness { get; init; } = 0.6f;
+        public float AudioAmount { get; init; } = 1f;
         public bool LineMode { get; init; }
         public Color[] LutLinear { get; init; } = Array.Empty<Color>();
         public Color[] LutCyclic { get; init; } = Array.Empty<Color>();

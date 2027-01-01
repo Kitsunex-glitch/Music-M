@@ -49,6 +49,7 @@ public partial class BetterLyric
     private int timelineSyncThreshold = 0;
     private bool isScrollViewerEnabled = true;
     private bool isAutoLayoutEnabled = true;
+    private double lyricsFontSizeScale = 1.0;
     public double LyricsStartX
     {
         get { return (double)GetValue(LyricsStartXProperty); }
@@ -383,6 +384,23 @@ public partial class BetterLyric
         BetterLyricDebugLog.Write(BetterLyricLogCategory.Layout, $"IsAutoLayoutEnabled -> {ctl.isAutoLayoutEnabled}");
 
         // Переключение режима меняет источник размеров области текста — нужен пересчёт.
+        ctl.RequestRelayout();
+    }
+
+    /// <summary>Общий множитель размера шрифта (для масштабирования текста в эдите).</summary>
+    public double LyricsFontSizeScale
+    {
+        get { return (double)GetValue(LyricsFontSizeScaleProperty); }
+        set { SetValue(LyricsFontSizeScaleProperty, value); }
+    }
+
+    public static readonly DependencyProperty LyricsFontSizeScaleProperty =
+        DependencyProperty.Register(nameof(LyricsFontSizeScale), typeof(double), typeof(BetterLyric), new PropertyMetadata(1.0, OnLyricsFontSizeScaleChanged));
+
+    private static void OnLyricsFontSizeScaleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var ctl = (BetterLyric)d;
+        ctl.lyricsFontSizeScale = (double)e.NewValue;
         ctl.RequestRelayout();
     }
 

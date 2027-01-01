@@ -12,6 +12,9 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Включить снежинки в эдите.</summary>
         public bool Enabled { get; set; } = false;
 
+        /// <summary>Общий масштаб снежинок (множитель размера частиц).</summary>
+        public double SnowScale { get; set; } = 1.0;
+
         /// <summary>Количество снежинок (интенсивность эмиссии).</summary>
         public int Count { get; set; } = 100;
 
