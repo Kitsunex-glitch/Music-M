@@ -1168,6 +1168,8 @@ namespace VK_UI3.EditCreator.Views
             collageBinder.BindCombo<CollageStyleMode>("CollageStyleModeCombo", "StyleMode");
             collageBinder.BindToggle("CollageBeatFlashToggle", "BeatFlash");
             collageBinder.BindSlider("CollageBeatFlashAmountSlider", "BeatFlashAmount", "CollageBeatFlashAmountLabel", "Сила вспышки: {0:0.00}");
+            collageBinder.BindSlider("CollageTilt3DSlider", "Tilt3D", "CollageTilt3DLabel", "Объёмный наклон 3D: {0:0.00}");
+            collageBinder.BindSlider("CollageTilt3DSpeedSlider", "Tilt3DSpeed", "CollageTilt3DSpeedLabel", "Скорость наклона: {0:0.00}");
             collageBinder.BindSlider("CollageGravitySlider", "Gravity", "CollageGravityLabel", "Гравитация: {0:0.00}");
             collageBinder.BindSlider("CollageBouncinessSlider", "Bounciness", "CollageBouncinessLabel", "Упругость отскока: {0:0.00}");
             collageBinder.BindSlider("CollageRotationSlider", "RotationAmount", "CollageRotationLabel", "Сила вращения: {0:0.00}");

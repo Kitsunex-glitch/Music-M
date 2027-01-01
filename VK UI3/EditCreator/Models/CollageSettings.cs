@@ -34,6 +34,9 @@ namespace VK_UI3.EditCreator.Models
         /// <summary>Бросается из угла по параболе.</summary>
         Toss,
 
+        /// <summary>3D-переворот: карточка повёрнута рубашкой и разворачивается к зрителю.</summary>
+        Flip3D,
+
         /// <summary>Случайный выбор для каждой карточки.</summary>
         Random
     }
@@ -135,6 +138,12 @@ namespace VK_UI3.EditCreator.Models
 
         /// <summary>Сила вспышки на акцент (0..1).</summary>
         public double BeatFlashAmount { get; set; } = 0.35;
+
+        /// <summary>Объёмный наклон карточки в 3D (0 — плоско, 1 — сильно).</summary>
+        public double Tilt3D { get; set; } = 0.0;
+
+        /// <summary>Скорость объёмного покачивания карточки.</summary>
+        public double Tilt3DSpeed { get; set; } = 0.6;
 
         /// <summary>Множитель гравитации (1 — обычная, 0.2 — «лунная», 3 — «тяжёлая»).</summary>
         public double Gravity { get; set; } = 1.0;

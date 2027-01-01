@@ -1251,6 +1251,26 @@
                                     Value="0.35" />
                             </StackPanel>
 
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageTilt3DLabel" Text="Объёмный наклон 3D: 0.00" />
+                                <Slider
+                                    x:Name="CollageTilt3DSlider"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    StepFrequency="0.05"
+                                    Value="0" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="CollageTilt3DSpeedLabel" Text="Скорость наклона: 0.60" />
+                                <Slider
+                                    x:Name="CollageTilt3DSpeedSlider"
+                                    Maximum="3"
+                                    Minimum="0.1"
+                                    StepFrequency="0.05"
+                                    Value="0.6" />
+                            </StackPanel>
+
                             <Button
                                 x:Name="AddPhotosButton"
                                 HorizontalAlignment="Stretch"

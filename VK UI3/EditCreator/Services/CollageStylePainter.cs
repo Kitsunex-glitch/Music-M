@@ -34,6 +34,9 @@ namespace VK_UI3.EditCreator.Services
         /// <summary>Визуальный стиль именно этой карточки.</summary>
         public CollageStyle Style;
 
+        /// <summary>Показывать «рубашку» карточки (3D-переворот).</summary>
+        public bool ShowBack;
+
         public CollageSettings Settings;
     }
 
@@ -51,6 +54,12 @@ namespace VK_UI3.EditCreator.Services
 
             if (ctx.Image == null)
                 ctx.Image = ctx.Bitmap;
+
+            if (ctx.ShowBack)
+            {
+                DrawCardBack(ds, ctx);
+                return;
+            }
 
             switch (ctx.Style)
             {
@@ -100,6 +109,36 @@ namespace VK_UI3.EditCreator.Services
                     DrawGravity(ds, ctx);
                     break;
             }
+        }
+
+        // ---- Рубашка карточки (для 3D-переворота) ----
+
+        private static void DrawCardBack(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+            float radius = (float)Math.Clamp(ctx.Settings.CornerRadius, 0.0, Math.Min(w, h) * 0.5);
+
+            DrawShadow(ds, ctx, new Rect(0, 0, w, h), radius);
+
+            // Тёмная «рубашка».
+            ds.FillRoundedRectangle(new Rect(0, 0, w, h), radius, radius,
+                WithAlpha(Color.FromArgb(255, 30, 36, 52), ctx.Alpha));
+
+            // Диагональный узор.
+            var line = Color.FromArgb((byte)(38 * ctx.Alpha), 255, 255, 255);
+            float step = Math.Max(14f, w * 0.07f);
+
+            using (var geometry = CanvasGeometry.CreateRoundedRectangle(ds, new Rect(0, 0, w, h), radius, radius))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                for (float i = -h; i < w + h; i += step)
+                    ds.DrawLine(i, 0, i + h, h, line, 1.5f);
+            }
+
+            // Рамка.
+            ds.DrawRoundedRectangle(new Rect(0, 0, w, h), radius, radius,
+                WithAlpha(Color.FromArgb(255, 90, 100, 120), ctx.Alpha), Math.Max(2f, w * 0.01f));
         }
 
         // ---- Базовый стиль ----

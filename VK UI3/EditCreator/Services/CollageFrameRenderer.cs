@@ -204,6 +204,7 @@ namespace VK_UI3.EditCreator.Services
             float scale = 1f;
             float scaleX = 1f;
             float angle = baseAngle;
+            float angleY = 0f;
             float alpha = 1f;
 
             switch (card.EnterStyle)
@@ -329,6 +330,25 @@ namespace VK_UI3.EditCreator.Services
                     scale = 0.7f + 0.3f * ease;
                     break;
                 }
+
+                case CollageEnterStyle.Flip3D:
+                {
+                    // 3D-переворот: карточка повёрнута рубашкой (180°) и
+                    // разворачивается к зрителю картинкой (0°).
+                    float p = (float)Math.Clamp(animLocal / enter, 0.0, 1.0);
+                    float ease = EaseOutCubic(p);
+
+                    angleY = (float)(Math.PI * (1.0 - ease));
+                    scale = 0.85f + 0.15f * ease;
+                    break;
+                }
+            }
+
+            // Объёмный наклон карточки в 3D (покачивание вокруг вертикальной оси).
+            if (_settings.Tilt3D > 0.001)
+            {
+                double speed = Math.Max(0.05, _settings.Tilt3DSpeed);
+                angleY += (float)(Math.Sin(local * speed * Math.PI * 2.0 + card.Slot * 1.3) * _settings.Tilt3D * 0.6);
             }
 
             // Реакция на амплитуду музыки.
@@ -348,7 +368,7 @@ namespace VK_UI3.EditCreator.Services
             if (alpha <= 0.01f)
                 return;
 
-            DrawCardImage(ds, card, bitmap, x, y, cardW, cardH, scale, scaleX, angle, alpha, local, energy);
+            DrawCardImage(ds, card, bitmap, x, y, cardW, cardH, scale, scaleX, angle, angleY, alpha, local, energy);
         }
 
         private void DrawCardImage(
@@ -362,13 +382,26 @@ namespace VK_UI3.EditCreator.Services
             float scale,
             float scaleX,
             float angle,
+            float angleY,
             float alpha,
             double localSeconds,
             float energy)
         {
+            // 3D-поворот вокруг вертикальной оси: ширина сжимается по cos,
+            // а перспектива добавляется лёгким вертикальным скосом.
+            float cosY = (float)Math.Cos(angleY);
+            float sinY = (float)Math.Sin(angleY);
+
+            bool showBack = cosY < 0f;
+            float depthScale = Math.Max(0.02f, Math.Abs(cosY));
+            float skew = sinY * 0.18f;
+
+            var shear = new Matrix3x2(1f, skew, 0f, 1f, 0f, 0f);
+
             var transform =
                 Matrix3x2.CreateTranslation(-cardW / 2f, -cardH / 2f) *
-                Matrix3x2.CreateScale(scaleX, scale) *
+                Matrix3x2.CreateScale(scaleX * depthScale, scale) *
+                shear *
                 Matrix3x2.CreateRotation(angle) *
                 Matrix3x2.CreateTranslation(x, y);
 
@@ -392,6 +425,7 @@ namespace VK_UI3.EditCreator.Services
                     Energy = energy,
                     Slot = card.Slot,
                     Style = card.Style,
+                    ShowBack = showBack,
                     Settings = _settings,
                 });
             }

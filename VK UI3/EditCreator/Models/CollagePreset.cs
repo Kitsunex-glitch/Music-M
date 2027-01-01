@@ -172,6 +172,28 @@ namespace VK_UI3.EditCreator.Models
             },
             new CollagePreset
             {
+                Name = "3D-переворот",
+                Description = "Карточки разворачиваются в 3D из рубашки к картинке.",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.Gravity,
+                    EnterStyle = CollageEnterStyle.Flip3D,
+                    Gravity = 1.0,
+                    Bounciness = 0.3,
+                    RotationAmount = 0.15,
+                    CardScale = 0.72,
+                    CornerRadius = 24,
+                    BorderWidth = 5,
+                    ShadowBlur = 26,
+                    PulseAmount = 0.08,
+                    MaxConcurrent = 1,
+                    ShowBorder = true,
+                    Tilt3D = 0.35,
+                    Tilt3DSpeed = 0.5,
+                }
+            },
+            new CollagePreset
+            {
                 Name = "Глянцевый Polaroid",
                 Description = "Белая глянцевая рамка, диагональный блик и отражение.",
                 Settings = new CollageSettings
