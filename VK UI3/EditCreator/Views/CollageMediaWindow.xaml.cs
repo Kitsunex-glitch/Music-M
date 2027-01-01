@@ -189,12 +189,15 @@ namespace VK_UI3.EditCreator.Views
 
         private void LoadExistingCollageItems()
         {
+            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var item in _project.CollageItems)
             {
                 if (item == null || string.IsNullOrWhiteSpace(item.Path))
                     continue;
 
-                if (_items.Any(i => string.Equals(i.Path, item.Path, StringComparison.OrdinalIgnoreCase)))
+                // Один и тот же файл не должен попасть в медиатеку дважды.
+                if (!known.Add(item.Path))
                     continue;
 
                 var libraryItem = CreateLibraryItem(item.Path, item.IsVideo);
@@ -441,8 +444,18 @@ namespace VK_UI3.EditCreator.Views
         private void AddPaths(IEnumerable<string> paths)
         {
             int added = 0;
+            int skipped = 0;
 
             var newItems = new List<MediaLibraryItem>();
+
+            // Множество уже известных путей — чтобы не сканировать список
+            // целиком на каждый файл (на больших папках это O(n²)).
+            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var existing in _items)
+            {
+                if (!string.IsNullOrWhiteSpace(existing.Path))
+                    known.Add(existing.Path);
+            }
 
             foreach (var path in paths)
             {
@@ -452,8 +465,12 @@ namespace VK_UI3.EditCreator.Views
                 if (!IsSupportedExtension(path))
                     continue;
 
-                if (_items.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase)))
+                // Дубликат: такой файл уже есть в медиатеке (или в этой же пачке).
+                if (!known.Add(path))
+                {
+                    skipped++;
                     continue;
+                }
 
                 var item = CreateLibraryItem(path);
                 item.InCollage = true;
@@ -479,7 +496,13 @@ namespace VK_UI3.EditCreator.Views
             {
                 CollageFrameRenderer.ClearCache();
                 CollageChanged?.Invoke(this, EventArgs.Empty);
-                StatusText.Text = $"Добавлено в коллаж: {added}";
+                StatusText.Text = skipped > 0
+                    ? $"Добавлено в коллаж: {added}, пропущено дубликатов: {skipped}"
+                    : $"Добавлено в коллаж: {added}";
+            }
+            else if (skipped > 0)
+            {
+                StatusText.Text = $"Все файлы уже в коллаже (пропущено дубликатов: {skipped})";
             }
 
             ApplySort();
@@ -665,11 +688,17 @@ namespace VK_UI3.EditCreator.Views
 
             foreach (var item in selected)
             {
-                var existing = _project.CollageItems
-                    .FirstOrDefault(c => string.Equals(c.Path, item.Path, StringComparison.OrdinalIgnoreCase));
-
-                if (existing != null)
-                    _project.CollageItems.Remove(existing);
+                // Убираем все вхождения этого пути (на случай, если дубликат
+                // всё же успел попасть в коллаж раньше).
+                for (int i = _project.CollageItems.Count - 1; i >= 0; i--)
+                {
+                    var candidate = _project.CollageItems[i];
+                    if (candidate != null &&
+                        string.Equals(candidate.Path, item.Path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _project.CollageItems.RemoveAt(i);
+                    }
+                }
 
                 _items.Remove(item);
                 removed++;
