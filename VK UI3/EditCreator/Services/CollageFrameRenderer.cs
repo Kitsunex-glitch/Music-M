@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using FFMediaToolkit.Decoding;
 using FFMediaToolkit.Graphics;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Brushes;
+using Microsoft.Graphics.Canvas.Geometry;
 using VK_UI3.EditCreator.Models;
 using Windows.Foundation;
 using Windows.UI;
@@ -376,6 +378,15 @@ namespace VK_UI3.EditCreator.Services
         /// <summary>Есть ли в таймлайне карточки, вытягиваемые из кучи.</summary>
         private readonly bool _anyPile;
 
+        /// <summary>Есть ли в таймлайне карточки в режиме «доска расследования».</summary>
+        private readonly bool _anyBoard;
+
+        /// <summary>Кэш раскладки снимков на стене (позиции в координатах стены).</summary>
+        private Vector2[] _boardLayout;
+        private int _boardLayoutCount = -1;
+        private float _boardLayoutWidth;
+        private float _boardLayoutHeight;
+
         /// <summary>Кэш траектории падения фотографий в кучу.</summary>
         private PileTrajectory _pileTrajectory;
         private int _pileTrajectoryCount = -1;
@@ -416,6 +427,8 @@ namespace VK_UI3.EditCreator.Services
                     }
                     else if (card.EnterStyle == CollageEnterStyle.Pile)
                         _anyPile = true;
+                    else if (card.EnterStyle == CollageEnterStyle.Board)
+                        _anyBoard = true;
 
                     if (!_itemFirstStart.TryGetValue(card.ItemIndex, out var first) ||
                         card.StartSeconds < first)
@@ -697,6 +710,16 @@ namespace VK_UI3.EditCreator.Services
             if (!Enabled || ds == null || width <= 1f || height <= 1f)
                 return;
 
+            // Доска расследования — полностью собственный сценарий: стена,
+            // камера по нити и появление снимков. Обычный пайплайн карточек
+            // здесь не используется.
+            if (_anyBoard)
+            {
+                DrawBoardScene(ds, width, height, t, energy);
+                DrawBeatFlash(ds, width, height, t);
+                return;
+            }
+
             var activeCards = new List<CollageCard>(_timeline.CardsAt(t));
 
             // Фон: дождь из фотографий и/или куча, из которой вытягиваются снимки.
@@ -751,6 +774,648 @@ namespace VK_UI3.EditCreator.Services
                     continue;
 
                 DrawSimpleCard(ds, p.ItemIndex, bitmap, x, y, cw, ch, 0.85f, angle, angleY, 0.55f, t, energy);
+            }
+        }
+
+        // ---- Доска расследования ----
+
+        /// <summary>Во сколько раз фоновые снимки на стене меньше активной карточки.</summary>
+        private const float BoardCardScaleFactor = 0.52f;
+
+        /// <summary>Длительность переезда камеры от одного снимка к другому, сек.</summary>
+        private const double BoardCameraMoveSeconds = 0.9;
+
+        /// <summary>Длительность «прикрепления» снимка к стене, сек.</summary>
+        private const double BoardAppearSeconds = 0.45;
+
+        /// <summary>
+        /// Полностью собственный сценарий «доски расследования»: стена со всеми
+        /// снимками, камера едет по красной нити от снимка к снимку, а сами снимки
+        /// появляются (прикрепляются к стене) в момент своей карточки.
+        /// </summary>
+        private void DrawBoardScene(
+            CanvasDrawingSession ds,
+            float width,
+            float height,
+            double t,
+            float energy)
+        {
+            if (_items == null || _items.Count == 0)
+                return;
+
+            var layout = GetBoardLayout(width, height);
+            if (layout == null || layout.Length == 0)
+                return;
+
+            // Текущая карточка — с самым поздним стартом, который уже наступил.
+            CollageCard current = null;
+            if (_timeline?.Cards != null)
+            {
+                foreach (var c in _timeline.Cards)
+                {
+                    if (c.StartSeconds <= t && (current == null || c.StartSeconds > current.StartSeconds))
+                        current = c;
+                }
+            }
+
+            int currentItem = current != null ? Math.Clamp(current.ItemIndex, 0, layout.Length - 1) : -1;
+
+            // Камера: плавно едет по нити от предыдущего снимка к текущему.
+            GetBoardCamera(layout, current, t, out float camX, out float camY);
+
+            float centerX = width * 0.5f;
+            float centerY = height * 0.5f;
+
+            // ---- Стена (в экранных координатах) ----
+            float wallOpacity = (float)Math.Clamp(_settings.BoardWallOpacity, 0.0, 1.0);
+            var wallColor = _settings.BoardWallColor;
+
+            if (wallOpacity > 0.001f)
+            {
+                ds.FillRectangle(new Rect(0, 0, width, height),
+                    Color.FromArgb((byte)(255 * wallOpacity), wallColor.R, wallColor.G, wallColor.B));
+            }
+
+            // Крапинки «пробки» — темнее цвета стены, с учётом её прозрачности.
+            if (wallOpacity > 0.001f)
+            {
+                byte speckR = (byte)Math.Clamp(wallColor.R * 0.5, 0, 255);
+                byte speckG = (byte)Math.Clamp(wallColor.G * 0.5, 0, 255);
+                byte speckB = (byte)Math.Clamp(wallColor.B * 0.5, 0, 255);
+
+                var rnd = new Random(4242);
+                for (int i = 0; i < 240; i++)
+                {
+                    float sx = (float)(rnd.NextDouble() * width);
+                    float sy = (float)(rnd.NextDouble() * height);
+                    float sr = (float)(1.0 + rnd.NextDouble() * 2.4);
+                    byte a = (byte)((26 + rnd.Next(0, 36)) * wallOpacity);
+                    ds.FillCircle(sx, sy, sr, Color.FromArgb(a, speckR, speckG, speckB));
+                }
+            }
+
+            float photoScale = (float)Math.Clamp(_settings.BoardPhotoScale, 0.2, 1.0);
+            float cardW = width * (float)Math.Clamp(_settings.CardScale, 0.2, 1.2) * photoScale;
+
+            // ---- Прогресс появления и масштаб каждого снимка ----
+            var appear = new float[layout.Length];
+            var scales = new float[layout.Length];
+
+            for (int i = 0; i < layout.Length; i++)
+            {
+                double start = GetItemAppearStart(i);
+                float p = (float)Math.Clamp((t - start) / BoardAppearSeconds, 0.0, 1.0);
+                appear[i] = p;
+
+                // Появление: снимок «втыкается» в стену — чуть больше, с наклоном,
+                // затем садится на место.
+                float ease = 1f - (float)Math.Pow(1.0 - p, 3.0);
+                float overshoot = (float)Math.Sin(p * Math.PI) * 0.10f;
+                scales[i] = 0.55f + 0.45f * ease + overshoot;
+            }
+
+            float dim = (float)Math.Clamp(_settings.BoardDim, 0.0, 0.9);
+
+            // ---- Снимки на стене ----
+            // Текущий рисуем последним, чтобы он был поверх остальных.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < layout.Length; i++)
+                {
+                    bool isCurrent = i == currentItem;
+                    if ((pass == 0) == isCurrent)
+                        continue;
+
+                    float p = appear[i];
+                    if (p <= 0f)
+                        continue; // снимок ещё не появился
+
+                    if (!_bitmaps.TryGetValue(i, out var bitmap) || bitmap == null)
+                        continue;
+
+                    float aspect = GetAspect(bitmap);
+                    float cw = cardW;
+                    float ch = cw * aspect;
+
+                    float x = layout[i].X - camX + centerX;
+                    float y = layout[i].Y - camY + centerY;
+
+                    // За пределами кадра — не тратим время.
+                    if (x < -cw * 1.6f || x > width + cw * 1.6f ||
+                        y < -ch * 1.6f || y > height + ch * 1.6f)
+                        continue;
+
+                    float ease = 1f - (float)Math.Pow(1.0 - p, 3.0);
+                    float scale = scales[i];
+
+                    float baseAngle = (((i * 37) % 11) - 5) * 0.02f;
+                    float angle = baseAngle + (1f - ease) * 0.35f * ((i % 2 == 0) ? 1f : -1f);
+
+                    float alpha = isCurrent ? 1.0f : (1.0f - dim);
+                    alpha *= Math.Clamp(p * 1.4f, 0f, 1f);
+
+                    DrawBoardPhoto(ds, i, bitmap, x, y, cw * scale, ch * scale, angle, alpha);
+
+                    // Вспышка-«гвоздь» в момент прикрепления.
+                    if (p < 1f)
+                    {
+                        var nail = GetBoardNailWorld(i, layout[i], cardW * scale, camX, camY, centerX, centerY);
+                        float flash = 1f - p;
+                        float r = Math.Max(6f, cw * 0.09f) * (0.6f + flash);
+                        ds.FillCircle(nail.X, nail.Y, r, Color.FromArgb((byte)(120 * flash), 255, 240, 200));
+                    }
+                }
+            }
+
+            // ---- Красные нити: от гвоздя к гвоздю, с провисанием ----
+            // Рисуются ПОСЛЕ снимков, чтобы лежать поверх фотографий.
+            // Нить появляется только в момент, когда камера начинает переезд
+            // к следующему снимку (то есть когда стартует его карточка).
+            var thread = Color.FromArgb(235, 200, 30, 30);
+            float threadWidth = Math.Max(2f, width * 0.0035f);
+
+            var hasThread = new bool[layout.Length];
+
+            if (_settings.BoardShowThreads)
+            {
+                // Связи между снимками просчитаны заранее (см. GetBoardLinks):
+                // известно, от какой фотографии к какой идёт нить.
+                var links = GetBoardLinks(layout.Length);
+
+                float sagFactor = (float)Math.Clamp(_settings.BoardThreadSag, 0.0, 1.0);
+
+                foreach (var (a, b) in links)
+                {
+                    if (appear[a] <= 0f || appear[b] <= 0f)
+                        continue;
+
+                    hasThread[a] = true;
+                    hasThread[b] = true;
+
+                    var nailA = GetBoardNailWorld(a, layout[a], cardW * scales[a], camX, camY, centerX, centerY);
+                    var nailB = GetBoardNailWorld(b, layout[b], cardW * scales[b], camX, camY, centerX, centerY);
+
+                    // Фаза покачивания — своя у каждой нити.
+                    float phase = a * 1.7f + b * 2.3f;
+
+                    float sway = (float)Math.Clamp(_settings.BoardThreadSway, 0.0, 1.0);
+                    float swaySpeed = (float)Math.Clamp(_settings.BoardThreadSwaySpeed, 0.1, 4.0);
+
+                    DrawSaggingThread(ds, nailA, nailB, thread, threadWidth, sagFactor, t, phase, sway, swaySpeed);
+                }
+            }
+
+            // ---- Гвозди поверх нитей ----
+            // Рисуем только те гвозди, к которым реально привязана хотя бы одна нить:
+            // «пустых» гвоздей на стене быть не должно.
+            for (int i = 0; i < layout.Length; i++)
+            {
+                if (!hasThread[i])
+                    continue;
+
+                if (appear[i] <= 0f)
+                    continue;
+
+                if (!_bitmaps.TryGetValue(i, out var bmp) || bmp == null)
+                    continue;
+
+                var nail = GetBoardNailWorld(i, layout[i], cardW * scales[i], camX, camY, centerX, centerY);
+                float nailAlpha = (i == currentItem ? 1.0f : (1.0f - dim))
+                                  * Math.Clamp(appear[i] * 1.4f, 0f, 1f);
+
+                float nailScale = (float)Math.Clamp(_settings.BoardNailSize, 0.3, 3.0);
+                DrawBoardNail(ds, nail.X, nail.Y, Math.Max(4f, cardW * 0.024f) * nailScale, nailAlpha);
+            }
+        }
+
+        /// <summary>Момент, когда снимок появляется на стене (старт его первой карточки).</summary>
+        private double GetItemAppearStart(int itemIndex)
+        {
+            if (_itemFirstStart.TryGetValue(itemIndex, out var start))
+                return start;
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Раскладка снимков на стене: детерминированная сетка 3×N с разбросом,
+        /// чтобы доска выглядела «живой», а не строгой таблицей.
+        /// </summary>
+        private Vector2[] GetBoardLayout(float width, float height)
+        {
+            int count = _items?.Count ?? 0;
+            if (count <= 0)
+                return null;
+
+            if (_boardLayout != null &&
+                _boardLayoutCount == count &&
+                Math.Abs(_boardLayoutWidth - width) < 0.5f &&
+                Math.Abs(_boardLayoutHeight - height) < 0.5f)
+            {
+                return _boardLayout;
+            }
+
+            var result = new Vector2[count];
+
+            // Плотность: чем больше, тем меньше ячейка и ближе снимки друг к другу.
+            float density = (float)Math.Clamp(_settings.BoardDensity, 0.3, 2.5);
+            float cellW = width * 0.95f / density;
+            float cellH = height * 0.95f / density;
+
+            // Разброс: 0 — ровная сетка, 1 — снимки сильно вразнобой.
+            float scatter = (float)Math.Clamp(_settings.BoardScatter, 0.0, 1.0);
+
+            for (int i = 0; i < count; i++)
+            {
+                int col = i % 3;
+                int row = i / 3;
+
+                var rnd = new Random(_settings.RandomSeed * 7919 + i * 104729);
+                float jx = (float)(rnd.NextDouble() - 0.5) * cellW * scatter;
+                float jy = (float)(rnd.NextDouble() - 0.5) * cellH * scatter;
+
+                result[i] = new Vector2(col * cellW + jx, row * cellH + jy);
+            }
+
+            _boardLayout = result;
+            _boardLayoutCount = count;
+            _boardLayoutWidth = width;
+            _boardLayoutHeight = height;
+
+            return result;
+        }
+
+        /// <summary>
+        /// Позиция камеры: плавно едет по нити от предыдущего снимка к текущему.
+        /// </summary>
+        private void GetBoardCamera(
+            Vector2[] layout,
+            CollageCard current,
+            double t,
+            out float camX,
+            out float camY)
+        {
+            if (current == null)
+            {
+                camX = layout[0].X;
+                camY = layout[0].Y;
+                return;
+            }
+
+            int curIdx = Math.Clamp(current.ItemIndex, 0, layout.Length - 1);
+            var target = layout[curIdx];
+
+            // Предыдущая карточка в таймлайне.
+            CollageCard prev = null;
+            if (_timeline?.Cards != null)
+            {
+                foreach (var c in _timeline.Cards)
+                {
+                    if (c.StartSeconds < current.StartSeconds &&
+                        (prev == null || c.StartSeconds > prev.StartSeconds))
+                    {
+                        prev = c;
+                    }
+                }
+            }
+
+            var from = prev != null
+                ? layout[Math.Clamp(prev.ItemIndex, 0, layout.Length - 1)]
+                : target;
+
+            float speed = (float)Math.Clamp(_settings.BoardCameraSpeed, 0.2, 4.0);
+            double moveSeconds = BoardCameraMoveSeconds / speed;
+
+            double p = Math.Clamp((t - current.StartSeconds) / moveSeconds, 0.0, 1.0);
+            // Плавное замедление (smoothstep).
+            p = p * p * (3.0 - 2.0 * p);
+
+            camX = from.X + (target.X - from.X) * (float)p;
+            camY = from.Y + (target.Y - from.Y) * (float)p;
+        }
+
+        /// <summary>Фоновый снимок на стене: белая рамка, объёмная тень, 3D-наклон и гвоздь.</summary>
+        private void DrawBoardPhoto(
+            CanvasDrawingSession ds,
+            int itemIndex,
+            CanvasBitmap bitmap,
+            float x,
+            float y,
+            float cardW,
+            float cardH,
+            float angle,
+            float alpha,
+            float tiltX = 0f,
+            float tiltY = 0f)
+        {
+            // 3D-наклон: снимок «отворачивается» от центра кадра — появляется объём.
+            var shear = new Matrix3x2(1f, tiltY, tiltX, 1f, 0f, 0f);
+
+            var transform =
+                Matrix3x2.CreateTranslation(-cardW / 2f, -cardH / 2f) *
+                shear *
+                Matrix3x2.CreateRotation(angle) *
+                Matrix3x2.CreateTranslation(x, y);
+
+            var previous = ds.Transform;
+            ds.Transform = transform * previous;
+
+            try
+            {
+                float border = Math.Max(3f, cardW * 0.035f);
+                var frame = new Rect(-border, -border, cardW + border * 2, cardH + border * 2);
+
+                // Объёмная тень: несколько слоёв с нарастающим смещением.
+                for (int s = 3; s >= 1; s--)
+                {
+                    float off = s * 3.5f;
+                    byte a = (byte)(26 * alpha / s);
+                    ds.FillRectangle(new Rect(frame.X + off, frame.Y + off * 1.4f, frame.Width, frame.Height),
+                        Color.FromArgb(a, 0, 0, 0));
+                }
+
+                // Белая рамка.
+                ds.FillRectangle(frame, Color.FromArgb((byte)(255 * alpha), 248, 246, 240));
+
+                // Тонкая тень под рамкой — «толщина» картона.
+                ds.DrawRectangle(frame, Color.FromArgb((byte)(60 * alpha), 0, 0, 0), 1.5f);
+
+                // Само фото.
+                var size = bitmap.SizeInPixels;
+                using (var geometry = CanvasGeometry.CreateRectangle(ds, new Rect(0, 0, cardW, cardH)))
+                using (var layer = ds.CreateLayer(alpha, geometry))
+                {
+                    ds.DrawImage(bitmap, new Rect(0, 0, cardW, cardH),
+                        new Rect(0, 0, size.Width, size.Height));
+                }
+
+                // Блик по верхнему левому краю — глянец и объём.
+                using (var gloss = new CanvasLinearGradientBrush(ds,
+                    Color.FromArgb((byte)(70 * alpha), 255, 255, 255),
+                    Color.FromArgb(0, 255, 255, 255))
+                {
+                    StartPoint = new Vector2(0, 0),
+                    EndPoint = new Vector2(cardW * 0.7f, cardH * 0.7f),
+                })
+                {
+                    ds.FillRectangle(new Rect(0, 0, cardW, cardH), gloss);
+                }
+
+                // Затемнение по нижнему правому краю — «толщина» снимка.
+                using (var shade = new CanvasLinearGradientBrush(ds,
+                    Color.FromArgb(0, 0, 0, 0),
+                    Color.FromArgb((byte)(60 * alpha), 0, 0, 0))
+                {
+                    StartPoint = new Vector2(cardW * 0.4f, cardH * 0.4f),
+                    EndPoint = new Vector2(cardW, cardH),
+                })
+                {
+                    ds.FillRectangle(new Rect(0, 0, cardW, cardH), shade);
+                }
+
+                // Гвоздь здесь НЕ рисуется: он рисуется отдельно поверх нитей
+                // и только у тех снимков, к которым привязана хотя бы одна нить.
+            }
+            finally
+            {
+                ds.Transform = previous;
+            }
+        }
+
+        /// <summary>Кэш связей между снимками (кто с кем соединён нитью).</summary>
+        private List<(int A, int B)> _boardLinks;
+        private int _boardLinksCount = -1;
+
+        /// <summary>
+        /// Заранее просчитанный граф связей: от какой фотографии к какой идёт нить.
+        /// Строится один раз по порядку карточек в таймлайне (плюс перекрёстные связи),
+        /// чтобы во время отрисовки не гадать, кого с кем соединять.
+        /// </summary>
+        private List<(int A, int B)> GetBoardLinks(int itemCount)
+        {
+            if (_boardLinks != null && _boardLinksCount == itemCount)
+                return _boardLinks;
+
+            var links = new List<(int A, int B)>();
+            var seen = new HashSet<long>();
+
+            void Add(int a, int b)
+            {
+                if (a < 0 || b < 0 || a >= itemCount || b >= itemCount || a == b)
+                    return;
+
+                int lo = Math.Min(a, b);
+                int hi = Math.Max(a, b);
+                long key = ((long)lo << 32) | (uint)hi;
+
+                if (seen.Add(key))
+                    links.Add((a, b));
+            }
+
+            // Цепочка по порядку карточек: каждая следующая карточка цепляется
+            // к предыдущей — именно по этой нити поедет камера.
+            if (_timeline?.Cards != null)
+            {
+                var ordered = _timeline.Cards
+                    .OrderBy(c => c.StartSeconds)
+                    .ToList();
+
+                for (int i = 0; i + 1 < ordered.Count; i++)
+                    Add(ordered[i].ItemIndex, ordered[i + 1].ItemIndex);
+            }
+
+            // Перекрёстные связи — чтобы к одному гвоздю цеплялось несколько нитей.
+            int extraCount = Math.Clamp(_settings.BoardExtraThreads, 0, 3);
+            for (int i = 0; i < itemCount; i++)
+            {
+                for (int k = 0; k < extraCount; k++)
+                {
+                    int extra = GetBoardExtraLink(i, k, itemCount);
+                    if (extra >= 0)
+                        Add(i, extra);
+                }
+            }
+
+            _boardLinks = links;
+            _boardLinksCount = itemCount;
+
+            return links;
+        }
+
+        /// <summary>
+        /// «Перекрёстная» связь для снимка: ещё один снимок, к которому тянется нить.
+        /// Детерминированно, чтобы к одному гвоздю цеплялось несколько нитей.
+        /// </summary>
+        private static int GetBoardExtraLink(int itemIndex, int slot, int count)
+        {
+            if (count <= 2)
+                return -1;
+
+            var rnd = new Random(31337 + itemIndex * 6151 + slot * 7919);
+
+            // Пробуем несколько раз, чтобы не попасть в соседа по цепочке.
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                int candidate = rnd.Next(0, count);
+
+                if (candidate == itemIndex || candidate == itemIndex + 1 || candidate == itemIndex - 1)
+                    continue;
+
+                return candidate;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Локальная позиция гвоздя на снимке (относительно центра карточки).
+        /// Детерминированно зависит от индекса элемента.
+        /// </summary>
+        private static Vector2 GetBoardNailLocal(int itemIndex, float cardW, float cardH)
+        {
+            var rnd = new Random(9001 + itemIndex * 7919);
+            float nx = (float)(0.15 + rnd.NextDouble() * 0.7) * cardW;
+            float ny = (float)(0.12 + rnd.NextDouble() * 0.35) * cardH;
+
+            return new Vector2(nx - cardW * 0.5f, ny - cardH * 0.5f);
+        }
+
+        /// <summary>
+        /// Мировая (экранная) позиция гвоздя снимка с учётом камеры и наклона карточки.
+        /// </summary>
+        private Vector2 GetBoardNailWorld(
+            int itemIndex,
+            Vector2 boardPos,
+            float cardW,
+            float camX,
+            float camY,
+            float centerX,
+            float centerY)
+        {
+            float aspect = 1f;
+            if (_bitmaps.TryGetValue(itemIndex, out var bmp) && bmp != null)
+                aspect = GetAspect(bmp);
+
+            float cw = cardW;
+            float ch = cw * aspect;
+
+            var local = GetBoardNailLocal(itemIndex, cw, ch);
+            float angle = (((itemIndex * 37) % 11) - 5) * 0.02f;
+
+            float cos = (float)Math.Cos(angle);
+            float sin = (float)Math.Sin(angle);
+
+            float rx = local.X * cos - local.Y * sin;
+            float ry = local.X * sin + local.Y * cos;
+
+            return new Vector2(
+                boardPos.X - camX + centerX + rx,
+                boardPos.Y - camY + centerY + ry);
+        }
+
+        /// <summary>Гвоздь с объёмом: тень, шляпка с градиентом, ободок и блик.</summary>
+        private static void DrawBoardNail(CanvasDrawingSession ds, float x, float y, float radius, float alpha)
+        {
+            // Тень на стене.
+            ds.FillCircle(x + radius * 0.45f, y + radius * 0.55f, radius * 1.05f,
+                Color.FromArgb((byte)(90 * alpha), 0, 0, 0));
+
+            // Шляпка с градиентом.
+            using (var brush = new CanvasRadialGradientBrush(ds,
+                Color.FromArgb((byte)(255 * alpha), 120, 124, 132),
+                Color.FromArgb((byte)(255 * alpha), 28, 30, 36))
+            {
+                Center = new Vector2(x - radius * 0.35f, y - radius * 0.35f),
+                RadiusX = radius * 1.6f,
+                RadiusY = radius * 1.6f,
+            })
+            {
+                ds.FillCircle(x, y, radius, brush);
+            }
+
+            // Ободок.
+            ds.DrawCircle(x, y, radius, Color.FromArgb((byte)(200 * alpha), 12, 12, 16),
+                Math.Max(1f, radius * 0.18f));
+
+            // Блик.
+            ds.FillCircle(x - radius * 0.32f, y - radius * 0.32f, radius * 0.3f,
+                Color.FromArgb((byte)(210 * alpha), 235, 240, 250));
+        }
+
+        /// <summary>
+        /// Провисающая нить между двумя гвоздями: квадратичная кривая с провисанием
+        /// вниз, тенью и бликом — чтобы выглядела объёмной.
+        /// </summary>
+        private static void DrawSaggingThread(
+            CanvasDrawingSession ds,
+            Vector2 a,
+            Vector2 b,
+            Color color,
+            float width,
+            float sagFactor,
+            double t,
+            float phase,
+            float sway,
+            float swaySpeed)
+        {
+            float dx = b.X - a.X;
+            float dy = b.Y - a.Y;
+            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (dist < 1f)
+                return;
+
+            // Провисание: тем сильнее, чем длиннее нить и чем больше настройка.
+            float sag = Math.Min(dist * 0.16f, 90f) * sagFactor;
+
+            // Колыхание: нить едва заметно покачивается во времени (как от сквозняка).
+            // Амплитуда намеренно небольшая — нить не должна «летать».
+            float swayX = (float)Math.Sin(t * 1.1 * swaySpeed + phase) * dist * 0.012f * sway;
+            float swayY = (float)Math.Sin(t * 1.5 * swaySpeed + phase * 1.7) * dist * 0.006f * sway;
+
+            var ctrl = new Vector2(
+                (a.X + b.X) * 0.5f + swayX,
+                (a.Y + b.Y) * 0.5f + sag + swayY);
+
+            const int segments = 18;
+
+            // Тень нити (чуть ниже и темнее).
+            using (var shadowBuilder = new CanvasPathBuilder(ds))
+            {
+                shadowBuilder.BeginFigure(new Vector2(a.X + 2f, a.Y + 3f));
+                for (int s = 1; s <= segments; s++)
+                {
+                    float u = s / (float)segments;
+                    float iu = 1f - u;
+                    float x = iu * iu * a.X + 2f * iu * u * ctrl.X + u * u * b.X;
+                    float y = iu * iu * a.Y + 2f * iu * u * ctrl.Y + u * u * b.Y;
+                    shadowBuilder.AddLine(new Vector2(x + 2f, y + 3f));
+                }
+                shadowBuilder.EndFigure(CanvasFigureLoop.Open);
+
+                using var shadowGeo = CanvasGeometry.CreatePath(shadowBuilder);
+                ds.DrawGeometry(shadowGeo, Color.FromArgb(70, 0, 0, 0), width * 1.2f);
+            }
+
+            // Сама нить.
+            using (var builder = new CanvasPathBuilder(ds))
+            {
+                builder.BeginFigure(a);
+                for (int s = 1; s <= segments; s++)
+                {
+                    float u = s / (float)segments;
+                    float iu = 1f - u;
+                    float x = iu * iu * a.X + 2f * iu * u * ctrl.X + u * u * b.X;
+                    float y = iu * iu * a.Y + 2f * iu * u * ctrl.Y + u * u * b.Y;
+                    builder.AddLine(new Vector2(x, y));
+                }
+                builder.EndFigure(CanvasFigureLoop.Open);
+
+                using var geo = CanvasGeometry.CreatePath(builder);
+
+                ds.DrawGeometry(geo, color, width);
+
+                // Блик по нити — объём.
+                ds.DrawGeometry(geo, Color.FromArgb(90, 255, 200, 200), width * 0.35f);
             }
         }
 

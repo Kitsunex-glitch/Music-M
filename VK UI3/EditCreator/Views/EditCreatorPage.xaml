@@ -1808,6 +1808,136 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Expander>
+
+                            <!--  Доска расследования  -->
+                            <Expander
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Header="Доска расследования"
+                                IsExpanded="False">
+                                <StackPanel Spacing="8">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardDensityLabel" Text="Плотность снимков: 1.00" />
+                                        <Slider
+                                            x:Name="CollageBoardDensitySlider"
+                                            Maximum="2.5"
+                                            Minimum="0.3"
+                                            StepFrequency="0.05"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardPhotoScaleLabel" Text="Размер снимков: 0.52" />
+                                        <Slider
+                                            x:Name="CollageBoardPhotoScaleSlider"
+                                            Maximum="1"
+                                            Minimum="0.2"
+                                            StepFrequency="0.02"
+                                            Value="0.52" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardScatterLabel" Text="Разброс по стене: 0.35" />
+                                        <Slider
+                                            x:Name="CollageBoardScatterSlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.35" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardDimLabel" Text="Затемнение фона: 0.38" />
+                                        <Slider
+                                            x:Name="CollageBoardDimSlider"
+                                            Maximum="0.9"
+                                            Minimum="0"
+                                            StepFrequency="0.02"
+                                            Value="0.38" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardThreadSagLabel" Text="Провисание нитей: 0.50" />
+                                        <Slider
+                                            x:Name="CollageBoardThreadSagSlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.5" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardExtraThreadsLabel" Text="Доп. нитей на гвоздь: 1" />
+                                        <Slider
+                                            x:Name="CollageBoardExtraThreadsSlider"
+                                            Maximum="3"
+                                            Minimum="0"
+                                            StepFrequency="1"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardNailSizeLabel" Text="Размер гвоздей: 1.00" />
+                                        <Slider
+                                            x:Name="CollageBoardNailSizeSlider"
+                                            Maximum="3"
+                                            Minimum="0.3"
+                                            StepFrequency="0.1"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardCameraSpeedLabel" Text="Скорость камеры: 1.00" />
+                                        <Slider
+                                            x:Name="CollageBoardCameraSpeedSlider"
+                                            Maximum="4"
+                                            Minimum="0.2"
+                                            StepFrequency="0.1"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <ToggleSwitch
+                                        x:Name="CollageBoardThreadsToggle"
+                                        Header="Показывать красные нити"
+                                        IsOn="True" />
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardThreadSwayLabel" Text="Покачивание нитей: 0.25" />
+                                        <Slider
+                                            x:Name="CollageBoardThreadSwaySlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.05"
+                                            Value="0.25" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardThreadSwaySpeedLabel" Text="Скорость покачивания: 1.00" />
+                                        <Slider
+                                            x:Name="CollageBoardThreadSwaySpeedSlider"
+                                            Maximum="4"
+                                            Minimum="0.1"
+                                            StepFrequency="0.1"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="CollageBoardWallOpacityLabel" Text="Прозрачность стены: 1.00" />
+                                        <Slider
+                                            x:Name="CollageBoardWallOpacitySlider"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            StepFrequency="0.02"
+                                            Value="1" />
+                                    </StackPanel>
+
+                                    <ColorPicker
+                                        x:Name="CollageBoardWallColorPicker"
+                                        IsAlphaEnabled="False"
+                                        IsColorChannelTextInputVisible="False"
+                                        IsHexInputVisible="True" />
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Expander>
 

@@ -64,6 +64,24 @@ namespace VK_UI3.EditCreator.Services
                 case CollageStyle.Postcard:
                     return BuildPostcard(bitmap);
 
+                case CollageStyle.InvestigationBoard:
+                    return BuildInvestigationBoard(bitmap);
+
+                case CollageStyle.NeonSign:
+                    return BuildNeonSign(bitmap);
+
+                case CollageStyle.Hologram:
+                    return BuildHologram(bitmap);
+
+                case CollageStyle.ComicPanel:
+                    return BuildComicPanel(bitmap);
+
+                case CollageStyle.Blueprint:
+                    return BuildBlueprint(bitmap);
+
+                case CollageStyle.Sticker:
+                    return BuildSticker(bitmap);
+
                 default:
                     return bitmap;
             }
@@ -235,6 +253,79 @@ namespace VK_UI3.EditCreator.Services
             var temp = new TemperatureAndTintEffect { Source = sepia, Temperature = 0.26f, Tint = 0.04f };
             var contrast = new ContrastEffect { Source = temp, Contrast = -0.06f };
             return contrast;
+        }
+
+        // ---- 14. Доска расследования: приглушённый «архивный» снимок ----
+
+        private static ICanvasImage BuildInvestigationBoard(CanvasBitmap bitmap)
+        {
+            var sepia = new SepiaEffect { Source = bitmap, Intensity = 0.35f };
+            var sat = new SaturationEffect { Source = sepia, Saturation = 0.78f };
+            var contrast = new ContrastEffect { Source = sat, Contrast = 0.12f };
+            var temp = new TemperatureAndTintEffect { Source = contrast, Temperature = 0.12f, Tint = 0.02f };
+            return temp;
+        }
+
+        // ---- 15. Неоновая вывеска: контраст и холодный сдвиг ----
+
+        private static ICanvasImage BuildNeonSign(CanvasBitmap bitmap)
+        {
+            var sat = new SaturationEffect { Source = bitmap, Saturation = 1.35f };
+            var contrast = new ContrastEffect { Source = sat, Contrast = 0.22f };
+            var temp = new TemperatureAndTintEffect { Source = contrast, Temperature = -0.18f, Tint = 0.12f };
+            return temp;
+        }
+
+        // ---- 16. Голограмма: холодный монохром и свечение ----
+
+        private static ICanvasImage BuildHologram(CanvasBitmap bitmap)
+        {
+            var sat = new SaturationEffect { Source = bitmap, Saturation = 0.35f };
+            var contrast = new ContrastEffect { Source = sat, Contrast = 0.18f };
+            var temp = new TemperatureAndTintEffect { Source = contrast, Temperature = -0.35f, Tint = 0.25f };
+            var glow = new GaussianBlurEffect
+            {
+                Source = temp,
+                BlurAmount = 0.8f,
+                BorderMode = EffectBorderMode.Hard
+            };
+            return glow;
+        }
+
+        // ---- 17. Комикс-панель: постеризация и высокая насыщенность ----
+
+        private static ICanvasImage BuildComicPanel(CanvasBitmap bitmap)
+        {
+            var posterize = new PosterizeEffect
+            {
+                Source = bitmap,
+                RedValueCount = 5,
+                GreenValueCount = 5,
+                BlueValueCount = 5
+            };
+            var sat = new SaturationEffect { Source = posterize, Saturation = 1.45f };
+            var contrast = new ContrastEffect { Source = sat, Contrast = 0.28f };
+            return contrast;
+        }
+
+        // ---- 18. Чертёж: синий монохром ----
+
+        private static ICanvasImage BuildBlueprint(CanvasBitmap bitmap)
+        {
+            var sat = new SaturationEffect { Source = bitmap, Saturation = 0.15f };
+            var contrast = new ContrastEffect { Source = sat, Contrast = 0.3f };
+            var temp = new TemperatureAndTintEffect { Source = contrast, Temperature = -0.45f, Tint = 0.3f };
+            return temp;
+        }
+
+        // ---- 19. Стикер: сочный, чистый, чуть контрастнее ----
+
+        private static ICanvasImage BuildSticker(CanvasBitmap bitmap)
+        {
+            var sat = new SaturationEffect { Source = bitmap, Saturation = 1.2f };
+            var contrast = new ContrastEffect { Source = sat, Contrast = 0.1f };
+            var exposure = new ExposureEffect { Source = contrast, Exposure = 0.05f };
+            return exposure;
         }
     }
 }

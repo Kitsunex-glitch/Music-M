@@ -1,4 +1,5 @@
 using System;
+using Windows.UI;
 
 namespace VK_UI3.EditCreator.Models
 {
@@ -50,6 +51,13 @@ namespace VK_UI3.EditCreator.Models
         /// Затем нужная фотография вытягивается из кучи на экран.
         /// </summary>
         Pile,
+
+        /// <summary>
+        /// Доска расследования: все снимки развешены на большой стене, камера
+        /// едет по красной нити от одного снимка к другому, соседние снимки
+        /// остаются видны на стене.
+        /// </summary>
+        Board,
 
         /// <summary>Случайный выбор для каждой карточки.</summary>
         Random
@@ -103,7 +111,28 @@ namespace VK_UI3.EditCreator.Models
         Vinyl,
 
         /// <summary>Почтовая открытка: марка, штемпель, падение на стол.</summary>
-        Postcard
+        Postcard,
+
+        /// <summary>
+        /// Доска расследования: пробковая стена, снимки на кнопках-гвоздях,
+        /// красные нити между фотографиями и рукописные пометки.
+        /// </summary>
+        InvestigationBoard,
+
+        /// <summary>Неоновая вывеска: тёмный фон и светящаяся трубка-рамка.</summary>
+        NeonSign,
+
+        /// <summary>Голограмма: синий оттенок, скан-линии и лёгкий глитч.</summary>
+        Hologram,
+
+        /// <summary>Комикс-панель: жирная обводка, жёлтая подложка и лучи-«бах».</summary>
+        ComicPanel,
+
+        /// <summary>Чертёж: синяя калька, белая сетка и размерные линии.</summary>
+        Blueprint,
+
+        /// <summary>Стикер: белая обводка по контуру и отклеившийся уголок.</summary>
+        Sticker
     }
 
     /// <summary>
@@ -270,5 +299,49 @@ namespace VK_UI3.EditCreator.Models
 
         /// <summary>Сколько секунд длится «сваливание» фотографий в кучу.</summary>
         public double PileSettleSeconds { get; set; } = 2.2;
+
+        // ---- Доска расследования (Board) ----
+
+        /// <summary>
+        /// Плотность снимков на стене: 0.5 — редко (снимки далеко друг от друга),
+        /// 1 — обычно, 2 — плотно (стена забита фотографиями).
+        /// </summary>
+        public double BoardDensity { get; set; } = 1.0;
+
+        /// <summary>Размер фоновых снимков на стене относительно активной карточки (0.3..0.9).</summary>
+        public double BoardPhotoScale { get; set; } = 0.52;
+
+        /// <summary>Провисание нитей: 0 — прямые, 1 — сильно провисают.</summary>
+        public double BoardThreadSag { get; set; } = 0.5;
+
+        /// <summary>Сколько дополнительных (перекрёстных) нитей идёт от каждого гвоздя (0..3).</summary>
+        public int BoardExtraThreads { get; set; } = 1;
+
+        /// <summary>Показывать ли красные нити между снимками.</summary>
+        public bool BoardShowThreads { get; set; } = true;
+
+        /// <summary>Размер гвоздей (множитель).</summary>
+        public double BoardNailSize { get; set; } = 1.0;
+
+        /// <summary>Скорость переезда камеры между снимками (множитель).</summary>
+        public double BoardCameraSpeed { get; set; } = 1.0;
+
+        /// <summary>Разброс снимков по стене: 0 — ровная сетка, 1 — сильно вразнобой.</summary>
+        public double BoardScatter { get; set; } = 0.35;
+
+        /// <summary>Затемнение фоновых снимков: 0 — яркие, 1 — почти чёрные.</summary>
+        public double BoardDim { get; set; } = 0.38;
+
+        /// <summary>Цвет стены (пробки) доски расследования.</summary>
+        public Color BoardWallColor { get; set; } = Color.FromArgb(255, 122, 88, 54);
+
+        /// <summary>Прозрачность стены: 0 — стена невидима, 1 — полностью непрозрачна.</summary>
+        public double BoardWallOpacity { get; set; } = 1.0;
+
+        /// <summary>Сила покачивания нитей: 0 — нити неподвижны, 1 — сильно колышутся.</summary>
+        public double BoardThreadSway { get; set; } = 0.25;
+
+        /// <summary>Скорость покачивания нитей (множитель).</summary>
+        public double BoardThreadSwaySpeed { get; set; } = 1.0;
     }
 }

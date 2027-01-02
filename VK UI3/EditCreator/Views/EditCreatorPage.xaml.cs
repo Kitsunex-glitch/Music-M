@@ -1693,6 +1693,21 @@ namespace VK_UI3.EditCreator.Views
             collageBinder.BindSlider("CollagePileSpreadSlider", "PileSpread", "CollagePileSpreadLabel", "Ширина кучи: {0:0.00}");
             collageBinder.BindSlider("CollagePileSettleSlider", "PileSettleSeconds", "CollagePileSettleLabel", "Время сваливания: {0:0.0} с");
 
+            // Доска расследования.
+            collageBinder.BindSlider("CollageBoardDensitySlider", "BoardDensity", "CollageBoardDensityLabel", "Плотность снимков: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardPhotoScaleSlider", "BoardPhotoScale", "CollageBoardPhotoScaleLabel", "Размер снимков: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardScatterSlider", "BoardScatter", "CollageBoardScatterLabel", "Разброс по стене: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardDimSlider", "BoardDim", "CollageBoardDimLabel", "Затемнение фона: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardThreadSagSlider", "BoardThreadSag", "CollageBoardThreadSagLabel", "Провисание нитей: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardExtraThreadsSlider", "BoardExtraThreads", "CollageBoardExtraThreadsLabel", "Доп. нитей на гвоздь: {0:0}");
+            collageBinder.BindSlider("CollageBoardNailSizeSlider", "BoardNailSize", "CollageBoardNailSizeLabel", "Размер гвоздей: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardCameraSpeedSlider", "BoardCameraSpeed", "CollageBoardCameraSpeedLabel", "Скорость камеры: {0:0.00}");
+            collageBinder.BindToggle("CollageBoardThreadsToggle", "BoardShowThreads");
+            collageBinder.BindSlider("CollageBoardWallOpacitySlider", "BoardWallOpacity", "CollageBoardWallOpacityLabel", "Прозрачность стены: {0:0.00}");
+            collageBinder.BindColor("CollageBoardWallColorPicker", "BoardWallColor");
+            collageBinder.BindSlider("CollageBoardThreadSwaySlider", "BoardThreadSway", "CollageBoardThreadSwayLabel", "Покачивание нитей: {0:0.00}");
+            collageBinder.BindSlider("CollageBoardThreadSwaySpeedSlider", "BoardThreadSwaySpeed", "CollageBoardThreadSwaySpeedLabel", "Скорость покачивания: {0:0.00}");
+
             SyncCollageFiltersFromModel();
             SyncSnowCombosFromModel();
             RefreshLayerList();

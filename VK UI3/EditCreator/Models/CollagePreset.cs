@@ -452,6 +452,129 @@ namespace VK_UI3.EditCreator.Models
                     ShowBorder = false,
                 }
             },
+
+            // ---- Новые стили ----
+
+            new CollagePreset
+            {
+                Name = "Доска расследования",
+                Description = "Стена со всеми снимками: камера едет по красной нити от фото к фото.",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.InvestigationBoard,
+                    EnterStyle = CollageEnterStyle.Board,
+                    Gravity = 1.0,
+                    Bounciness = 0.3,
+                    RotationAmount = 0.6,
+                    CardScale = 0.62,
+                    CornerRadius = 0,
+                    BorderWidth = 0,
+                    ShadowBlur = 22,
+                    PulseAmount = 0.04,
+                    MaxConcurrent = 2,
+                    ShowBorder = false,
+                }
+            },
+            new CollagePreset
+            {
+                Name = "Неоновая вывеска",
+                Description = "Тёмный фон и светящаяся трубка, пульсирующая в такт музыке.",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.NeonSign,
+                    EnterStyle = CollageEnterStyle.Pop,
+                    Gravity = 1.0,
+                    Bounciness = 0.35,
+                    RotationAmount = 0.2,
+                    CardScale = 0.68,
+                    CornerRadius = 0,
+                    BorderWidth = 0,
+                    ShadowBlur = 30,
+                    PulseAmount = 0.14,
+                    MaxConcurrent = 1,
+                    ShowBorder = false,
+                }
+            },
+            new CollagePreset
+            {
+                Name = "Голограмма",
+                Description = "Синий монохром, скан-линии и бегущая полоса развёртки.",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.Hologram,
+                    EnterStyle = CollageEnterStyle.Zoom,
+                    Gravity = 1.0,
+                    Bounciness = 0.2,
+                    RotationAmount = 0.1,
+                    CardScale = 0.7,
+                    CornerRadius = 0,
+                    BorderWidth = 0,
+                    ShadowBlur = 18,
+                    PulseAmount = 0.1,
+                    MaxConcurrent = 1,
+                    ShowBorder = false,
+                }
+            },
+            new CollagePreset
+            {
+                Name = "Комикс",
+                Description = "Жирная обводка, жёлтая подложка и лучи-«бах».",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.ComicPanel,
+                    EnterStyle = CollageEnterStyle.Pop,
+                    Gravity = 1.0,
+                    Bounciness = 0.55,
+                    RotationAmount = 0.7,
+                    CardScale = 0.66,
+                    CornerRadius = 0,
+                    BorderWidth = 0,
+                    ShadowBlur = 16,
+                    PulseAmount = 0.12,
+                    MaxConcurrent = 2,
+                    ShowBorder = false,
+                }
+            },
+            new CollagePreset
+            {
+                Name = "Чертёж",
+                Description = "Синяя калька, белая сетка и размерные линии.",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.Blueprint,
+                    EnterStyle = CollageEnterStyle.Slide,
+                    Gravity = 1.0,
+                    Bounciness = 0.25,
+                    RotationAmount = 0.15,
+                    CardScale = 0.64,
+                    CornerRadius = 0,
+                    BorderWidth = 0,
+                    ShadowBlur = 20,
+                    PulseAmount = 0.05,
+                    MaxConcurrent = 1,
+                    ShowBorder = false,
+                }
+            },
+            new CollagePreset
+            {
+                Name = "Стикер",
+                Description = "Белая обводка по контуру и отклеившийся уголок.",
+                Settings = new CollageSettings
+                {
+                    Style = CollageStyle.Sticker,
+                    EnterStyle = CollageEnterStyle.Pop,
+                    Gravity = 1.0,
+                    Bounciness = 0.5,
+                    RotationAmount = 0.55,
+                    CardScale = 0.68,
+                    CornerRadius = 0,
+                    BorderWidth = 0,
+                    ShadowBlur = 20,
+                    PulseAmount = 0.08,
+                    MaxConcurrent = 2,
+                    ShowBorder = false,
+                }
+            },
         };
 
         /// <summary>Копирует настройки пресета в целевой объект (не трогая Enabled).</summary>

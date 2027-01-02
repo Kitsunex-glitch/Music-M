@@ -105,6 +105,24 @@ namespace VK_UI3.EditCreator.Services
                 case CollageStyle.Postcard:
                     DrawPostcard(ds, ctx);
                     break;
+                case CollageStyle.InvestigationBoard:
+                    DrawInvestigationBoard(ds, ctx);
+                    break;
+                case CollageStyle.NeonSign:
+                    DrawNeonSign(ds, ctx);
+                    break;
+                case CollageStyle.Hologram:
+                    DrawHologram(ds, ctx);
+                    break;
+                case CollageStyle.ComicPanel:
+                    DrawComicPanel(ds, ctx);
+                    break;
+                case CollageStyle.Blueprint:
+                    DrawBlueprint(ds, ctx);
+                    break;
+                case CollageStyle.Sticker:
+                    DrawSticker(ds, ctx);
+                    break;
                 default:
                     DrawGravity(ds, ctx);
                     break;
@@ -779,6 +797,383 @@ namespace VK_UI3.EditCreator.Services
 
             ds.DrawText("with love...", new Vector2(w * 0.05f, h + pad * 0.15f),
                 WithAlpha(Color.FromArgb(200, 60, 60, 60), ctx.Alpha), format);
+        }
+
+        // ---- 15. Доска расследования: пробка, гвозди, красные нити ----
+
+        private static void DrawInvestigationBoard(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+
+            float pad = w * 0.07f;
+            var board = new Rect(-pad, -pad, w + pad * 2, h + pad * 2);
+
+            DrawShadow(ds, ctx, board, 2f);
+
+            // Пробковая подложка.
+            ds.FillRectangle(board, WithAlpha(Color.FromArgb(255, 122, 88, 54), ctx.Alpha));
+
+            // Фактура пробки: мелкие крапинки (детерминированно от слота).
+            var rnd = new Random(1337 + ctx.Slot * 31);
+            int specks = 90;
+            for (int i = 0; i < specks; i++)
+            {
+                float sx = (float)(board.X + rnd.NextDouble() * board.Width);
+                float sy = (float)(board.Y + rnd.NextDouble() * board.Height);
+                float sr = (float)(1.0 + rnd.NextDouble() * 2.2);
+                byte a = (byte)(28 + rnd.Next(0, 40));
+                ds.FillCircle(sx, sy, sr, WithAlpha(Color.FromArgb(a, 60, 40, 22), ctx.Alpha));
+            }
+
+            // Белая рамка снимка.
+            float border = Math.Max(4f, w * 0.035f);
+            var frame = new Rect(-border, -border, w + border * 2, h + border * 2);
+            ds.FillRectangle(frame, WithAlpha(Color.FromArgb(255, 248, 246, 240), ctx.Alpha));
+
+            using (var geometry = CanvasGeometry.CreateRectangle(ds, new Rect(0, 0, w, h)))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                ds.DrawImage(ctx.Image, new Rect(0, 0, w, h), ctx.SourceRect);
+            }
+
+            // Лёгкая тень под снимком.
+            ds.DrawRectangle(frame, WithAlpha(Color.FromArgb(60, 0, 0, 0), ctx.Alpha), 1.5f);
+
+            // Один гвоздь в случайном месте снимка (детерминированно от слота).
+            var nailRnd = new Random(9001 + ctx.Slot * 7919);
+            float nx = (float)(0.15 + nailRnd.NextDouble() * 0.7) * w;
+            float ny = (float)(0.12 + nailRnd.NextDouble() * 0.35) * h;
+
+            DrawNail(ds, nx, ny, Math.Max(4f, w * 0.024f), ctx.Alpha);
+        }
+
+        /// <summary>
+        /// Гвоздь с объёмом: тень на стене, шляпка с градиентом, ободок и блик.
+        /// </summary>
+        private static void DrawNail(CanvasDrawingSession ds, float x, float y, float radius, float alpha)
+        {
+            // Тень на стене (смещена вниз-вправо, как от верхнего света).
+            ds.FillCircle(x + radius * 0.45f, y + radius * 0.55f, radius * 1.05f,
+                WithAlpha(Color.FromArgb(90, 0, 0, 0), alpha));
+
+            // Шляпка: тёмный металл с градиентом.
+            using (var brush = new CanvasRadialGradientBrush(ds,
+                WithAlpha(Color.FromArgb(255, 120, 124, 132), alpha),
+                WithAlpha(Color.FromArgb(255, 28, 30, 36), alpha))
+            {
+                Center = new Vector2(x - radius * 0.35f, y - radius * 0.35f),
+                RadiusX = radius * 1.6f,
+                RadiusY = radius * 1.6f,
+            })
+            {
+                ds.FillCircle(x, y, radius, brush);
+            }
+
+            // Ободок.
+            ds.DrawCircle(x, y, radius, WithAlpha(Color.FromArgb(200, 12, 12, 16), alpha), Math.Max(1f, radius * 0.18f));
+
+            // Блик.
+            ds.FillCircle(x - radius * 0.32f, y - radius * 0.32f, radius * 0.3f,
+                WithAlpha(Color.FromArgb(210, 235, 240, 250), alpha));
+        }
+
+        // ---- 16. Неоновая вывеска ----
+
+        private static void DrawNeonSign(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+
+            float pad = w * 0.06f;
+            var frame = new Rect(-pad, -pad, w + pad * 2, h + pad * 2);
+            float radius = Math.Min(w, h) * 0.08f;
+
+            // Тёмная подложка.
+            ds.FillRoundedRectangle(frame, radius, radius, WithAlpha(Color.FromArgb(255, 12, 10, 22), ctx.Alpha));
+
+            using (var geometry = CanvasGeometry.CreateRectangle(ds, new Rect(0, 0, w, h)))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                ds.DrawImage(ctx.Image, new Rect(0, 0, w, h), ctx.SourceRect);
+            }
+
+            // Пульсация неона от энергии трека.
+            float pulse = 0.75f + 0.25f * (float)Math.Clamp(ctx.Energy, 0.0, 1.0);
+
+            var neon = Color.FromArgb(255, 255, 60, 190);
+            var neon2 = Color.FromArgb(255, 60, 220, 255);
+
+            // Свечение: несколько обводок с нарастающей прозрачностью.
+            for (int i = 4; i >= 1; i--)
+            {
+                float spread = i * Math.Max(2f, w * 0.012f);
+                byte a = (byte)Math.Clamp(26 * pulse * (5 - i), 0, 255);
+                var glowRect = new Rect(frame.X - spread, frame.Y - spread,
+                    frame.Width + spread * 2, frame.Height + spread * 2);
+
+                ds.DrawRoundedRectangle(glowRect, radius + spread, radius + spread,
+                    WithAlpha(Color.FromArgb(a, neon.R, neon.G, neon.B), ctx.Alpha), spread * 1.4f);
+            }
+
+            // Сама трубка.
+            ds.DrawRoundedRectangle(frame, radius, radius, WithAlpha(neon, ctx.Alpha), Math.Max(2f, w * 0.012f));
+
+            // Вторая трубка — холодный акцент в углу.
+            float corner = Math.Min(w, h) * 0.22f;
+            float fx = (float)frame.X;
+            float fy = (float)frame.Y;
+            float fw = (float)frame.Width;
+            float fh = (float)frame.Height;
+
+            ds.DrawLine(new Vector2(fx + corner * 0.2f, fy + fh - corner * 0.2f),
+                new Vector2(fx + corner, fy + fh - corner * 0.2f),
+                WithAlpha(neon2, ctx.Alpha), Math.Max(2f, w * 0.01f));
+
+            // Блик на стекле.
+            using var brush = new CanvasLinearGradientBrush(ds,
+                WithAlpha(Color.FromArgb(60, 255, 255, 255), ctx.Alpha),
+                WithAlpha(Color.FromArgb(0, 255, 255, 255), ctx.Alpha))
+            {
+                StartPoint = new Vector2(0, 0),
+                EndPoint = new Vector2(w * 0.6f, h * 0.6f),
+            };
+
+            ds.FillRectangle(new Rect(0, 0, w, h * 0.35f), brush);
+        }
+
+        // ---- 17. Голограмма ----
+
+        private static void DrawHologram(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+
+            float pad = w * 0.04f;
+            var frame = new Rect(-pad, -pad, w + pad * 2, h + pad * 2);
+
+            ds.FillRectangle(frame, WithAlpha(Color.FromArgb(255, 6, 20, 34), ctx.Alpha));
+
+            using (var geometry = CanvasGeometry.CreateRectangle(ds, new Rect(0, 0, w, h)))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                ds.DrawImage(ctx.Image, new Rect(0, 0, w, h), ctx.SourceRect);
+            }
+
+            // Голубой оттенок.
+            ds.FillRectangle(new Rect(0, 0, w, h), WithAlpha(Color.FromArgb(70, 40, 190, 255), ctx.Alpha));
+
+            // Скан-линии.
+            float step = Math.Max(3f, h * 0.018f);
+            var scan = WithAlpha(Color.FromArgb(46, 120, 240, 255), ctx.Alpha);
+            for (float y = 0; y < h; y += step)
+                ds.DrawLine(new Vector2(0, y), new Vector2(w, y), scan, 1f);
+
+            // Бегущая полоса развёртки.
+            float sweep = (float)((ctx.LocalSeconds * 0.55) % 1.0);
+            float sweepY = sweep * h;
+            using (var brush = new CanvasLinearGradientBrush(ds,
+                WithAlpha(Color.FromArgb(0, 150, 255, 255), ctx.Alpha),
+                WithAlpha(Color.FromArgb(120, 150, 255, 255), ctx.Alpha))
+            {
+                StartPoint = new Vector2(0, sweepY - h * 0.08f),
+                EndPoint = new Vector2(0, sweepY),
+            })
+            {
+                ds.FillRectangle(new Rect(0, sweepY - h * 0.08f, w, h * 0.08f), brush);
+            }
+
+            // Уголки-скобки.
+            float len = Math.Min(w, h) * 0.14f;
+            var bracket = WithAlpha(Color.FromArgb(220, 120, 240, 255), ctx.Alpha);
+            float bw = Math.Max(1.5f, w * 0.008f);
+
+            ds.DrawLine(new Vector2(0, 0), new Vector2(len, 0), bracket, bw);
+            ds.DrawLine(new Vector2(0, 0), new Vector2(0, len), bracket, bw);
+            ds.DrawLine(new Vector2(w, 0), new Vector2(w - len, 0), bracket, bw);
+            ds.DrawLine(new Vector2(w, 0), new Vector2(w, len), bracket, bw);
+            ds.DrawLine(new Vector2(0, h), new Vector2(len, h), bracket, bw);
+            ds.DrawLine(new Vector2(0, h), new Vector2(0, h - len), bracket, bw);
+            ds.DrawLine(new Vector2(w, h), new Vector2(w - len, h), bracket, bw);
+            ds.DrawLine(new Vector2(w, h), new Vector2(w, h - len), bracket, bw);
+
+            // Подпись «REC».
+            using var format = new CanvasTextFormat
+            {
+                FontSize = Math.Max(10f, w * 0.05f),
+                FontFamily = "Consolas",
+            };
+
+            ds.DrawText("◉ REC", new Vector2(pad * 0.6f, h - pad * 0.6f - w * 0.05f),
+                WithAlpha(Color.FromArgb(220, 255, 90, 90), ctx.Alpha), format);
+        }
+
+        // ---- 18. Комикс-панель ----
+
+        private static void DrawComicPanel(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+
+            float pad = w * 0.05f;
+            var frame = new Rect(-pad, -pad, w + pad * 2, h + pad * 2);
+
+            // Жёлтая подложка.
+            ds.FillRectangle(frame, WithAlpha(Color.FromArgb(255, 255, 214, 64), ctx.Alpha));
+
+            // Лучи-«бах» из центра.
+            var center = new Vector2(w * 0.5f, h * 0.5f);
+            float maxR = (float)Math.Sqrt(w * w + h * h) * 0.6f;
+            var ray = WithAlpha(Color.FromArgb(70, 255, 120, 40), ctx.Alpha);
+
+            for (int i = 0; i < 16; i++)
+            {
+                double ang = i * Math.PI * 2 / 16 + ctx.Slot * 0.3;
+                var p = new Vector2(
+                    center.X + (float)Math.Cos(ang) * maxR,
+                    center.Y + (float)Math.Sin(ang) * maxR);
+
+                ds.DrawLine(center, p, ray, Math.Max(2f, w * 0.012f));
+            }
+
+            using (var geometry = CanvasGeometry.CreateRectangle(ds, new Rect(0, 0, w, h)))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                ds.DrawImage(ctx.Image, new Rect(0, 0, w, h), ctx.SourceRect);
+            }
+
+            // Жирная чёрная обводка.
+            float stroke = Math.Max(4f, w * 0.022f);
+            ds.DrawRectangle(frame, WithAlpha(Color.FromArgb(255, 16, 16, 16), ctx.Alpha), stroke);
+
+            // Внутренняя тонкая рамка.
+            ds.DrawRectangle(new Rect(0, 0, w, h), WithAlpha(Color.FromArgb(120, 16, 16, 16), ctx.Alpha), 1.5f);
+
+            // Звуковой «бах» в углу.
+            using var format = new CanvasTextFormat
+            {
+                FontSize = Math.Max(14f, w * 0.11f),
+                FontFamily = "Impact",
+                FontStyle = Windows.UI.Text.FontStyle.Italic,
+            };
+
+            ds.DrawText("BAM!", new Vector2(w * 0.06f, h * 0.06f),
+                WithAlpha(Color.FromArgb(255, 255, 60, 40), ctx.Alpha), format);
+        }
+
+        // ---- 19. Чертёж ----
+
+        private static void DrawBlueprint(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+
+            float pad = w * 0.06f;
+            var frame = new Rect(-pad, -pad, w + pad * 2, h + pad * 2);
+
+            // Синяя калька.
+            ds.FillRectangle(frame, WithAlpha(Color.FromArgb(255, 18, 62, 128), ctx.Alpha));
+
+            // Сетка.
+            float grid = Math.Max(12f, w * 0.06f);
+            var gridColor = WithAlpha(Color.FromArgb(46, 190, 220, 255), ctx.Alpha);
+
+            float gx0 = (float)frame.X;
+            float gy0 = (float)frame.Y;
+            float gx1 = gx0 + (float)frame.Width;
+            float gy1 = gy0 + (float)frame.Height;
+
+            for (float x = gx0; x <= gx1; x += grid)
+                ds.DrawLine(new Vector2(x, gy0), new Vector2(x, gy1), gridColor, 1f);
+
+            for (float y = gy0; y <= gy1; y += grid)
+                ds.DrawLine(new Vector2(gx0, y), new Vector2(gx1, y), gridColor, 1f);
+
+            using (var geometry = CanvasGeometry.CreateRectangle(ds, new Rect(0, 0, w, h)))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                ds.DrawImage(ctx.Image, new Rect(0, 0, w, h), ctx.SourceRect);
+            }
+
+            // Белая рамка чертежа.
+            var ink = WithAlpha(Color.FromArgb(230, 235, 245, 255), ctx.Alpha);
+            float stroke = Math.Max(1.5f, w * 0.006f);
+
+            ds.DrawRectangle(frame, ink, stroke);
+            ds.DrawRectangle(new Rect(0, 0, w, h), WithAlpha(Color.FromArgb(120, 235, 245, 255), ctx.Alpha), 1f);
+
+            // Размерные линии.
+            float dim = Math.Max(8f, w * 0.05f);
+            ds.DrawLine(new Vector2(0, h + dim), new Vector2(w, h + dim), ink, stroke);
+            ds.DrawLine(new Vector2(0, h + dim * 0.5f), new Vector2(0, h + dim * 1.5f), ink, stroke);
+            ds.DrawLine(new Vector2(w, h + dim * 0.5f), new Vector2(w, h + dim * 1.5f), ink, stroke);
+
+            ds.DrawLine(new Vector2(w + dim, 0), new Vector2(w + dim, h), ink, stroke);
+            ds.DrawLine(new Vector2(w + dim * 0.5f, 0), new Vector2(w + dim * 1.5f, 0), ink, stroke);
+            ds.DrawLine(new Vector2(w + dim * 0.5f, h), new Vector2(w + dim * 1.5f, h), ink, stroke);
+
+            // Подпись размера.
+            using var format = new CanvasTextFormat
+            {
+                FontSize = Math.Max(9f, w * 0.045f),
+                FontFamily = "Consolas",
+            };
+
+            ds.DrawText($"{w:0}×{h:0}", new Vector2(w * 0.32f, h + dim * 0.15f), ink, format);
+        }
+
+        // ---- 20. Стикер ----
+
+        private static void DrawSticker(CanvasDrawingSession ds, CollageCardContext ctx)
+        {
+            float w = ctx.Width;
+            float h = ctx.Height;
+
+            float pad = w * 0.045f;
+            var frame = new Rect(-pad, -pad, w + pad * 2, h + pad * 2);
+            float radius = Math.Min(w, h) * 0.12f;
+
+            DrawShadow(ds, ctx, frame, radius);
+
+            // Белая обводка-«вырубка».
+            ds.FillRoundedRectangle(frame, radius, radius, WithAlpha(Color.FromArgb(255, 252, 252, 252), ctx.Alpha));
+
+            using (var geometry = CanvasGeometry.CreateRoundedRectangle(ds, new Rect(0, 0, w, h), radius * 0.6f, radius * 0.6f))
+            using (var layer = ds.CreateLayer(ctx.Alpha, geometry))
+            {
+                ds.DrawImage(ctx.Image, new Rect(0, 0, w, h), ctx.SourceRect);
+            }
+
+            // Тонкий контур по краю картинки.
+            ds.DrawRoundedRectangle(new Rect(0, 0, w, h), radius * 0.6f, radius * 0.6f,
+                WithAlpha(Color.FromArgb(60, 0, 0, 0), ctx.Alpha), 1.5f);
+
+            // Отклеившийся уголок.
+            float peel = Math.Min(w, h) * 0.22f;
+            var corner = new Vector2(w + pad, -pad);
+
+            using (var peelGeo = CanvasGeometry.CreatePolygon(ds,
+                new[]
+                {
+                    corner,
+                    new Vector2(corner.X - peel, corner.Y),
+                    new Vector2(corner.X, corner.Y + peel),
+                }))
+            {
+                ds.FillGeometry(peelGeo, WithAlpha(Color.FromArgb(255, 226, 226, 230), ctx.Alpha));
+                ds.DrawGeometry(peelGeo, WithAlpha(Color.FromArgb(90, 0, 0, 0), ctx.Alpha), 1.2f);
+            }
+
+            // Блик по верхнему краю.
+            using var brush = new CanvasLinearGradientBrush(ds,
+                WithAlpha(Color.FromArgb(70, 255, 255, 255), ctx.Alpha),
+                WithAlpha(Color.FromArgb(0, 255, 255, 255), ctx.Alpha))
+            {
+                StartPoint = new Vector2(0, 0),
+                EndPoint = new Vector2(0, h * 0.4f),
+            };
+
+            ds.FillRoundedRectangle(new Rect(0, 0, w, h * 0.4f), radius * 0.6f, radius * 0.6f, brush);
         }
 
         // ---- Общие помощники ----
