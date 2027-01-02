@@ -22,6 +22,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using VK_UI3.Controllers;
 using VK_UI3.Controls.BetterLyric;
+using VK_UI3.Services.LyricsRecognition;
 using VK_UI3.VKs;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -209,6 +210,7 @@ namespace VK_UI3.Views.ModalsPages
             GeniusToggle.SelectedIndex = savedSource >= 0 && savedSource < GeniusToggle.Items.Count ? savedSource : 0;
 
             InitSettingsPane();
+            InitWhisperModelUi();
         }
 
         #region Lifecycle
@@ -625,7 +627,10 @@ namespace VK_UI3.Views.ModalsPages
         }
 
         /// <summary>Названия источников текста (индекс = <c>GeniusToggle.SelectedIndex</c>).</summary>
-        public static readonly string[] LyricsSourceNames = { "Auto", "VK", "Genius", "LRCLib", "NetEase", "QQ Music", "Lyrics.ovh" };
+        public static readonly string[] LyricsSourceNames = { "Auto", "VK", "Genius", "LRCLib", "NetEase", "QQ Music", "Lyrics.ovh", "ИИ (распознавание)" };
+
+        /// <summary>Индекс источника «ИИ-распознавание» в <see cref="LyricsSourceNames"/>.</summary>
+        public const int    AiRecognitionSourceIndex = 7;
 
         /// <summary>Текущий выбранный индекс источника текста.</summary>
         public int LyricsSourceIndex => GeniusToggle?.SelectedIndex ?? 0;
@@ -749,7 +754,13 @@ namespace VK_UI3.Views.ModalsPages
                 // Предыдущий CTS уже освобождён — не страшно.
             }
 
-            _loadCts = new CancellationTokenSource(RequestTimeout);
+            // ИИ-распознавание длится минуты (декодирование + Whisper), поэтому
+            // для него таймаут сети (12 с) не подходит — даём отдельный, большой.
+            var loadTimeout = GeniusToggle?.SelectedIndex == AiRecognitionSourceIndex
+                ? TimeSpan.FromMinutes(30)
+                : RequestTimeout;
+
+            _loadCts = new CancellationTokenSource(loadTimeout);
             var token = _loadCts.Token;
 
             ShowLoadRing();
@@ -772,6 +783,7 @@ namespace VK_UI3.Views.ModalsPages
                 4 => "NetEase",
                 5 => "QQ Music",
                 6 => "Lyrics.ovh",
+                7 => "ИИ (распознавание)",
                 _ => $"Unknown({GeniusToggle.SelectedIndex})"
             };
 
@@ -816,6 +828,9 @@ namespace VK_UI3.Views.ModalsPages
                         break;
                     case 6: // Lyrics.ovh
                         result = await TryLoadLyricsOvh(Track, loadId, token);
+                        break;
+                    case AiRecognitionSourceIndex: // ИИ-распознавание речи из аудио (Whisper)
+                        result = await TryLoadAiRecognitionLyrics(Track, loadId, token);
                         break;
                 }
 
@@ -1535,6 +1550,156 @@ namespace VK_UI3.Views.ModalsPages
                 return false;
             }
         }
+
+        #region ИИ-распознавание текста (Whisper)
+
+        /// <summary>
+        /// Распознаёт текст песни из аудио через Whisper.
+        /// <para>
+        /// Всё тяжёлое (декодирование, анализ амплитуд, распознавание) выполняется
+        /// в фоновом потоке — UI не блокируется. Результат кэшируется по треку,
+        /// поэтому повторное открытие текста мгновенно.
+        /// </para>
+        /// </summary>
+        private async Task<bool> TryLoadAiRecognitionLyrics(
+            VkNet.Model.Attachments.Audio track, Guid loadId, CancellationToken token)
+        {
+            if (_currentLoadId != loadId)
+                return false;
+
+            // Модель должна быть скачана — иначе подсказываем, что делать.
+            if (!WhisperModelManager.HasAnyInstalledModel)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    "ИИ-распознавание: модель не скачана");
+
+                SetPlaceholder("Модель распознавания не скачана.\nОткройте «Настройки» → «ИИ-распознавание» и скачайте модель.");
+                return true;
+            }
+
+            var audioUrl = ResolveTrackAudioUrl(track);
+            if (string.IsNullOrWhiteSpace(audioUrl))
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    "ИИ-распознавание: не удалось получить ссылку на аудио");
+
+                SetPlaceholder("Не удалось получить ссылку на аудио трека");
+                return true;
+            }
+
+            double durationSeconds = track.Duration > 0 ? track.Duration : 0;
+            var trackKey = LyricsRecognitionCache.BuildTrackKey(track.OwnerId, track.Id, durationSeconds);
+
+            var progress = new Progress<RecognitionProgress>(p => UpdateAiRecognitionProgress(p, loadId));
+
+            try
+            {
+                var data = await LyricsRecognitionService
+                    .RecognizeAsync(audioUrl, trackKey, durationSeconds, progress, token)
+                    .ConfigureAwait(false);
+
+                if (_currentLoadId != loadId)
+                    return false;
+
+                // null — распознавание отменено (сменился трек / закрыли панель).
+                if (data == null)
+                    return false;
+
+                var modelId = WhisperModelManager.ResolveUsableModelId();
+                var modelName = WhisperModelCatalog.Find(modelId)?.DisplayName ?? modelId ?? "Whisper";
+
+                ApplyLoadedLyrics(data, loadId, $"ИИ-распознавание ({modelName})");
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                // Отмена — штатная ситуация (сменился трек / закрыли панель).
+                // Не пробрасываем исключение, чтобы отладчик не показывал «ошибку».
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    "ИИ-распознавание: отменено");
+                return false;
+            }
+            catch (LyricsRecognitionException ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"ИИ-распознавание: {ex.Message}");
+
+                if (_currentLoadId == loadId)
+                    SetPlaceholder(ex.Message);
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"ИИ-распознавание: ошибка — {ex.GetType().Name}: {ex.Message}");
+
+                if (_currentLoadId == loadId)
+                    SetPlaceholder("Ошибка распознавания текста");
+
+                return true;
+            }
+        }
+
+        /// <summary>Обновляет подпись прогресса распознавания в тулбаре (в UI-потоке).</summary>
+        private void UpdateAiRecognitionProgress(RecognitionProgress progress, Guid loadId)
+        {
+            if (progress == null || _currentLoadId != loadId)
+                return;
+
+            void Apply()
+            {
+                if (_currentLoadId != loadId)
+                    return;
+
+                var percent = progress.Fraction >= 0
+                    ? $" {progress.Fraction * 100:0}%"
+                    : string.Empty;
+
+                SourceName = string.IsNullOrWhiteSpace(progress.Message)
+                    ? "ИИ-распознавание…"
+                    : progress.Message + percent;
+            }
+
+            if (DispatcherQueue.HasThreadAccess)
+                Apply();
+            else
+                DispatcherQueue.TryEnqueue(Apply);
+        }
+
+        /// <summary>Получает актуальную ссылку на аудиопоток трека.</summary>
+        private static string ResolveTrackAudioUrl(VkNet.Model.Attachments.Audio track)
+        {
+            try
+            {
+                var resolved = VK_UI3.Services.Player.AudioPlaybackResolver.Resolve(
+                    track, VK_UI3.Models.PlaybackType.Auto, true);
+
+                var url = resolved?.Url?.ToString();
+                if (!string.IsNullOrWhiteSpace(url))
+                    return url;
+            }
+            catch
+            {
+                // пробуем резервный вариант ниже
+            }
+
+            try
+            {
+                return track.Url?.ToString();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        #endregion
 
         /// <summary>
         /// NetEase Cloud Music — LRC с таймингами (иногда с переводом).
@@ -3772,6 +3937,223 @@ namespace VK_UI3.Views.ModalsPages
             DB.SettingsTable.SetSetting("lyricsSource", GeniusToggle.SelectedIndex.ToString());
             _ = LoadLyricsAsync();
         }
+
+        #region ИИ-распознавание: настройки моделей
+
+        /// <summary>Идёт ли сейчас скачивание модели.</summary>
+        private bool _isWhisperDownloading;
+
+        /// <summary>Заполняет список моделей и обновляет статус (вызывается из конструктора).</summary>
+        private void InitWhisperModelUi()
+        {
+            if (WhisperModelCombo == null)
+                return;
+
+            WhisperModelCombo.Items.Clear();
+
+            foreach (var model in WhisperModelCatalog.Models)
+                WhisperModelCombo.Items.Add(model.DisplayName);
+
+            var selectedId = WhisperModelManager.SelectedModelId;
+            var selectedIndex = 0;
+
+            for (int i = 0; i < WhisperModelCatalog.Models.Count; i++)
+            {
+                if (string.Equals(WhisperModelCatalog.Models[i].Id, selectedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    selectedIndex = i;
+                    break;
+                }
+            }
+
+            _isApplyingWhisperModel = true;
+            WhisperModelCombo.SelectedIndex = selectedIndex;
+            _isApplyingWhisperModel = false;
+
+            UpdateWhisperModelUi();
+        }
+
+        private bool _isApplyingWhisperModel;
+
+        /// <summary>Выбранная в комбобоксе модель.</summary>
+        private WhisperModelInfo GetSelectedWhisperModel()
+        {
+            var index = WhisperModelCombo?.SelectedIndex ?? -1;
+            if (index < 0 || index >= WhisperModelCatalog.Models.Count)
+                return null;
+
+            return WhisperModelCatalog.Models[index];
+        }
+
+        /// <summary>Обновляет описание, статус и доступность кнопок.</summary>
+        private void UpdateWhisperModelUi()
+        {
+            var model = GetSelectedWhisperModel();
+            if (model == null)
+                return;
+
+            if (WhisperModelDescription != null)
+                WhisperModelDescription.Text = model.Description;
+
+            var installed = WhisperModelManager.IsInstalled(model.Id);
+
+            if (WhisperModelStatus != null && !_isWhisperDownloading)
+            {
+                if (installed)
+                {
+                    var sizeMb = WhisperModelManager.GetInstalledSize(model.Id) / 1024.0 / 1024.0;
+                    WhisperModelStatus.Text = $"Модель скачана ({sizeMb:0} МБ).";
+                }
+                else
+                {
+                    WhisperModelStatus.Text = $"Модель не скачана — потребуется {model.SizeMegabytes:0} МБ.";
+                }
+            }
+
+            if (WhisperDownloadButton != null)
+            {
+                WhisperDownloadButton.IsEnabled = !_isWhisperDownloading;
+                WhisperDownloadButton.Content = installed ? "Скачать заново" : "Скачать модель";
+            }
+
+            if (WhisperDeleteButton != null)
+                WhisperDeleteButton.IsEnabled = installed && !_isWhisperDownloading;
+        }
+
+        private void WhisperModelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isApplyingWhisperModel)
+                return;
+
+            var model = GetSelectedWhisperModel();
+            if (model == null)
+                return;
+
+            WhisperModelManager.SelectedModelId = model.Id;
+            UpdateWhisperModelUi();
+        }
+
+        private async void WhisperDownloadButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isWhisperDownloading)
+                return;
+
+            var model = GetSelectedWhisperModel();
+            if (model == null)
+                return;
+
+            _isWhisperDownloading = true;
+
+            // Скачивание показывается в общей панели задач приложения
+            // (прогресс, отмена, уведомление о завершении).
+            var task = new VK_UI3.Views.Tasks.WhisperModelDownloadTask(model);
+            _whisperDownloadTask = task;
+
+            task.ProgressChanged += OnWhisperDownloadProgressChanged;
+            task.StatusChanged += OnWhisperDownloadStatusChanged;
+
+            if (WhisperDownloadProgress != null)
+            {
+                WhisperDownloadProgress.Value = 0;
+                WhisperDownloadProgress.Visibility = Visibility.Visible;
+            }
+
+            if (WhisperModelStatus != null)
+                WhisperModelStatus.Text = "Скачивание…";
+
+            UpdateWhisperModelUi();
+
+            try
+            {
+                await task.Completion;
+
+                if (WhisperModelStatus != null)
+                    WhisperModelStatus.Text = "Модель скачана.";
+
+                // Если выбран источник «ИИ» — сразу перезагружаем текст.
+                if (GeniusToggle?.SelectedIndex == AiRecognitionSourceIndex)
+                    _ = LoadLyricsAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                if (WhisperModelStatus != null)
+                    WhisperModelStatus.Text = "Скачивание отменено.";
+            }
+            catch (Exception ex)
+            {
+                BetterLyricDebugLog.WriteAlways(
+                    BetterLyricLogCategory.Data,
+                    $"Скачивание модели Whisper: ошибка — {ex.GetType().Name}: {ex.Message}");
+
+                if (WhisperModelStatus != null)
+                    WhisperModelStatus.Text = "Ошибка скачивания: " + ex.Message;
+            }
+            finally
+            {
+                _isWhisperDownloading = false;
+
+                if (_whisperDownloadTask != null)
+                {
+                    _whisperDownloadTask.ProgressChanged -= OnWhisperDownloadProgressChanged;
+                    _whisperDownloadTask.StatusChanged -= OnWhisperDownloadStatusChanged;
+                    _whisperDownloadTask = null;
+                }
+
+                if (WhisperDownloadProgress != null)
+                    WhisperDownloadProgress.Visibility = Visibility.Collapsed;
+
+                UpdateWhisperModelUi();
+            }
+        }
+
+        /// <summary>Текущая задача скачивания модели (для отписки от событий).</summary>
+        private VK_UI3.Views.Tasks.WhisperModelDownloadTask _whisperDownloadTask;
+
+        private void OnWhisperDownloadProgressChanged(object sender, VK_UI3.Views.Tasks.ProgressEventArgs e)
+        {
+            if (sender is not VK_UI3.Views.Tasks.WhisperModelDownloadTask task)
+                return;
+
+            var model = task.Model;
+            var receivedMb = model.SizeMegabytes * (e.Processed / 100.0);
+
+            if (WhisperDownloadProgress != null)
+                WhisperDownloadProgress.Value = e.Processed;
+
+            if (WhisperModelStatus != null)
+                WhisperModelStatus.Text = $"Скачивание… {receivedMb:0} / {model.SizeMegabytes:0} МБ ({e.Processed}%)";
+        }
+
+        private void OnWhisperDownloadStatusChanged(object sender, VK_UI3.Views.Tasks.StatusChangedEventArgs e)
+        {
+            if (WhisperModelStatus == null)
+                return;
+
+            if (e.Status == VK_UI3.Views.Tasks.Statuses.Error)
+                WhisperModelStatus.Text = "Ошибка скачивания модели.";
+            else if (e.Status == VK_UI3.Views.Tasks.Statuses.Cancelled)
+                WhisperModelStatus.Text = "Скачивание отменено.";
+        }
+
+        private void WhisperDeleteButton_Click(object sender, RoutedEventArgs e)
+        {
+            var model = GetSelectedWhisperModel();
+            if (model == null)
+                return;
+
+            WhisperModelManager.Delete(model.Id);
+            UpdateWhisperModelUi();
+        }
+
+        private void WhisperClearCacheButton_Click(object sender, RoutedEventArgs e)
+        {
+            LyricsRecognitionCache.Clear();
+
+            if (WhisperModelStatus != null)
+                WhisperModelStatus.Text = "Кэш распознанного текста очищен.";
+        }
+
+        #endregion
 
         /// <summary>
         /// Клик по строке — перемотка на начало строки.

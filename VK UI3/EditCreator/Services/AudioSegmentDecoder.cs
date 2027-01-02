@@ -41,10 +41,15 @@ namespace VK_UI3.EditCreator.Services
             IProgress<double> progress,
             CancellationToken token)
         {
-            await DecodeGate.WaitAsync(token).ConfigureAwait(false);
+            // Токен не передаётся в WaitAsync/Task.Run: иначе при отмене они бросают
+            // OperationCanceledException (в отладчике выглядит как ошибка, хотя это
+            // штатная ситуация — пользователь дёрнул слайдер или закрыл страницу).
+            // Отмену обрабатывает сам Decode: он прекращает чтение и возвращает
+            // то, что успел декодировать. Вызывающий код проверяет token сам.
+            await DecodeGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                return await Task.Run(() => Decode(url, startSeconds, endSeconds, progress, token), token).ConfigureAwait(false);
+                return await Task.Run(() => Decode(url, startSeconds, endSeconds, progress, token)).ConfigureAwait(false);
             }
             finally
             {
@@ -234,7 +239,7 @@ namespace VK_UI3.EditCreator.Services
                     }
                 }
 
-                token.ThrowIfCancellationRequested();
+                // Отмена не бросает исключение: возвращаем то, что успели декодировать.
             }
             finally
             {

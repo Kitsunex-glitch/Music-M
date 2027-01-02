@@ -189,7 +189,18 @@
         <PackageReference Include="System.IO.Pipes.AccessControl" Version="5.0.0" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4022.49" />
-        <PackageReference Include="WinUICommunity.Components" Version="6.9.0" />
+		      <PackageReference Include="WinUICommunity.Components" Version="6.9.0" />
+		      <!--
+		        Распознавание текста песни из аудио (Whisper).
+		        Whisper.net — управляемая обёртка, Whisper.net.Runtime — нативные библиотеки whisper.cpp.
+		      -->
+		      <PackageReference Include="Whisper.net" Version="1.7.4" />
+		      <PackageReference Include="Whisper.net.Runtime" Version="1.7.4" />
+		      <!--
+		        GPU-ускорение распознавания через Vulkan: работает на видеокартах
+		        NVIDIA / AMD / Intel. Если GPU недоступен — автоматически используется CPU.
+		      -->
+		      <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.7.4" />
         <Manifest Include="$(ApplicationManifest)" />
     </ItemGroup>
 

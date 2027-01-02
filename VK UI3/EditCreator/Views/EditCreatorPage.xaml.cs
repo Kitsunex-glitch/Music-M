@@ -34,6 +34,12 @@ namespace VK_UI3.EditCreator.Views
         private EditProject _project;
         private LyricsPage _lyricsPage;
         private CancellationTokenSource _cts;
+
+        /// <summary>Защита от срабатывания обработчика при программной установке источника.</summary>
+        private bool _isApplyingLyricsSource;
+
+        /// <summary>Идёт ли сейчас загрузка текста (чтобы не запускать параллельные).</summary>
+        private bool _isLoadingLyrics;
         private string _lastOutputPath;
         private bool _initialized;
 
@@ -90,6 +96,16 @@ namespace VK_UI3.EditCreator.Views
 
             FormatCombo.ItemsSource = StoryFormat.All;
             FormatCombo.SelectedIndex = 0;
+
+            // Источник текста песни (VK / Genius / LRCLib / ИИ-распознавание и т.д.)
+            LyricsSourceCombo.ItemsSource = VK_UI3.Views.ModalsPages.LyricsPage.LyricsSourceNames;
+            var savedLyricsSource = 0;
+            int.TryParse(DB.SettingsTable.GetSetting("lyricsSource", "0")?.settingValue, out savedLyricsSource);
+            if (savedLyricsSource < 0 || savedLyricsSource >= VK_UI3.Views.ModalsPages.LyricsPage.LyricsSourceNames.Length)
+                savedLyricsSource = 0;
+            _isApplyingLyricsSource = true;
+            LyricsSourceCombo.SelectedIndex = savedLyricsSource;
+            _isApplyingLyricsSource = false;
 
             WordByWordCombo.ItemsSource = Enum.GetValues(typeof(LyricsWordByWordEffectMode));
             WordByWordCombo.SelectedItem = LyricsWordByWordEffectMode.Auto;
@@ -458,10 +474,30 @@ namespace VK_UI3.EditCreator.Views
             StatusText.Text = $"Трек из файла: {title}";
         }
 
-        private async Task LoadLyricsAsync()
+        /// <summary>
+        /// Загружает текст песни выбранным источником.
+        /// <paramref name="sourceIndex"/> — индекс источника
+        /// (<see cref="LyricsPage.LyricsSourceNames"/>); <c>null</c> — текущий из настроек.
+        /// </summary>
+        private async Task LoadLyricsAsync(int? sourceIndex = null)
         {
+            if (_isLoadingLyrics)
+                return;
+
+            _isLoadingLyrics = true;
+
             try
             {
+                var index = sourceIndex ?? LyricsSourceCombo?.SelectedIndex ?? 0;
+                if (index < 0 || index >= LyricsPage.LyricsSourceNames.Length)
+                    index = 0;
+
+                var sourceName = LyricsPage.LyricsSourceNames[index];
+                var isAi = index == LyricsPage.AiRecognitionSourceIndex;
+
+                if (LyricsSourceStatus != null)
+                    LyricsSourceStatus.Text = $"Загрузка: {sourceName}…";
+
                 _lyricsPage = new LyricsPage
                 {
                     TrackOverride = _project.Track
@@ -480,12 +516,29 @@ namespace VK_UI3.EditCreator.Views
 
                 await Task.WhenAny(loadedTcs.Task, Task.Delay(3000));
 
-                // Загружаем текст напрямую (без запуска таймера/рендер-цикла скрытой страницы).
-                _ = _lyricsPage.LoadLyricsAsync();
+                // Применяем выбранный источник. SetLyricsSource сам запускает загрузку,
+                // поэтому LoadLyricsAsync вызываем только если индекс не менялся.
+                if (_lyricsPage.LyricsSourceIndex != index)
+                    _lyricsPage.SetLyricsSource(index);
+                else
+                    _ = _lyricsPage.LoadLyricsAsync();
 
                 // Ждём, пока текст загрузится (или истечёт таймаут).
-                for (int i = 0; i < 80 && _lyricsPage.CurrentLyricsData == null; i++)
-                    await Task.Delay(100);
+                // ИИ-распознавание длится минуты — для него ждём гораздо дольше.
+                var maxWaitMs = isAi ? 30 * 60 * 1000 : 8000;
+                var waited = 0;
+
+                while (waited < maxWaitMs && _lyricsPage.CurrentLyricsData == null)
+                {
+                    await Task.Delay(200);
+                    waited += 200;
+
+                    if (isAi && LyricsSourceStatus != null)
+                    {
+                        var seconds = waited / 1000;
+                        LyricsSourceStatus.Text = $"ИИ-распознавание… {seconds} с";
+                    }
+                }
 
                 var data = _lyricsPage.CurrentLyricsData;
                 if (data != null && data.LyricsLines != null && data.LyricsLines.Count > 0)
@@ -493,11 +546,17 @@ namespace VK_UI3.EditCreator.Views
                     _project.Lyrics = data;
                     PreviewPlaceholder.Visibility = Visibility.Collapsed;
                     InvalidatePreviewRenderers();
+
+                    if (LyricsSourceStatus != null)
+                        LyricsSourceStatus.Text = $"Текст загружен: {sourceName} ({data.LyricsLines.Count} строк)";
                 }
                 else
                 {
                     // Текст не найден — просто скрываем заглушку, без надписи.
                     PreviewPlaceholder.Visibility = Visibility.Collapsed;
+
+                    if (LyricsSourceStatus != null)
+                        LyricsSourceStatus.Text = $"Текст не найден: {sourceName}";
                 }
 
                 _lyricsPage.Disable();
@@ -505,8 +564,34 @@ namespace VK_UI3.EditCreator.Views
             catch (Exception ex)
             {
                 Debug.WriteLine($"[EditCreator] Ошибка загрузки текста: {ex.Message}");
+
+                if (LyricsSourceStatus != null)
+                    LyricsSourceStatus.Text = "Ошибка загрузки текста: " + ex.Message;
+
                 PreviewPlaceholder.Visibility = Visibility.Collapsed;
             }
+            finally
+            {
+                _isLoadingLyrics = false;
+            }
+        }
+
+        private void LyricsSourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isApplyingLyricsSource)
+                return;
+
+            var index = LyricsSourceCombo?.SelectedIndex ?? 0;
+            if (index < 0)
+                return;
+
+            DB.SettingsTable.SetSetting("lyricsSource", index.ToString());
+            _ = LoadLyricsAsync(index);
+        }
+
+        private void ReloadLyricsButton_Click(object sender, RoutedEventArgs e)
+        {
+            _ = LoadLyricsAsync(LyricsSourceCombo?.SelectedIndex ?? 0);
         }
 
         private void StartSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)

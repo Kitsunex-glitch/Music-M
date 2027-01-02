@@ -334,6 +334,33 @@
                         IsExpanded="False">
                         <StackPanel Spacing="8">
 
+                            <!--  Источник текста песни  -->
+                            <Expander
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Header="Источник текста"
+                                IsExpanded="True">
+                                <StackPanel Spacing="8">
+                                    <ComboBox
+                                        x:Name="LyricsSourceCombo"
+                                        HorizontalAlignment="Stretch"
+                                        Header="Откуда загружать текст"
+                                        SelectionChanged="LyricsSourceCombo_SelectionChanged" />
+
+                                    <TextBlock
+                                        x:Name="LyricsSourceStatus"
+                                        Opacity="0.7"
+                                        Style="{ThemeResource CaptionTextBlockStyle}"
+                                        TextWrapping="Wrap" />
+
+                                    <Button
+                                        x:Name="ReloadLyricsButton"
+                                        HorizontalAlignment="Stretch"
+                                        Click="ReloadLyricsButton_Click"
+                                        Content="Загрузить текст заново" />
+                                </StackPanel>
+                            </Expander>
+
                             <Expander HorizontalContentAlignment="Stretch" Header="Шрифт и раскладка" HorizontalAlignment="Stretch" IsExpanded="False">
                                 <StackPanel Spacing="8">
                                     <StackPanel Spacing="4">
